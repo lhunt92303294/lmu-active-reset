@@ -20,7 +20,7 @@ where dotnet >nul 2>nul
 if errorlevel 1 goto :nodotnet
 
 rem change together with <Version> in both .csproj files and AppInfo.Version
-set "VERSION=0.11.3"
+set "VERSION=0.11.4"
 set "NAME=LMU Active Reset"
 set "DIST=%ROOT%\dist"
 set "OUT=%DIST%\%NAME%"

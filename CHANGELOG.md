@@ -2,6 +2,11 @@
 
 Newest first.
 
+## v0.11.4
+
+- **Setup window fixed on scaled screens.** Long texts wrap inside the window instead of running off the right edge,
+  and nothing overlaps "Install to" or the check boxes any more, at any Windows display scale.
+
 ## v0.11.3
 
 - **Lap count and laps-left estimate after a restore, fixed.** Restoring to a checkpoint before the start/finish line and

@@ -1,4 +1,4 @@
-# LMU Active Reset  v0.11.3
+# LMU Active Reset  v0.11.4
 
 A Windows app for **Le Mans Ultimate**: save the state of your car in an **offline** session and jump back to it with
 one key or wheel button, so you can practise the same corner or sector again and again. With sounds, an attempt timer
@@ -37,7 +37,7 @@ The first build downloads a few packages from NuGet (WebView2 for the window, NA
 
 **Installer and program folder:** double-click `build.bat`. It creates, in the `dist` folder:
 
-- `LMU Active Reset Setup 0.11.3.exe` – one click installs the app for the current Windows user in
+- `LMU Active Reset Setup 0.11.4.exe` – one click installs the app for the current Windows user in
   `%LOCALAPPDATA%\Programs\LMU Active Reset` (no administrator rights), with a Start menu shortcut, an optional
   desktop shortcut and an entry under *Windows Settings → Apps* (with an uninstaller). Running a newer setup updates the
   installed version in place; settings are kept.
