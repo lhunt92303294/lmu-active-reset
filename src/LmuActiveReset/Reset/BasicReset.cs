@@ -1,0 +1,829 @@
+// LMU Active Reset - (c) 2026 anonymous developer.
+// "Basic reset" uses the reset engine of Inactive Reset by Kyraws (MIT licence, third_party\inactive-reset).
+using InactiveReset.Core;
+
+namespace LmuActiveReset.Reset;
+
+/// <summary>
+/// Basic reset: the fallback for LMU builds that Sector's reset module does not support. Saves a checkpoint from LMU's
+/// shared memory (position, direction, speed, gear) and resets the car on track with Inactive Reset's direct reset.
+/// The engine finds its memory addresses in the running game by itself and refuses when it cannot prove them.
+/// Offline Practice only, never with Easy Anti-Cheat (the engine checks both again before every write).
+/// One operation at a time; everything runs on a background thread.
+/// </summary>
+public sealed class BasicReset
+{
+    public sealed record Result(bool Ok, string Message, double? SpeedKmh = null, bool Rolling = false, string? Detail = null);
+
+    private readonly SemaphoreSlim _one = new(1, 1);
+    private readonly object _lock = new();
+    private LmuSessionClient? _menu;
+    private bool _standardRoutes;           // LMU's UI bundle could not be read: the engine uses LMU's standard local routes
+
+    /// <summary>Own client for LMU's local web interface. Handing the engine a client makes it use LMU's standard routes
+    /// (the same ones Sector uses) instead of reading them from the installed UI bundle.</summary>
+    private static readonly System.Net.Http.HttpClient StandardHttp = new(new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+    {
+        BaseAddress = new Uri("http://127.0.0.1:6397/"),
+        Timeout = TimeSpan.FromSeconds(15),
+    };
+    private Checkpoint? _checkpoint;
+    private LapMark? _lapMark;               // the game's lap at the save (both engines), for the lap count after a restore
+
+    /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap (setting, on by default).</summary>
+    public bool LapFixEnabled { get; set; } = true;
+    private string? _savedName;             // the checkpoint was loaded from the saved checkpoints (its name), null = saved now
+    private string? _rollingIssue;          // why this checkpoint can only be restored standing (null = rolling possible)
+    // "through the pits" (v0.9.5): with the full reset, a copy of each checkpoint is taken here at the same moment and
+    // kept as a candidate until the full reset confirms its save; after a pit visit (car rebuilt) Basic reset restores it
+    private (Checkpoint Cp, string? Issue, CarStateSnapshot? Car, DateTime At)? _candidate;
+
+    // build check (read-only attach + address discovery), once per LMU process
+    private int _probedPid;
+    private string? _probeProblem;
+    private bool _probeRunning, _motionSupported;
+    private bool _probeTransient;           // LMU was still starting (menu not reachable yet): check again soon
+    private DateTime _probeDoneAt;
+    private string? _buildScan;             // read-only scan of an unrecognised build (for Copy log), null = none
+
+    // car state (v0.8): fuel, energy, battery, temperatures, tyre wear and tyre thermal state
+    private CarStateService? _car;
+    private int _carPid;
+    private CancellationTokenSource? _carLoop;
+    private string? _carProblem;
+    private CarStateSnapshot? _carSnapshot;
+    private static string CarDirectory => Path.Combine(Root, "car-state");
+    /// <summary>The battery probe's log (CarStateService.ProbeFile), for the Copy log.</summary>
+    public static string ProbeFile => Path.Combine(CarDirectory, "battery-probe.log");
+
+    /// <summary>The lap count corrections (CarStateService.LapLogFile), for the Copy log.</summary>
+    public static string LapLogFile => Path.Combine(CarDirectory, "lap-count.log");
+
+    /// <summary>A checkpoint was saved (either engine): keep the game's lap of this moment with it.</summary>
+    public void MarkLap()
+    {
+        CarStateService? service;
+        lock (_lock) service = _car;
+        var mark = service?.ReadLapMark();
+        lock (_lock) _lapMark = mark;
+    }
+
+    /// <summary>After a restore: LMU's lap number back to the checkpoint's lap (see LapFix). Never fails the restore.</summary>
+    private void FixLaps(GameSession session)
+    {
+        LapMark? mark;
+        CarStateService? service;
+        lock (_lock) { mark = _lapMark; service = _car; }
+        if (!LapFixEnabled || mark == null) return;
+        try
+        {
+            using var sdk = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+            string done = LapFix.Apply(session, sdk, mark);
+            service?.LapNote(done);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            AppInfo.Log("Lap count after restore: " + e.Message);
+            service?.LapNote("lap count not put back: " + e.Message);
+        }
+    }
+
+    /// <summary>The exact restore (Sector) restored the car: put the lap count back the same way.</summary>
+    public void FixLapsAfterExact()
+    {
+        LapMark? mark;
+        lock (_lock) mark = _lapMark;
+        if (!LapFixEnabled || mark == null) return;
+        Task.Run(() =>
+        {
+            try
+            {
+                using var session = GameSession.Attach(Offsets, forWriting: true);
+                FixLaps(session);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Lap count after restore: " + e.Message); }
+        });
+    }
+
+
+    /// <summary>Car-state places known for the running LMU build (car-seeds.json of Sector's build or its build pack), or null.</summary>
+    public string? SeedFile { get; set; }
+
+    /// <summary>Only restore with released pedals and a centred wheel (setting; off = restore with any input).</summary>
+    public bool RequireReleasedControls { get; set; }
+
+    /// <summary>Save and restore the car state with the checkpoint (setting).</summary>
+    public bool CarStateEnabled { get; set; } = true;
+
+    public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "basic-reset");
+    private static string Offsets => Path.Combine(Root, "offsets");
+    private static string Data => Path.Combine(Root, "data");
+    private static string BundledLayout => Path.Combine(AppInfo.AppDir, "basic-reset", "shared-memory.json");
+
+    public bool Busy => _one.CurrentCount == 0;
+
+    /// <summary>True when the engine works with LMU's standard routes (shown in the support log).</summary>
+    public bool StandardRoutes { get { lock (_lock) return _standardRoutes; } }
+
+    public bool HasCheckpoint { get { lock (_lock) return _checkpoint != null; } }
+
+    /// <summary>Speed of the checkpoint when it was saved (km/h), or null.</summary>
+    public double? CheckpointSpeedKmh { get { lock (_lock) return _checkpoint?.SpeedKmh; } }
+
+    /// <summary>Scan of the last unrecognised LMU build (code fingerprints for a resolver update), or null.</summary>
+    public string? BuildScanText { get { lock (_lock) return _buildScan; } }
+
+    /// <summary>The engine's working folders; the shared-memory layout is copied next to the cached build profiles.</summary>
+    private LmuSessionClient Menu()
+    {
+        lock (_lock)
+        {
+            if (_menu != null) return _menu;
+            Directory.CreateDirectory(Offsets);
+            Directory.CreateDirectory(Data);
+            if (!File.Exists(BundledLayout)) throw new InvalidOperationException("Basic reset is incomplete (basic-reset\\shared-memory.json is missing). Reinstall the app.");
+            File.Copy(BundledLayout, Path.Combine(Offsets, "shared-memory.json"), true);
+            _menu = new LmuSessionClient(dataDirectory: Data);
+            return _menu;
+        }
+    }
+
+    // ------------------------------------------------------------------ build check
+    /// <summary>null = still checking; "" = ready; otherwise why Basic reset cannot be used on this LMU.</summary>
+    public string? ProbeState(int pid)
+    {
+        lock (_lock)
+        {
+            if (_probeRunning) return null;
+            if (_probedPid == pid)
+            {
+                if (!_probeTransient) return _probeProblem ?? "";
+                if (DateTime.UtcNow - _probeDoneAt < TimeSpan.FromSeconds(6)) return null;     // LMU still starting: wait, then check again
+            }
+            _probedPid = pid;
+            _probeRunning = true;
+            _probeProblem = null;
+        }
+        Task.Run(() =>
+        {
+            string? problem = null;
+            bool motion = false, transient = false;
+            try
+            {
+                // LMU's menu interface (the engine reads its routes from the installed game files). Some builds pack their
+                // menu differently; then use LMU's standard routes - a wrong route only makes a request fail (= refusal).
+                try { Menu().NavigationAsync().GetAwaiter().GetResult(); }
+                catch (GateException e) when (e.Message.StartsWith("LMU API discovery", StringComparison.Ordinal))
+                {
+                    AppInfo.Log("Basic reset: " + e.Message + " Using LMU's standard local routes.");
+                    lock (_lock)
+                    {
+                        _menu = new LmuSessionClient(http: StandardHttp);
+                        _standardRoutes = true;
+                    }
+                    Menu().NavigationAsync().GetAwaiter().GetResult();
+                }
+                // read-only: finds (and caches) the memory addresses for this build, verifies the engine's code probes
+                using var session = GameSession.Attach(Offsets, forWriting: false);
+                motion = session.Offsets.Motion != null;
+                if (!motion)
+                {
+                    problem = "the reset code of this LMU build could not be recognised (" +
+                              Clean(session.Offsets.MotionUnavailableReason ?? "no reason given") + ").";
+                    // read-only: where the unrecognised code moved to in this build (goes into Copy log)
+                    string scan;
+                    try
+                    {
+                        scan = BuildScan.Run(session);
+                        File.WriteAllText(Path.Combine(Root, "build-scan-" + session.ExecutableSha256[..8] + ".txt"), scan);
+                    }
+                    catch (Exception e) { scan = "build scan failed: " + e.Message; }
+                    lock (_lock) _buildScan = scan;
+                }
+            }
+            catch (Exception e)
+            {
+                problem = Clean(e.Message);
+                // LMU's menu is not up yet (the game is still starting): not a verdict about the build
+                transient = e is System.Net.Http.HttpRequestException or TaskCanceledException ||
+                            problem.Contains("menu connection is unavailable", StringComparison.OrdinalIgnoreCase) ||
+                            problem.Contains("actively refused", StringComparison.OrdinalIgnoreCase) ||
+                            problem.Contains("is not running", StringComparison.OrdinalIgnoreCase);
+            }
+            if (problem != null) AppInfo.Log("Basic reset check" + (transient ? " (LMU still starting, trying again)" : "") + ": " + problem);
+            else StartCar(pid);
+            lock (_lock)
+            {
+                _probeProblem = problem;
+                _motionSupported = motion;
+                _probeTransient = transient;
+                _probeDoneAt = DateTime.UtcNow;
+                _probeRunning = false;
+            }
+        });
+        return null;
+    }
+
+    /// <summary>Check again (Reconnect, or a new LMU process).</summary>
+    public void ForgetProbe()
+    {
+        StopCar();
+        lock (_lock)
+        {
+            if (_probeRunning) return;
+            _probedPid = 0;
+            _probeProblem = null;
+            _probeTransient = false;
+            _menu = null;
+            _standardRoutes = false;
+        }
+    }
+
+    /// <summary>A new LMU process or another track: the checkpoint belongs to the old one.</summary>
+    public void DropCheckpoint()
+    {
+        lock (_lock)
+        {
+            _checkpoint = null;
+            _savedName = null;
+            _rollingIssue = null;
+            _carSnapshot = null;
+            _candidate = null;
+            _lapMark = null;
+        }
+    }
+
+    /// <summary>The full reset confirmed its save: the copy taken at the same moment becomes the checkpoint.</summary>
+    public bool CommitCandidate(TimeSpan maxAge)
+    {
+        lock (_lock)
+        {
+            if (_candidate is not { } c || DateTime.UtcNow - c.At > maxAge) { _candidate = null; return false; }
+            _checkpoint = c.Cp;
+            _savedName = null;
+            _rollingIssue = c.Issue;
+            _carSnapshot = c.Car;
+            _candidate = null;
+            return true;
+        }
+    }
+
+    public void DiscardCandidate() { lock (_lock) _candidate = null; }
+
+    /// <summary>Ready to take copies: the build check passed for this LMU process.</summary>
+    public bool ReadyFor(int pid) { lock (_lock) return _probedPid == pid && !_probeRunning && !_probeTransient && _probeProblem == null; }
+
+    // ------------------------------------------------------------------ car state
+    /// <summary>Learns where this LMU build keeps the car state, read-only, while the player drives (about once a second).</summary>
+    private void StartCar(int pid)
+    {
+        lock (_lock)
+        {
+            if (_carLoop != null && _carPid == pid) return;
+        }
+        StopCar();
+        var cts = new CancellationTokenSource();
+        lock (_lock) { _carLoop = cts; _carPid = pid; }
+        var token = cts.Token;
+        Task.Run(async () =>
+        {
+            CarStateService? service = null;
+            string? logged = null;
+            try
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    try
+                    {
+                        if (CarStateEnabled)
+                        {
+                            if (service == null)
+                            {
+                                service = new CarStateService(Offsets, CarDirectory, SeedFile);
+                                lock (_lock) _car = service;
+                            }
+                            if (!Busy) service.Learn();
+                            lock (_lock) _carProblem = null;
+                        }
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        string m = Clean(e.Message);
+                        lock (_lock) _carProblem = m;
+                        if (m != logged) { AppInfo.Log("Basic reset car state: " + m); logged = m; }
+                        if (e is not GateException and not SharedMemoryException)
+                        {
+                            lock (_lock) if (_car == service) _car = null;
+                            service?.Dispose();
+                            service = null;
+                            await Task.Delay(4000, token);
+                        }
+                    }
+                    await Task.Delay(1000, token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                lock (_lock) if (_car == service) _car = null;
+                service?.Dispose();
+            }
+        });
+    }
+
+    private void StopCar()
+    {
+        StopGuard();
+        CancellationTokenSource? loop;
+        lock (_lock) { loop = _carLoop; _carLoop = null; _carPid = 0; _carProblem = null; }
+        loop?.Cancel();
+    }
+
+    /// <summary>Learning progress per value (grouped per axle set), for the Controls page and Copy log.</summary>
+    public List<Dictionary<string, object?>> CarStatusView()
+    {
+        CarStateService? car;
+        string? problem;
+        lock (_lock) { car = _car; problem = _carProblem; }
+        var rows = new List<Dictionary<string, object?>>();
+        var status = car?.Learner?.Status();
+        if (status == null)
+        {
+            rows.Add(new() { ["label"] = "Car state", ["status"] = problem ?? (CarStateEnabled ? "starts when you drive on track" : "off"), ["learned"] = false });
+            return rows;
+        }
+        foreach (var group in status.GroupBy(s => s.Key.EndsWith("brake temperature") ? "Brake temperatures"
+                     : s.Key.EndsWith("brake pressure") ? "Brake pressure" : s.Key.EndsWith("tyre wear") ? "Tyre wear" : char.ToUpper(s.Key[0]) + s.Key[1..]))
+        {
+            int learned = group.Count(g => g.Value == "learned"), total = group.Count();
+            string text = learned == total ? "learned"
+                : learned > 0 ? $"learned {learned} of {total}, " + group.First(g => g.Value != "learned").Value
+                : group.First().Value;
+            if (group.Key == "Pit limiter" && learned < total) text += " - switch the pit limiter on and off a few times while driving";
+            if (group.Key == "Battery charge" && text == "waiting for the value to change") text = "no change seen yet (not used by cars without a hybrid)";
+            rows.Add(new() { ["label"] = group.Key, ["status"] = text, ["learned"] = learned == total });
+        }
+        rows.Add(new() { ["label"] = "Tyre temperatures", ["status"] = "from the engine's tyre layout (checked at every save)", ["learned"] = true });
+        return rows;
+    }
+
+    /// <summary>Learned locations per value (Copy log).</summary>
+    public string CarLocations()
+    {
+        CarStateService? car;
+        lock (_lock) car = _car;
+        var learner = car?.Learner;
+        if (learner == null) return "(car state not started)";
+        var lines = CarQuantity.All.Where(q => learner.Learned(q.Id) != null)
+            .Select(q => "  " + q.Label + ": " + string.Join(", ", learner.Learned(q.Id)!.Select(s => s.Describe()))).ToList();
+        return lines.Count == 0 ? "  (nothing learned yet for " + learner.Vehicle + ")" : "  car: " + learner.Vehicle + "\n" + string.Join("\n", lines);
+    }
+
+    /// <summary>The places learned for the cars driven last (Copy log, also when LMU is closed): car, value, place.</summary>
+    public static string CarFiles(int count = 3)
+    {
+        try
+        {
+            if (!Directory.Exists(CarDirectory)) return "  (no car learned yet)";
+            var sb = new System.Text.StringBuilder();
+            foreach (var f in new DirectoryInfo(CarDirectory).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).Take(count))
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(f.FullName)) is not System.Text.Json.Nodes.JsonObject root) continue;
+                sb.AppendLine($"  {root["vehicle"]?.GetValue<string>() ?? f.Name} (LMU {f.Name[..Math.Min(8, f.Name.Length)]}, {f.LastWriteTime:yyyy-MM-dd HH:mm})");
+                foreach (var part in new[] { "quantities", "rejected" })
+                    if (root[part] is System.Text.Json.Nodes.JsonObject list)
+                        foreach (var (id, node) in list)
+                            if (node is System.Text.Json.Nodes.JsonArray slots)
+                                sb.AppendLine($"    {(part == "rejected" ? "does not hold - " : "")}{id}: " + string.Join(", ", slots.Select(x =>
+                                    System.Text.Json.JsonSerializer.Deserialize<CarSlot>(x!.ToJsonString())!.Describe())));
+            }
+            return sb.Length > 0 ? sb.ToString().TrimEnd() : "  (no car learned yet)";
+        }
+        catch (Exception e) { return "  (could not be read: " + e.Message + ")"; }
+    }
+
+    /// <summary>The car values in a few words (fuel, virtual energy, battery, pit limiter, engine temperatures, brakes, tyres).</summary>
+    private static string Brief(IEnumerable<string> labels)
+    {
+        var groups = labels.Select(l => l.Split(" (")[0]).Select(l =>
+            l.Contains("brake") ? "brakes" : l.Contains("tyre") ? "tyres" : l is "water temperature" or "oil temperature" ? "engine temperatures"
+            : l == "battery charge" ? "battery" : l).Distinct().ToList();
+        string[] order = ["fuel", "virtual energy", "battery", "pit limiter", "engine temperatures", "brakes", "tyres"];
+        return string.Join(", ", groups.OrderBy(g => Array.IndexOf(order, g) is var i && i >= 0 ? i : 99));
+    }
+
+    private static string Summarise(IEnumerable<string> labels)
+    {
+        var list = labels.Select(l => l.Contains("brake temperature") ? "brake temperatures" : l.Contains("brake pressure") ? "brake pressure" : l.Contains("tyre wear") ? "tyre wear"
+                                    : l.Split(" (")[0]).Distinct().ToList();
+        return string.Join(", ", list);
+    }
+
+    // ------------------------------------------------------------------ save / restore
+    /// <param name="candidate">Keep it as a candidate (see CommitCandidate) instead of making it the checkpoint.</param>
+    public async Task<Result> SaveAsync(bool candidate = false)
+    {
+        if (!await _one.WaitAsync(0)) return new(false, "A reset is already in progress.");
+        try { return await Task.Run(() => Save(candidate)); }
+        catch (Exception e) { return new(false, Clean(e.Message)); }
+        finally { _one.Release(); }
+    }
+
+    private Result Save(bool candidate)
+    {
+        StopGuard();
+        var menu = Menu();
+        var navigation = menu.NavigationAsync().GetAwaiter().GetResult();
+        if (navigation["state"]?["gameState"]?.GetValue<string>() != "GSTATE_DYN" ||
+            navigation["loadingStatus"]?["loading"]?.GetValue<bool>() == true)
+            return new(false, "Drive in an offline Practice session before saving.");
+        menu.RequirePracticeAsync().GetAwaiter().GetResult();
+        var offsets = SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json"));
+        using var reader = new SharedMemoryReader(offsets);
+        var result = new CaptureService(reader).Capture(CaptureService.QuickCaptureName);
+        if (!result.Usable)
+            return new(false, "Save rejected: this position can't be used as a checkpoint (" +
+                              string.Join("; ", result.Target.Failures) + ").");
+        var cp = result.Checkpoint;
+        string? issue = RollingMotion.CaptureIssue(cp.LocalVelocityMetresPerSecond, cp.Gear);
+        CarStateSnapshot? car = null;
+        string carText = "";
+        CarStateService? service;
+        lock (_lock) service = _car;
+        if (CarStateEnabled && service != null)
+        {
+            // like the full reset: damage can't be restored, so a damaged car can't be saved
+            if (service.ReadTelemetry()?.DamageIssue is { } damage)
+                return new(false, "Save rejected: " + damage + ". Repair the car in the pits before saving - the position restore can't undo damage.");
+            try
+            {
+                car = service.Capture();
+                var included = car.Included.ToList();
+                carText = included.Count > 0 ? "Car state: " + Brief(included) + "." : "Car state: still being learned - drive a few laps.";
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { carText = "Car state not saved (" + Clean(e.Message) + ")."; }
+        }
+        else if (CarStateEnabled) carText = "Car state: still connecting.";
+        lock (_lock)
+        {
+            if (candidate) _candidate = (cp, issue, car, DateTime.UtcNow);
+            else
+            {
+                _checkpoint = cp;
+                _savedName = null;
+                _rollingIssue = issue;
+                _carSnapshot = car;
+            }
+        }
+        if (!candidate) MarkLap();
+        return new(true, issue == null ? "Checkpoint saved." : "Checkpoint saved - restores standing still here (" + issue + ").",
+            cp.SpeedKmh, issue == null, carText.Length > 0 ? carText : null);
+    }
+
+    /// <param name="withSpeed">Restore speed and gear when the checkpoint allows it (setting).</param>
+    /// <param name="afterPits">The car was rebuilt since the save (garage / setup change): check that it is still the same
+    /// track, car and session, and give the new tyres the saved tyre temperatures.</param>
+    public async Task<Result> RestoreAsync(bool withSpeed, Action<string>? progress = null, bool afterPits = false)
+    {
+        if (!await _one.WaitAsync(0)) return new(false, "A reset is already in progress.");
+        try { return await Task.Run(() => Restore(withSpeed, progress, afterPits)); }
+        catch (Exception e) { return new(false, Clean(e.Message)); }
+        finally { _one.Release(); }
+    }
+
+    private Result Restore(bool withSpeed, Action<string>? progress, bool afterPits)
+    {
+        StopGuard();
+        Checkpoint? cp;
+        string? issue;
+        bool motion;
+        CarStateSnapshot? car;
+        bool fromDisk;
+        lock (_lock)
+        {
+            cp = _checkpoint;
+            issue = _rollingIssue;
+            motion = _motionSupported;
+            car = CarStateEnabled ? _carSnapshot : null;
+            fromDisk = _savedName != null;
+        }
+        if (cp == null) return new(false, "Save a checkpoint before restoring.");
+        if (fromDisk)
+        {
+            // a saved checkpoint: any session, but this track and this car (the pose and the speed belong to the car)
+            using var check = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+            var now = check.Read();
+            if (now == null) return new(false, "Drive on track first - the saved checkpoint is restored on track.");
+            if (!string.Equals(now.TrackName, cp.TrackName, StringComparison.OrdinalIgnoreCase))
+                return new(false, $"This saved checkpoint is for {cp.TrackName}; you are on {now.TrackName}.");
+            if (!string.Equals(now.VehicleName, cp.VehicleName, StringComparison.OrdinalIgnoreCase))
+                return new(false, $"This saved checkpoint was made with {cp.VehicleName}; you are driving {now.VehicleName}.");
+            afterPits = true;                // another car object than at the save: the new tyres get the saved state
+        }
+        else if (afterPits)
+        {
+            using var check = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+            var now = check.Read();
+            if (now == null) return new(false, "Drive out of the garage first - the checkpoint is restored on track.");
+            if (!string.Equals(now.TrackName, cp.TrackName, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(now.VehicleName, cp.VehicleName, StringComparison.OrdinalIgnoreCase) ||
+                (cp.CapturedSimulationTime is double t && now.ElapsedTime + 1 < t))
+            {
+                DropCheckpoint();
+                return new(false, "The checkpoint from before the pits belongs to another session, track or car. Save a new checkpoint.");
+            }
+        }
+        var menu = Menu();
+        menu.RequirePracticeAsync().GetAwaiter().GetResult();
+        var session = GameSession.Attach(Offsets, forWriting: true);
+        SharedMemoryReader? carTelemetry = null;
+        bool guarded = false;                // the session and the telemetry reader went to the guard (it disposes them)
+        try
+        {
+            var live = new LiveStateReader(session);
+            if (live.ReadControlOwner(live.ResolveSlotIndex()) != 0)
+                return new(false, "Drive out of the garage first - the restore works on track.");
+
+            bool rolling = withSpeed && issue == null && motion;
+            if (rolling)
+            {
+                try
+                {
+                    using var reader = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+                    var identity = SessionIdentity.RequireKnown(SessionIdentity.From(reader));
+                    RollingMotion.RequireEligible(cp, session.Offsets.Motion != null, identity);
+                }
+                catch (Exception e) when (e is GateException or CheckpointException or SharedMemoryException)
+                {
+                    rolling = false;                 // e.g. not a straight: restore standing still instead
+                    progress?.Invoke("Restoring standing still: " + Clean(e.Message));
+                }
+            }
+            carTelemetry = car != null ? new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json"))) : null;
+            var carRestore = car != null ? new CarStateRestore(session, car, carTelemetry!, newTyres: true) : null;
+            var reset = DirectReset.Restore(session, cp, Offsets, menu, rolling, m => progress?.Invoke(m), CancellationToken.None, carRestore,
+                requireReleasedControls: RequireReleasedControls);
+            if (!fromDisk) FixLaps(session);
+            double? kmh = reset.Motion?.ObservedSpeedKmh;
+            string head = rolling ? "Restored with speed and gear." : "Restored (standing still).";
+            string text = "";
+            if (carRestore != null)
+            {
+                var problems = carRestore.CheckTelemetry();
+                if (carRestore.Restored.Count > 0) text += " Car state: " + Brief(carRestore.Restored) + ".";
+                if (carRestore.Confirmed.Count > 0) text += " Confirmed by the telemetry: " + Summarise(carRestore.Confirmed) + ".";
+                var skipped = carRestore.Skipped.Where(s => !s.Contains("not learned yet")).ToList();
+                if (skipped.Count > 0) text += " Not restored: " + string.Join("; ", skipped) + ".";
+                // values learned only after this checkpoint was saved: a new save includes them
+                CarStateService? service;
+                lock (_lock) service = _car;
+                var later = carRestore.Skipped.Where(s => s.EndsWith(" (not learned yet)"))
+                    .Select(s => s[..^" (not learned yet)".Length])
+                    .Where(label => CarQuantity.All.FirstOrDefault(x => x.Label == label) is { } quantity && service?.Learner?.Learned(quantity.Id) != null)
+                    .ToList();
+                if (later.Count > 0) text += " Not in this checkpoint yet (learned after it was saved): " + Summarise(later) + " - save a new checkpoint to include them.";
+                // values still being learned (and reported by this car): say so, so a missing value is not a surprise
+                var status = service?.Learner?.Status();
+                var learning = carRestore.Skipped.Where(s => s.EndsWith(" (not learned yet)"))
+                    .Select(s => s[..^" (not learned yet)".Length])
+                    .Where(label => !later.Contains(label) && status != null && status.TryGetValue(label, out var st) &&
+                                    st != "learned" && st != "not reported by this car" && st != "waiting for the value to change")
+                    .ToList();
+                if (learning.Count > 0) text += " Still being learned, so not restored yet: " + Summarise(learning) + " (see Restore).";
+                if (problems.Count > 0)
+                {
+                    text += " Check: " + string.Join("; ", problems) + ".";
+                    AppInfo.Log("Basic reset car state check: " + string.Join("; ", problems));
+                }
+                if (car!.Telemetry.DamageIssue == null && carTelemetry!.ReadCar()?.DamageIssue is { } damage)
+                    text += " Damage since the save stays (" + damage + ") - repair it in the pits.";
+                if (carRestore.Restored.Count > 0)
+                {
+                    StartGuard(session, carTelemetry!, carRestore, car!.Telemetry.VehicleName, afterPits || carRestore.CarRebuilt);
+                    guarded = true;
+                }
+            }
+            return new(true, head, kmh, rolling, text.Length > 0 ? text.Trim() : null);
+        }
+        finally
+        {
+            if (!guarded) { carTelemetry?.Dispose(); session.Dispose(); }
+        }
+    }
+
+    // ------------------------------------------------------------------ saved checkpoints (v0.10.1)
+    // A checkpoint kept on disk: the pose, speed and gear (Inactive Reset's checkpoint file) and, next to it, the car
+    // state (<name>.carstate, only usable with the same LMU build and car). Restored as a position restore, in any later
+    // session on the same track with the same car.
+
+    public static string SavedRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "saved-checkpoints");
+
+    /// <summary>The name of the saved checkpoint in use, or null.</summary>
+    public string? SavedName { get { lock (_lock) return _savedName; } }
+
+    /// <summary>Track and car driven right now (LMU's shared memory), or null.</summary>
+    public (string Track, string Vehicle)? CurrentCar()
+    {
+        try
+        {
+            using var reader = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+            return reader.Read() is { } now && !string.IsNullOrEmpty(now.TrackName) ? (now.TrackName, now.VehicleName) : null;
+        }
+        catch (Exception) { return null; }          // LMU not running, or the layout not copied yet
+    }
+
+    /// <summary>Keeps the current checkpoint (with its car state) on disk under a name.</summary>
+    public Result Keep(string name)
+    {
+        Checkpoint? cp;
+        CarStateSnapshot? car;
+        lock (_lock) { cp = _checkpoint; car = _carSnapshot; }
+        if (cp == null) return new(false, "There is no checkpoint to keep yet - save one on track first.");
+        var invalid = Path.GetInvalidFileNameChars();
+        name = new string(name.Trim().Select(c => invalid.Contains(c) ? '-' : c).ToArray()).Trim(' ', '.');
+        if (name.Length == 0) name = cp.TrackName + " " + DateTime.Now.ToString("yyyy-MM-dd HH.mm");
+        if (name.Length > 80) name = name[..80].Trim(' ', '.');
+        string? path = null;
+        for (int n = 1; n < 100 && path == null; n++)
+        {
+            var copy = new Checkpoint
+            {
+                Name = n == 1 ? name : $"{name} ({n})", TrackName = cp.TrackName, VehicleName = cp.VehicleName, Pose = cp.Pose,
+                CapturedUtc = cp.CapturedUtc ?? DateTimeOffset.UtcNow, CapturedSimulationTime = cp.CapturedSimulationTime,
+                LapDistance = cp.LapDistance, Gear = cp.Gear, Tyres = cp.Tyres, LocalVelocityMetresPerSecond = cp.LocalVelocityMetresPerSecond,
+                Restoration = cp.Restoration, ExecutableSha256 = cp.ExecutableSha256,
+            };
+            try { path = CaptureService.Save(copy, SavedRoot); }
+            catch (CheckpointException e) when (e.Message.Contains("already exists", StringComparison.Ordinal)) { }
+            catch (CheckpointException e) { return new(false, "The checkpoint could not be kept: " + Clean(e.Message)); }
+        }
+        if (path == null) return new(false, "There are too many saved checkpoints with that name - choose another name.");
+        string carText = "";
+        CarStateService? service;
+        lock (_lock) service = _car;
+        if (car != null && service != null)
+        {
+            try
+            {
+                File.WriteAllText(Path.ChangeExtension(path, ".carstate"), car.ToJson(service.ExecutableSha256));
+                carText = " With its car state (" + Brief(car.Included) + ").";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            { carText = " Without its car state (" + e.Message + ")."; }
+        }
+        else if (car == null) carText = " Without car state (none was saved with this checkpoint).";
+        string kept = Path.GetFileNameWithoutExtension(path);
+        lock (_lock) if (_checkpoint == cp) _savedName = kept;
+        return new(true, $"Checkpoint kept as “{kept}”.{carText}");
+    }
+
+    /// <summary>Every saved checkpoint (newest first), with whether it can be used with the car driven now.</summary>
+    public List<Dictionary<string, object?>> SavedList()
+    {
+        var current = CurrentCar();
+        var list = new List<(DateTimeOffset At, Dictionary<string, object?> Row)>();
+        foreach (var cp in Checkpoint.LoadAll(SavedRoot))
+        {
+            if (cp.SourcePath == null) continue;
+            var at = cp.CapturedUtc ?? new DateTimeOffset(File.GetLastWriteTimeUtc(cp.SourcePath));
+            bool track = current is { } c1 && string.Equals(c1.Track, cp.TrackName, StringComparison.OrdinalIgnoreCase);
+            bool sameCar = current is { } c2 && track && string.Equals(c2.Vehicle, cp.VehicleName, StringComparison.OrdinalIgnoreCase);
+            list.Add((at, new Dictionary<string, object?>
+            {
+                ["id"] = Path.GetRelativePath(SavedRoot, cp.SourcePath).Replace('\\', '/'), ["name"] = cp.Name,
+                ["track"] = cp.TrackName, ["car"] = cp.VehicleName, ["speed_kmh"] = cp.SpeedKmh,
+                ["saved"] = at.ToUnixTimeSeconds(), ["car_state"] = File.Exists(Path.ChangeExtension(cp.SourcePath, ".carstate")),
+                ["this_track"] = track, ["usable"] = sameCar,
+            }));
+        }
+        return list.OrderByDescending(x => x.At).Select(x => x.Row).ToList();
+    }
+
+    private static string SavedPath(string id)
+    {
+        var root = Path.GetFullPath(SavedRoot);
+        var path = Path.GetFullPath(Path.Combine(root, id.Replace('/', Path.DirectorySeparatorChar)));
+        if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+            !path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            throw new UserError("That saved checkpoint no longer exists.");
+        return path;
+    }
+
+    /// <summary>Makes a saved checkpoint the current one (this track and car only). Message for the user, or a refusal.</summary>
+    public Result UseSaved(string id)
+    {
+        var path = SavedPath(id);
+        Checkpoint cp;
+        try { cp = Checkpoint.Load(path); }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or CheckpointException or KeyNotFoundException or InvalidOperationException)
+        { return new(false, "This saved checkpoint can't be read: " + Clean(e.Message)); }
+        if (CurrentCar() is not { } now) return new(false, "Drive on track first - a saved checkpoint is loaded for the car you are driving.");
+        if (!string.Equals(now.Track, cp.TrackName, StringComparison.OrdinalIgnoreCase))
+            return new(false, $"This checkpoint is for {cp.TrackName}; you are on {now.Track}.");
+        if (!string.Equals(now.Vehicle, cp.VehicleName, StringComparison.OrdinalIgnoreCase))
+            return new(false, $"This checkpoint was made with {cp.VehicleName}; you are driving {now.Vehicle}.");
+        CarStateSnapshot? car = null;
+        string carText = " Without car state (none was kept).";
+        var carFile = Path.ChangeExtension(path, ".carstate");
+        CarStateService? service;
+        lock (_lock) service = _car;
+        if (File.Exists(carFile) && CarStateEnabled)
+        {
+            if (service == null) carText = " Without car state (the app is still connecting to the car - load it again in a moment).";
+            else
+            {
+                car = CarStateSnapshot.FromJson(File.ReadAllText(carFile), service.ExecutableSha256, cp.VehicleName, out var why);
+                carText = car != null ? " With its car state (" + Brief(car.Included) + ")." : " Without car state (" + why + ").";
+            }
+        }
+        string? issue = RollingMotion.CaptureIssue(cp.LocalVelocityMetresPerSecond, cp.Gear);
+        lock (_lock)
+        {
+            _checkpoint = cp;
+            _rollingIssue = issue;
+            _carSnapshot = car;
+            _candidate = null;
+            _savedName = cp.Name;
+            _lapMark = null;
+        }
+        return new(true, $"“{cp.Name}” loaded.{carText}", cp.SpeedKmh, issue == null);
+    }
+
+    public void DeleteSaved(string id)
+    {
+        var path = SavedPath(id);
+        File.Delete(path);
+        var carFile = Path.ChangeExtension(path, ".carstate");
+        if (File.Exists(carFile)) File.Delete(carFile);
+        var dir = Path.GetDirectoryName(path);
+        if (dir != null && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+    }
+
+    // ------------------------------------------------------------------ after the restore (Active Reset patch 19, v0.10.1)
+    private CancellationTokenSource? _guardStop;
+    private Task? _guard;
+
+    /// <summary>Messages for the activity list from work that ends after the save / restore result (the guard).</summary>
+    public Action<string>? Notice { get; set; }
+
+    /// <summary>Watches the restored car values for a few seconds after the restore (CarStateRestore.Guard): puts back a
+    /// value LMU set again right after the restore, and lets the learner look again for a value whose places do not hold.</summary>
+    private void StartGuard(GameSession session, SharedMemoryReader telemetry, CarStateRestore restore, string vehicle, bool afterPits)
+    {
+        var stop = new CancellationTokenSource();
+        CarStateService? service;
+        lock (_lock) service = _car;
+        var task = Task.Run(() =>
+        {
+            try
+            {
+                var (putBack, notHolding) = restore.Guard(TimeSpan.FromSeconds(8), stop.Token);
+                if (putBack.Count > 0)
+                {
+                    AppInfo.Log("Basic reset car state: put back after the restore" + (afterPits ? " (after the pits)" : "") + ": " + string.Join(", ", putBack));
+                    Notice?.Invoke("Car state: " + Summarise(putBack) + " put back - LMU changed it again just after the restore.");
+                }
+                foreach (var (id, label, slots) in notHolding)
+                {
+                    AppInfo.Log($"Basic reset car state: {label} did not hold at {string.Join(", ", slots.Select(s => s.Describe()))}" + (afterPits ? " (after the pits)" : ""));
+                    // only an on-track restore counts: right after the garage LMU may still be setting the car up
+                    var learner = service?.Learner;
+                    if (!afterPits && learner != null && learner.Vehicle == vehicle && learner.ReportNotHolding(id, slots))
+                        Notice?.Invoke($"Car state: {label} did not stay at the restored value. The app now looks for the place where LMU really keeps it (see Controls).");
+                }
+            }
+            catch (Exception e) { AppInfo.Log("Basic reset car state guard: " + Clean(e.Message)); }
+            finally
+            {
+                telemetry.Dispose();
+                session.Dispose();
+                stop.Dispose();
+            }
+        });
+        lock (_lock) { _guardStop = stop; _guard = task; }
+    }
+
+    /// <summary>Ends the guard of the last restore before anything else touches the car (a new save or restore).</summary>
+    private void StopGuard()
+    {
+        Task? task;
+        lock (_lock)
+        {
+            try { _guardStop?.Cancel(); } catch (ObjectDisposedException) { }
+            task = _guard;
+            _guardStop = null;
+            _guard = null;
+        }
+        try { task?.Wait(TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
+    }
+
+    /// <summary>The engine's messages, slightly shortened for the app.</summary>
+    private static string Clean(string message)
+    {
+        string m = message.Trim();
+        if (m.StartsWith("LMU API discovery:", StringComparison.Ordinal)) m = "LMU's menu interface was not recognised - " + m[18..].Trim();
+        m = m.Replace("retry the teleport", "try again", StringComparison.OrdinalIgnoreCase)
+             .Replace("practice tools", "Active Reset", StringComparison.OrdinalIgnoreCase);
+        return m.Length > 900 ? m[..900] + "…" : m;
+    }
+}

@@ -1,0 +1,1 @@
+{"utc":"2026-10-10T14:05:00.8775094Z","build":14200,"observation_only":true,"physics_writes":0,"dll_sha256":"ca4b605fa8b348bfb9e5845c10791c30f37ce910fbb7bae455f3077f2d8b4764","targets":[{"name":"Dynamics","rva":15512800,"prolog":"488bc4488958104889701848897820"}],"fixture_stop_passed":true,"fixture_watchdog_passed":true}

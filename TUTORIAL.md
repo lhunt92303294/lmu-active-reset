@@ -1,0 +1,273 @@
+# LMU Active Reset v0.11.3 – Tutorial
+
+LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
+one key or wheel button, so you can practise the same corner or sector again and again.
+
+1. [Installing and starting the app](#1-installing-and-starting-the-app)
+2. [Active Reset](#active-reset)
+3. [If something goes wrong](#if-something-goes-wrong)
+
+---
+
+## 1. Installing and starting the app
+
+Download **`LMU Active Reset Setup <version>.exe`** from the newest release on the repository's **Releases** page
+(under *Assets*), double-click it and press **Install**. Nothing
+has to be unpacked and no administrator rights are needed. The app appears in the Start menu (and on the desktop if you
+keep that option). Windows may say "Windows protected your PC" because the setup is not code-signed:
+**More info → Run anyway**.
+
+- **Updating:** run the setup of the new version - it updates the installed app in place and keeps all your settings.
+  Close the app first (also from the system tray).
+- **Removing:** *Windows Settings → Apps → Installed apps → LMU Active Reset → Uninstall*. Your settings are kept
+  unless you tick the option to delete them; practice logs in Documents are never removed.
+
+You never have to build the app yourself - the setup on the Releases page is all you need. (Building from the source
+code is only for changing the app; see `README.md`.)
+
+The window has a menu on the left with the Active Reset pages. The button under the logo opens **Settings** (theme,
+Le Mans Ultimate folder, help & support, About) and goes back again. The **sun / moon** button at the bottom switches
+between the dark and the light theme.
+
+Your settings are kept in `%APPDATA%\LMU Active Reset\` (`reset.json` for Active Reset, `config.json` for the
+theme).
+
+---
+
+## Active Reset
+
+Active Reset saves the exact state of your car (a *checkpoint*) and puts the car back there with one button, so you can
+practise the same corner or sector again and again. It only works **offline**: in an offline Practice session, with LMU
+started **without Easy Anti-Cheat**.
+
+The part that runs inside the game is the reset module of **Sector** by illandiii (MIT licence), in the build that also
+restores Virtual Energy and the hybrid battery. The app starts it, talks to it and shows what it does.
+
+### First time
+
+1. Open the app; it starts on the Active Reset **Overview**.
+2. **Setup**: check that your Le Mans Ultimate folder was found (**Find automatically** or **Choose folder…**).
+3. **Controls**: pick your keys (default F6 save, F7 restore). Optionally press **Set button** and then the button on your
+   wheel or button box you want to use. Turn the sounds on or off, and pick your own sounds if you like (see below).
+
+There is no on/off switch: Active Reset is always on while the app is open and simply waits for LMU.
+
+### Every session
+
+1. Close LMU if it is running with Easy Anti-Cheat, then press **Open LMU without EAC** at the top of the Overview page.
+   The folder it starts LMU from is shown next to the button; **Change** picks another one.
+   The button first waits until Steam is logged in (it starts Steam if needed) and until Easy Anti-Cheat of an earlier
+   LMU session has closed - otherwise Steam would restart LMU the normal way, with Easy Anti-Cheat. If that still
+   happens, the Overview says so: close LMU, wait until it has closed completely and press the button again.
+2. In LMU choose **Offline**, start a **Practice** session and drive out of the garage.
+3. The status turns green (**Ready**) when the app is connected to the car. The checklist shows what is still missing.
+4. Drive to where you want to start and press **F6** (or your wheel button, or **Save checkpoint**). Wait for
+   *Checkpoint saved* and the sound.
+5. Drive the corner. Press **F7** to go back and try again.
+
+### Race sessions and the system tray
+
+**Sessions:** by default Active Reset works in every **offline** session of a race weekend – Practice, Qualifying, Warm-up
+and Race. Only **your own car** is saved and restored: AI cars keep driving and the timing keeps running, so a restore in a
+race changes your gaps and can make lap or sector times look odd. Saving and restoring pause during a formation lap, a
+full-course yellow and after the finish; moving on to the next session clears the checkpoint. Switch it back to Practice
+only under *Active Reset → Setup → Sessions & window*.
+
+**System tray:** minimizing the window hides it to the notification area (next to the
+clock). Active Reset keeps running, including keys and wheel buttons. Double-click the Active Reset icon to open the window
+again; right-click it and choose **Exit** to close the app. Switch this off on the same Setup card.
+
+### Overlay
+
+*Active Reset → Overlay* can show a small status window on top of LMU. It is **off** until you switch on
+**Show the status overlay** at the top of that page (the same switch turns it off again). It shows: **Ready**, **Checkpoint ready** (with the number of
+restores), **Paused**, **Connecting…**, **Waiting**, or a warning. After a save, restore or rejected press it lights up
+briefly (cyan, violet, red).
+
+- **Move it:** press **Move overlay** - the overlay appears (also without LMU) and can be dragged with the mouse, even
+  when it is locked. Press **Done moving** when it's in place (or right-click it → *Done moving*). The place is
+  remembered; **Reset position** puts it back at the top centre of the screen.
+- **Size** and **Background** (how see-through it is) are sliders. **Only while LMU is running** hides it otherwise.
+- **Hide in the menus** (on by default): the overlay disappears in LMU's menus, the garage screen, monitor and pause
+  screen, and comes back half a second after you drive again. In the pit lane it stays visible. If LMU gives no data (for example
+  right after an LMU update) the overlay simply stays visible.
+- **Lock position** makes it click-through, so a stray click lands in the game. **Move overlay** unlocks it until you
+  press **Done moving**.
+  Right-click the (unlocked) overlay to lock or hide it, or to open the app.
+- It never takes the focus away from LMU, so keys and wheel buttons keep working, and it stays when the app is in the tray.
+- Set LMU's display mode to **Borderless** or **Windowed**: Windows can't draw anything over a game in exclusive
+  fullscreen.
+
+### Attempt timer and practice log
+
+Every save and every restore starts an **attempt**. The attempt is timed until the car has driven the **finish distance**
+past the checkpoint (400 m by default). The last card on the Overview page shows the running attempt, a progress bar, the
+best time and how many attempts finished; restoring before the finish counts as an attempt that did not finish.
+
+**Practice log** (at the bottom of the Active Reset menu) lists every checkpoint of the session with all its attempts, the best one
+highlighted, the difference to the best and the average.
+
+- **Finish of an attempt**: type the distance in metres, or drive to the point where an attempt should end (for example the
+  exit of the corner) and press **Set at the car's position**.
+- **Export as CSV** saves the log in `Documents\LMU Active Reset\Practice logs` (opens in Excel) and shows the file.
+- **Clear log** starts again.
+
+The times come from the car's position on the lap, which LMU reports through its local web interface (the same one Active
+Reset already uses). They are accurate to a few hundredths of a second – good for comparing your own attempts. The log is
+kept while the app is open; export it to keep it.
+
+### Custom sounds
+
+Under **Controls → Sounds** every sound (*Checkpoint saved*, *Checkpoint restored*, *Rejected*) can be replaced:
+press **Choose file…** and pick a WAV, MP3, M4A, AAC, WMA or FLAC file (the file browser starts in your Music folder).
+The app converts it to a WAV file and keeps that copy in `%APPDATA%\LMU Active Reset\sounds`, so you can move or
+delete the original. Only the first 5 seconds are kept - short sounds work best. **Play** plays the sound you will hear
+in the game, **✕** goes back to the default tone. A new sound is used straight away, also while you are driving.
+
+Every sound also has its own **Volume** slider (0–150 %, 100 % = as recorded). It works for the default tones and for
+your own files; when you let go of the slider you hear the sound at the new volume, and the game uses it straight away.
+Above 100 % very loud sounds can distort - lower the volume of the file instead if that happens.
+
+### Exact restore and position restore
+
+You use Active Reset the same way everywhere: save, drive, restore. Behind it there are two kinds of restore, and the
+app picks the right one by itself. The **Checkpoint** card shows which one your checkpoint gets (*Type*).
+
+- **Exact restore** - the car comes back exactly as it was: every moving part, the suspension, the tyres, the engine
+  and gearbox, and damage. This is what you get on the LMU versions Active Reset fully supports.
+- **Position restore** - the car is put back at the checkpoint with its **direction, speed and gear**, and the car
+  values the app has learned: **fuel, virtual energy, battery, temperatures, tyre temperatures, tyre wear and the pit
+  limiter**. Not restored: damage, and the car's movement in a corner (it is placed moving straight ahead and settles
+  within a moment). Used after the pits (see below) and on LMU versions the exact restore doesn't support yet - for
+  example a new LMU update before the app has caught up (blue banner on the Overview,
+  "ACTIVE RESET · POSITION" on the overlay).
+
+About the position restore:
+
+- **Offline Practice only**, and only **on track** (drive out of the garage first).
+- The car values are learned while you drive (the **Restore** page shows how far it is). On LMU versions with an
+  exact restore the app already knows where to look, so even the first car is usually ready after a short drive.
+  Otherwise the first car takes a few laps; every next car (and every livery or team) starts from what the earlier cars taught the app and is usually
+  ready after a short drive. After an LMU update they are learned again. For the pit limiter on the first car: switch
+  it on and off a few times while driving.
+- You can restore while steering, braking or on the throttle: the inputs act on the car as soon as it is back. (Under
+  **Restore** you can make it wait for released pedals and a centred wheel instead.) A restore takes about two seconds,
+  while the app checks that the car landed where it should.
+- The lap you were on is discarded; your next timed lap starts when you cross the line.
+- After a restore the app watches the restored values for a few seconds. If LMU sets one again right away (it does this
+  with the battery just after leaving the garage), the app puts it back once and says so in the Activity list. A value
+  that does not stay at all was learned at a copy LMU only shows; the app then looks for the real place again (the
+  Restore page says "learning again").
+- If neither restore recognises your LMU version, the Overview says so: switch LMU back to the normal build in Steam
+  (*Properties → Betas → None*), or wait for an app update.
+
+### The lap count after a restore
+
+Restoring to a checkpoint before the start/finish line and crossing it again would make LMU count that lap again. The
+app puts LMU's lap counter back to the lap of the checkpoint after every restore, and keeps the time into the lap as it
+was at the save - so the standings show the laps you really drove. The lap after a restore is not timed (LMU shows no
+lap time for it); the next full lap is. To turn this off: **Restore → Keep LMU's lap count right**.
+
+### Through the pits (setup changes)
+
+You can save a checkpoint, drive into the garage, change the setup and go back out to that same checkpoint:
+
+1. Save the checkpoint on track as usual.
+2. Drive to the pits / garage, change the setup (or fuel, tyres) and drive out again.
+3. Press **Restore** once you are driving. The Checkpoint card shows *From before the pits*. If you press it during
+   LMU's countdown after leaving the garage (when LMU still holds the brakes), the restore waits until the countdown is over.
+
+When you leave the garage, LMU rebuilds the car with the new setup, and an exact checkpoint can't move to a rebuilt
+car. So with every save the app also keeps a position-restore copy of the checkpoint, taken at the same moment; after
+the pits Restore uses that copy. The car values come back as they were when you saved, not what you changed in the
+pits. Save again on track to get the exact restore from then on.
+
+Offline Practice only. The copy belongs to the session, track and car it was saved in. You can switch it off under
+**Restore → Keep the checkpoint through the garage**.
+
+(Technical: the exact restore is the reset module of Sector by illandiii, the position restore the reset engine of
+Inactive Reset by Kyraws - both MIT licence. Copy log uses these names.)
+
+### Saved checkpoints (come back another day)
+
+A checkpoint normally belongs to the session you saved it in. On the **Saved** page you can keep it on disk:
+
+1. Save a checkpoint on track as usual.
+2. Open **Saved**, type a name (for example *Turn 1 braking*) and press **Keep**. Without a name it gets the track
+   and the time.
+3. In a later session, drive on the same track with the same car and press **Drive here** next to it. You are put
+   there at once - as a position restore, with the speed, gear and car values it was kept with - and **Restore**
+   (key, wheel button) takes you back to it from then on. Saving a new checkpoint replaces it as usual.
+
+The list shows the checkpoints for the track you are on first; checkpoints made with another car, or on another track,
+can't be used there (the pose and the speed belong to that car). The car values only come back on the same LMU
+version they were kept with; otherwise the position, speed and gear still do. **Open folder** shows the files: one
+`.json` per checkpoint (and a `.carstate` with its car values) - copy them to a teammate's folder to share them.
+
+### “Save rejected … Code 9300x”
+
+Active Reset checks the whole car before it saves a checkpoint, and refuses when something does not add up. That is a
+safety check, not a crash - Active Reset keeps running. The most common one is **Code 93008** ("the car's state could
+not be checked yet"): it can happen just after leaving the garage or the pits. Drive on for a moment and press save
+again. Other codes say what to fix (for example: repair the car first). If a save keeps being rejected, press
+**Copy log** and share it.
+
+### “Restart LMU – an old reset connection is still open”
+
+LMU still holds a reset connection that was never closed properly. Typical causes: the **Sector** app was connected at the
+same time, two apps with Active Reset were open, or a connection was cut off (app force-closed in Task Manager, a crash, the PC went
+to sleep). Only restarting LMU clears it:
+
+1. Close the Sector app completely (also from the system tray) and any other copy of Active Reset.
+2. Quit Le Mans Ultimate.
+3. Start it again with **Open LMU without EAC** – Active Reset connects by itself when you drive.
+
+LMU Active Reset does not connect while Sector or another reset listener is running (it tells you so), and it can only be opened
+once, so this should not happen again. Use one reset tool at a time.
+
+### Good to know
+
+- The **keys** only work while LMU is the active window. **Wheel buttons** work while connected, whatever window is active.
+  Every button of a wheel or button box can be used. The app only reads the buttons; LMU uses the wheel as normal.
+- Save with a healthy car, and wait until a crash is over before you restore. Damage repair is experimental.
+- A checkpoint is lost when the session changes or the game rebuilds your car (for example after going to the garage).
+  Save a new one.
+- Don't run Sector and LMU Active Reset at the same time. If LMU already has Sector's module loaded, restart LMU.
+- After an LMU update the module may not support the new game version. Active Reset then refuses to connect (it never
+  writes into an unknown game version). A new module version is needed.
+- If something goes wrong, **Copy log for help** (sidebar) or **Copy log** (Setup) puts everything needed for help on the clipboard;
+  **Setup → Open reset logs** opens the logs folder and the **Activity** list on the Overview page shows the latest
+  messages. **Reconnect** starts the connection again.
+- Closing the app first disconnects Active Reset from LMU (this can take a few seconds); it never stops in the
+  middle of a restore.
+
+---
+
+## If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| The window stays empty or says WebView2 is missing | Install the Microsoft Edge WebView2 Runtime (the app offers the download page) |
+| Windows says “Windows protected your PC” | The program is not code-signed. Click **More info → Run anyway** |
+| Anything else | Look at `error.log` in `%APPDATA%\LMU Active Reset` – it contains the technical details. **About → Open error log folder** opens it |
+
+**Reporting a problem:** press **Copy log for help** (in the sidebar on every page, or *Settings → Help & support*)
+and send it, together with what you did, to whoever helps you. The log contains the app and Windows version, the
+Active Reset status and the latest lines of the error and reset logs; your Windows user name is left out. It is also
+saved as `support-log.txt` (**Show log file**).
+
+**Is my data sent anywhere?** No. The window and the app talk to each other inside the program; nothing goes over the
+network.
+
+## Credits
+
+Active Reset uses the reset module of **Sector** by illandiii and, on other LMU builds, the
+reset engine of **Inactive Reset** by Kyraws (both MIT licence); Sector's module uses **MinHook** (BSD licence).
+
+## Licence and disclaimer
+
+© 2026 anonymous developer - all rights reserved. LMU Active Reset is freeware (`LICENSE` has the exact terms). The
+third-party software inside keeps its own licence: `THIRD_PARTY_LICENSES.txt`.
+
+LMU Active Reset is a fan-made tool. It is not affiliated with, endorsed by or sponsored by Motorsport Games,
+Studio 397, Le Mans Ultimate, the ACO or the FIA World Endurance Championship. All trademarks belong to their owners.

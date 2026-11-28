@@ -1,0 +1,28 @@
+# Build output (build.bat and Visual Studio)
+/dist/
+/obj-setup/
+/build-log.txt
+src/*/bin/
+src/*/obj/
+third_party/inactive-reset/bin/
+third_party/inactive-reset/obj/
+*.user
+.vs/
+
+# Sector build packs: Zig's work folder (the finished packs in third_party/sector-runtime/builds are kept)
+third_party/sector-native/work/
+
+# Python caches and temporary files
+__pycache__/
+*.pyc
+*.tmp
+
+# Never commit game files or copies of them (Le Mans Ultimate executables, dumps, reference copies)
+Le Mans Ultimate*.exe
+LeMansUltimate*.exe
+*.dmp
+reference/
+
+# Support logs and local notes
+support-log.txt
+error.log

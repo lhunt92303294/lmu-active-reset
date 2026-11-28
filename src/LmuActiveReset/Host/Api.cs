@@ -1,0 +1,84 @@
+// LMU Active Reset - (c) 2026 anonymous developer.
+using System.Text.Json.Nodes;
+using LmuActiveReset.Reset;
+
+namespace LmuActiveReset.Host;
+
+/// <summary>JSON endpoints of the front end.</summary>
+public sealed class Api
+{
+    private readonly AppState _st;
+    private readonly ResetController _reset;
+
+    public Api(AppState state, ResetController reset)
+    {
+        _st = state;
+        _reset = reset;
+    }
+
+    private static Dictionary<string, object?> Empty() => new();
+
+    private static string Req(JsonObject body, string key) =>
+        J.Has(body, key) ? J.Str(J.Get(body, key)) : throw new KeyNotFoundException(key);
+
+    public object? Call(string name, JsonObject b)
+    {
+        switch (name)
+        {
+            case "state": return _st.View();
+            case "ping": return new Dictionary<string, object?> { ["ok"] = true };
+            case "fs": return _st.ListDir(J.Str(J.Get(b, "path")), J.Bool(J.Get(b, "show_all")), J.Str(J.Get(b, "kind")));
+            case "settings": _st.UpdateSettings(b); return Empty();
+            case "log": return AppState.OpenLogFolder();
+            case "licences": return AppState.LicenceText();
+            case "support/log": return SupportLog.Copy(_reset);
+            case "support/reveal": SupportLog.Reveal(); return Empty();
+            // ---------------------------------------------------------------- Active Reset
+            case "reset/state": return _reset.View();
+            case "reset/enable": _reset.SetEnabled(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/folder": _reset.SetFolder(J.Str(J.Get(b, "path"))); return _reset.View();
+            case "reset/detect": _reset.DetectFolder(); return _reset.View();
+            case "reset/keys": _reset.SetKeys(Req(b, "save"), Req(b, "restore")); return _reset.View();
+            case "reset/sound": _reset.SetSound(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/sound-test": Sounds.Play(J.Str(J.Get(b, "name"), "save")); return Empty();
+            case "reset/sound-import": _reset.SetCustomSound(Req(b, "name"), Req(b, "path")); return _reset.View();
+            case "reset/sound-clear": _reset.SetCustomSound(Req(b, "name"), null); return _reset.View();
+            case "reset/sound-volume": _reset.SetSoundVolume(Req(b, "name"), (int)Math.Round(J.Num(J.Get(b, "volume")))); return _reset.View();
+            case "reset/capture": _reset.CaptureButton(Req(b, "action")); return _reset.View();
+            case "reset/capture-cancel": _reset.CancelCapture(); return _reset.View();
+            case "reset/clear-button": _reset.ClearButton(Req(b, "action")); return _reset.View();
+            case "reset/launch": _reset.LaunchGame(); return _reset.View();
+            case "reset/reconnect": _reset.Reconnect(); return _reset.View();
+            case "reset/logs": _reset.OpenLogs(); return Empty();
+            case "reset/tray": _reset.SetTray(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/overlay": _reset.SetOverlay(b); return _reset.View();
+            case "reset/basic-speed": _reset.SetBasicSpeed(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/basic-car": _reset.SetBasicCarState(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/basic-released": _reset.SetBasicReleased(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/lap-fix": _reset.SetLapFix(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/through-pits": _reset.SetThroughPits(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/all-sessions": _reset.SetAllSessions(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/finish":
+                _reset.SetFinish(J.Has(b, "m") ? (double?)J.Num(J.Get(b, "m")) : null, J.Bool(J.Get(b, "here")));
+                return _reset.View();
+            case "reset/log-clear": _reset.ClearLog(); return _reset.View();
+            case "reset/log-export": return new Dictionary<string, object?> { ["path"] = _reset.ExportLog() };
+            case "reset/action":
+            {
+                var task = _reset.RequestReset(Req(b, "action"));
+                // a restore from the copy (after the garage, or a saved checkpoint) stops and restarts the exact restore: longer
+                return task.Wait(TimeSpan.FromSeconds(25)) ? task.Result : new Dictionary<string, object?> { ["ok"] = false, ["error"] = "No answer from the reset listener." };
+            }
+            case "reset/saved": return _reset.SavedView();
+            case "reset/saved-keep": return _reset.KeepCheckpoint(J.Str(J.Get(b, "name")));
+            case "reset/saved-delete": _reset.DeleteSaved(Req(b, "id")); return _reset.SavedView();
+            case "reset/saved-folder": _reset.OpenSavedFolder(); return Empty();
+            case "reset/saved-use":
+            {
+                var task = _reset.UseSaved(Req(b, "id"));
+                return task.Wait(TimeSpan.FromSeconds(25)) ? task.Result : new Dictionary<string, object?> { ["ok"] = false, ["error"] = "The restore is taking long - see Activity." };
+            }
+            default: throw new UnknownEndpoint();
+        }
+    }
+}

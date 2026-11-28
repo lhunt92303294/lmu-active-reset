@@ -1,0 +1,274 @@
+# Changelog – LMU Active Reset
+
+Newest first.
+
+## v0.11.3
+
+- **Lap count and laps-left estimate after a restore, fixed.** Restoring to a checkpoint before the start/finish line and
+  crossing it again used to add an extra, untimed lap to the standings for every restore - and that lap "used" almost
+  no fuel or virtual energy in LMU's lap history, which spoiled its fuel / VE laps-left estimate. After every restore
+  (exact and position restore) LMU's lap counter now goes back to the lap of the checkpoint and the time into the lap is
+  what it was at the save, so LMU overwrites the same lap instead of adding a new one. The lap after a restore is still
+  not timed. On by default; *Restore → Keep LMU's lap count right* switches it off. Each correction is noted in the
+  Copy log.
+- The test probe of 0.11.1-0.11.2 is gone (it found the cause).
+- Brighter cyan accent in the dark and the light theme.
+- Setup: a wider window, and long texts (such as the install folder) no longer run off the right side.
+
+## v0.11.2
+
+- **Lap count after a restore.** Restoring to a checkpoint before the start/finish line and crossing it again made LMU
+  count the same lap again - an extra (untimed) lap in the standings for every restore. Both restore types left LMU's lap
+  number as it was. Now the lap number goes back to the lap of the checkpoint, and the time into the lap is what it was
+  at the save. The lap after a restore is still not timed. Can be switched off on the Restore page
+  (*Keep LMU's lap count right*).
+- The lap probe now also looks for LMU's fuel and virtual-energy bookkeeping per sector, and logs the part of the car
+  data that holds the values of the last laps, for the "laps left" estimate (next step).
+
+## v0.11.1
+
+- **Lap probe (test version).** After a restore LMU counts laps you never completed (the lap counter in the standings)
+  and uses them for its fuel / virtual-energy "laps left" estimate. To fix that, the app first has to find LMU's own lap
+  bookkeeping. This version only watches - read-only - and writes what it sees to `lap-probe.log` (included in
+  **Copy log for help**): the lap state around every save and restore, and at every completed lap where LMU keeps the
+  fuel and virtual energy the lap started with and what the last lap used. Nothing changes in how the app behaves.
+
+## v0.11.0
+
+- **New look:** cool slate panels with an electric cyan accent (dark theme) or white with deep teal (light theme), a
+  new app icon, and save / restore colours that match the overlay (cyan = saved, violet = restored, red = rejected).
+- Uninstalling keeps your saved checkpoints unless you also delete your settings.
+- The app opens no web links any more.
+
+## v0.10.2
+
+- **Battery after the garage** (position restore): for about a minute after leaving the garage LMU's battery is not
+  where the app learned it, so the first restores from the pits skip it. The app now notices this properly (it also
+  checks LMU's second battery value after every restore) and records what it sees in a battery probe that **Copy log**
+  includes - the data needed to restore the battery right after the garage too.
+- A copy of a car value that lags behind no longer stops the value itself from being saved or restored.
+
+## v0.10.1
+
+- **Fuel weight** (position restore): restoring the fuel now also restores the car's weight in the same instant, the
+  way the exact restore does - LMU's fuel body gets the mass of the restored fuel (only the fuel's share changes;
+  ballast and everything else stay). Before, the weight could lag behind the fuel until LMU's next fuel update.
+- **Saved checkpoints** (new Saved page): keep a checkpoint under a name and come back to it in a later session -
+  same track, same car. **Drive here** puts you there at once as a position restore, with the car values it was kept
+  with (same LMU version). Each checkpoint is a small file you can copy to a teammate.
+- **Virtual energy** (position restore): the app had learned copies of the value that LMU only shows, so the restore
+  did not stick. A value that does not stay after a restore is now noticed, and the app looks for the place where LMU
+  really keeps it (the Restore page shows "learning again"). Those copies are never used again, for any car.
+- **Tyres after the garage** (LMU versions with only the position restore): the checkpoint survived the garage, but the
+  rebuilt car's new tyres were left as they were ("the tyres were changed since the save"), so tyre wear and tyre
+  temperatures did not come back. The new tyres now get the saved tyre state, like after the pits with the exact restore.
+- A car value that does not match LMU at one save (brake pressure moves with the pedal within milliseconds) is no
+  longer learned again at once - only after three misses in a row.
+- The battery of a car without a hybrid is no longer reported as "still being learned".
+- **Battery after the garage**: LMU can set the battery (or another car value) again just after the first restore from
+  the pits. The app now watches the restored fuel, energy, battery and engine temperatures for a few seconds and puts a
+  value back once if LMU changed it; the Activity list says so.
+- **Open LMU without EAC** first waits until Steam is logged in (and starts Steam if needed) and until Easy Anti-Cheat
+  of an earlier LMU session has closed. Starting LMU before that made Steam restart it with Easy Anti-Cheat. If it
+  still happens, the Overview says so.
+- New **Restore** page: which restore is in use, the position-restore options and the learned car values (moved from
+  Controls, which now fits on one screen again).
+- Shorter messages: a save or restore shows one line, with the car values on a second line (also in the Activity list).
+- The attempt timer works after changing track in the same app session (it kept the first track's lap length).
+- Copy log also lists the learned car values when LMU is closed.
+
+## v0.10
+
+Everything from the 0.9.x test versions, in one release.
+
+- **Through the pits:** save a checkpoint, drive to the garage, change the setup and drive out again - Restore takes
+  you back to the checkpoint with the saved fuel, virtual energy, battery, temperatures, brakes and tyre wear.
+  Offline Practice; can be switched off on the Restore page.
+- **Two kinds of restore, one Active Reset:** the Checkpoint card shows the type - **Exact restore** (everything
+  exactly as it was) or **Position restore** (position, speed, gear and the car values; used after the pits and on
+  LMU versions the exact restore doesn't support yet). The app picks one by itself.
+- The position restore now also brings back the **pit limiter, battery charge, brake pressure, brake temperatures and
+  tyre wear** (front and rear), and no longer asks you to release the pedals and centre the wheel (can be switched
+  back on on the Restore page).
+- A restore pressed during **LMU's countdown** after leaving the garage waits until the countdown is over, so the
+  wheels no longer lock after the restore.
+- **Car values are shared between cars:** a new car starts from the places the other cars (and, on supported LMU
+  versions, the app's built-in list) already know, checks them against its own telemetry and is ready after a short
+  drive instead of a few laps.
+- **Hypercars:** the position restore works with cars that have more linked bodies and with front electric motors
+  (e.g. Ferrari 499P).
+- Fixed: after a position restore the exact restore could refuse to save ("cause 348").
+- The overlay stays visible in the pit lane; it only hides in the menus.
+- Faster support for new LMU builds: each build is one layout file; `build.bat` builds the build packs itself when
+  Zig is found. Checkpoints on the newer build pack work ("cause 90205" and "Dynamics instructions not original"
+  fixed).
+
+## v0.9.0
+
+- Sector's reset module is now built from its source code, with every LMU-build-specific number in one layout file
+  ("build packs"). The app uses a pack automatically when the matching LMU exe is running, and Basic reset on every
+  other build.
+- The binary-patched module of v0.8.x is gone (it was incomplete and was never enabled).
+
+## v0.8.3
+
+- Copy log: the "LMU build identity" section also lists LMU's menu bundles when a build's UI is laid out differently.
+
+## v0.8.2
+
+- **Copy log** now includes an "LMU build identity" section: the SHA-256 of the LMU executable and the files Sector
+  checks, the UI bundle and LMU's appBuild number (press Copy log while LMU runs). From one such log of a new LMU build,
+  Sector's full reset can be added for that build.
+- Preparation for Sector on other LMU builds ("build packs"): the app picks a pack by the exact exe hash. A first pack
+  is included as a draft and is not used yet.
+
+## v0.8.1
+
+- After a Basic reset restore, the message names the values the telemetry **confirmed**: values that had clearly changed
+  since the save (e.g. fuel after a lap) and came back to the checkpoint value.
+- The "Basic reset ready" message no longer says that fuel and tyres aren't restored.
+
+## v0.8.0
+
+- **Basic reset restores the car state**, not only the position: fuel, virtual energy, battery charge, water and oil
+  temperature, brake temperatures, tyre temperatures and tyre wear (switch on Controls → Basic reset).
+  - Tyre temperatures: the exact thermal state of each tyre model (every thermal node), found with Inactive Reset's tyre
+    layout and checked against LMU's telemetry at every save.
+  - The other values: while you drive, the app learns - read-only - where this LMU build keeps each one, by following
+    LMU's own telemetry (a memory value is only accepted when it moves exactly with the telemetry value over a real
+    change, e.g. fuel over a few corners, tyre wear over a few laps). The Controls page shows what has been learned.
+  - At every save each learned value is proven again; at the restore it is proven once more and written in the same
+    frozen physics frame as the position; after the restore the telemetry is checked. Anything that does not prove is
+    left out and named in the message - the position reset still happens.
+- Like the full reset, a **damaged car can't be saved** (Basic reset can't undo damage). Damage that happens after the
+  save stays after a restore; the message says so.
+- Inactive Reset's tyre searches updated for newer LMU builds (logging line numbers, register changes).
+
+## v0.7.6
+
+- **Basic reset supports a newer LMU build.** The 13 values Inactive Reset's address finder could not find on that
+  build have new searches. Its car data moved (vehicle block +0x50, physics +0x40, wheel and tyre records 16 bytes
+  longer) and some functions were rewritten. The new searches are extra alternatives: the existing builds keep using the old
+  ones, and exactly one alternative may match, else Basic reset refuses.
+- Every new search also proves itself against values the engine already finds elsewhere (e.g. the road lookup must use
+  the car position found by other code, the wheel-speed function must step by the wheel record size). Together with the
+  engine's own layout checks, everything was verified on that build and on an older readable build.
+
+## v0.7.5
+
+- Build scan for LMU builds Basic reset can't recognise yet: the app reads the running game's code
+  (read-only, the same memory the reset engine already searches), looks for short fingerprints of the code the engine
+  needs and adds the best matches with a small window of code bytes to **Copy log** (also saved as
+  `basic-reset\build-scan-<build>.txt`). That is what's needed to write new searches for that build. Nothing is
+  written to the game and Basic reset still refuses such a build until its searches are updated.
+
+## v0.7.4
+
+- Fixes the v0.7.3 package: it was missing Sector's reset runtime (`third_party\sector-runtime\bin`), so the full
+  reset and the overlay's pit/menu detection did not work. build.bat now stops with a clear message if that folder is
+  incomplete.
+
+## v0.7.3
+
+- Basic reset engine update: Inactive Reset's address finder no longer depends on three struct offsets that LMU builds
+  can move (the car's orientation block and the tyre record size). Those values are now read from the game's own code
+  at the same instruction that the engine already verifies, and the finder proves that both anchors are that same
+  instruction. On the builds we can check, every one of the engine's 102 code anchors gives exactly the same result
+  as before.
+- When a build still can't be recognised, the support log now lists **every** field the finder couldn't find
+  (instead of only the first one), so one Copy log shows how far a new build is from working.
+
+## v0.7.2
+
+- Basic reset says exactly why it can't recognise an LMU build (the engine's own reason, also in Copy log).
+- When LMU is still starting (its menu not reachable yet), the Basic reset check tries again by itself instead of
+  stopping with an error until Reconnect.
+
+## v0.7.1
+
+- Basic reset: some LMU builds pack their menu files differently, so Inactive Reset's engine could not read LMU's
+  local menu routes ("the main menu bundle is missing, ambiguous or too large"). Basic reset now falls back to LMU's
+  standard local routes (the same ones Sector uses); a route that does not exist only makes a request fail, so it still
+  refuses safely.
+- Every Active Reset page fits on one screen at the normal window size: the "current event" bar is gone there, the
+  Overview has two columns with the Activity list scrolling inside its card, Setup and Overlay stack their cards.
+  On small windows (laptops) the Active Reset pages scale themselves down a little (to at least 78 %).
+  The window never opens bigger than the screen.
+- **Copy log for help** is now in the sidebar, on every page.
+
+## v0.7
+
+- **Basic reset** - Active Reset now also works on LMU builds that Sector's full reset does not support (for
+  example a new update before Sector catches up). The app checks the installed `Le Mans Ultimate.exe`: on the build
+  Sector was made for it uses the full reset as before; on any other build it switches to Basic reset by itself.
+  Basic reset uses the reset engine of **Inactive Reset** by Kyraws (MIT, `third_party/inactive-reset`), which finds
+  its memory addresses in the running game and refuses when it cannot recognise the build.
+  - Restores position and direction, and on a fairly level straight also speed and gear (setting under Controls).
+    **Not** tyres, fuel or damage.
+  - Offline Practice only, on track (not from the garage); restores with any wheel and pedal input (optional: wait for released inputs).
+  - Keys, wheel buttons, sounds, the overlay ("ACTIVE RESET · BASIC") and the attempt timer all work as usual.
+- Active Reset refuses to start while Inactive Reset itself is running (two reset tools on one LMU break each other).
+
+## v0.6.2
+
+- Active Reset: Clearer message for a rejected save with code 93008: the car's state could not be checked yet (for example just
+  after leaving the garage or pits) - drive on for a moment and save again. Rejection messages now point to **Copy log**.
+- Active Reset: Messages and logs from the reset listener show "…" and other characters correctly (they were read in the wrong
+  encoding).
+- Active Reset: When the reset listener stops unexpectedly, the exit code is also written to `error.log`, so **Copy log** always shows it.
+
+## v0.6.1
+
+- The Active Reset status overlay **hides in the pits and in the menus** (pit lane, garage, LMU's menus, monitor and pause
+  screen) and comes back when you drive out. On by default; switch it off on the Overlay page. It uses Sector's
+  `overlay-reader.exe` (read-only, LMU's official shared memory), which only runs while the overlay is on and LMU runs
+  without Easy Anti-Cheat. Without that data (for example after an LMU update) the overlay simply stays visible.
+
+## v0.6
+
+- **Volume slider** for each Active Reset sound (save, restore, rejected), also for custom sound files.
+- The status overlay is off by default; switch it on with **Show the status overlay** on the Overlay page.
+
+## v0.5
+
+- **Installer**: `build.bat` now also makes a setup .exe. It installs for the current Windows
+  user (no administrator rights), adds Start menu / desktop shortcuts and an entry in *Settings → Apps*, updates an
+  existing install in place and comes with an uninstaller.
+- **Overlay**: a small, movable, semi-transparent Active Reset status window on top of LMU (Active Reset → Overlay).
+- **Copy log**: one button copies everything needed to help (app and Windows version, Active Reset status, latest log
+  lines, without your Windows user name).
+- The Practice log moved to the bottom of the Active Reset menu; the attempt timer is now the last card on the Overview.
+- Active Reset has no on/off switch any more: it is always on and waits for LMU.
+
+## v0.4.2
+
+- Active Reset also works in offline **Qualifying, Warm-up and Race** (setting, on by default). Only your own car is reset.
+- **Minimize to the system tray**; Active Reset keeps running in the background.
+
+## v0.4.1
+
+- Active Reset: "Snapshot module not cleanly stopped" is explained (restart LMU, with the steps), and the app no longer
+  connects while the Sector app or another reset listener is running.
+- The app can only be opened once; starting it again brings the open window to the front.
+
+## v0.4
+
+- **Active Reset**: attempt counter and timer (from the checkpoint to a finish distance) and a practice log with CSV export.
+
+## v0.3.5
+
+- Active Reset: your own sounds for *saved*, *restored* and *rejected* (WAV, MP3, M4A, AAC, WMA, FLAC).
+
+## v0.3.4
+
+- build.bat works from network / OneDrive folders and explains when it was started from inside the zip.
+
+## v0.3.2
+
+- Fixed: the reset runtime was missing from the v0.3.1 package ("reset runtime is incomplete").
+- The app icon has a transparent background.
+
+## v0.3.1
+
+- Shorter start animation: the logo simply fades in and out.
+

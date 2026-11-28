@@ -1,0 +1,1597 @@
+diff -ruN sector-original/src/native/checkpoints/checkpoint_brake_state.c native/checkpoints/checkpoint_brake_state.c
+--- sector-original/src/native/checkpoints/checkpoint_brake_state.c	2026-11-24 18:33:36.845292906 +0000
++++ native/checkpoints/checkpoint_brake_state.c	2026-11-24 20:16:04.901705784 +0000
+@@ -1,4 +1,5 @@
+ #include "checkpoint_brake_state.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <math.h>
+ #include <string.h>
+ int brake_state_valid(const BrakeState s[4]) {
+@@ -66,7 +67,7 @@
+         size_t matches = 0;
+         for (size_t i = 0; i < work->count; i++) {
+             const RestoreField *f = work->fields + i;
+-            if (f->object_slot == slot && f->field_offset == 0x5d8) {
++            if (f->object_slot == slot && f->field_offset == LMU_WHEEL(0x5d8)) {
+                 if (f->size != 8 || memcmp(f->desired, state->fields_5d8, 8))
+                     return RESTORE_BAD_PLAN;
+                 ++matches;
+@@ -74,13 +75,13 @@
+         }
+         if (matches != 1)
+             return RESTORE_BAD_PLAN;
+-        int status = add(work, b, slot, 0x5e0, state->fields_5d8 + 1, 32);
++        int status = add(work, b, slot, LMU_WHEEL(0x5e0), state->fields_5d8 + 1, 32);
+         if (status)
+             return status;
+-        status = add(work, b, slot, 0x630, &state->field_630, 8);
++        status = add(work, b, slot, LMU_WHEEL(0x630), &state->field_630, 8);
+         if (status)
+             return status;
+-        status = add(work, b, slot, 0x138, &state->cache_138, 8);
++        status = add(work, b, slot, LMU_WHEEL(0x138), &state->cache_138, 8);
+         if (status)
+             return status;
+     }
+diff -ruN sector-original/src/native/checkpoints/checkpoint_driveline_cache.c native/checkpoints/checkpoint_driveline_cache.c
+--- sector-original/src/native/checkpoints/checkpoint_driveline_cache.c	2026-11-24 18:33:36.845675158 +0000
++++ native/checkpoints/checkpoint_driveline_cache.c	2026-11-24 20:16:04.901787739 +0000
+@@ -1,4 +1,5 @@
+ #include "checkpoint_driveline_cache.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <math.h>
+ #include <string.h>
+ int driveline_cache_valid(const DrivelineCache *s) {
+@@ -28,7 +29,7 @@
+         return RESTORE_BAD_PLAN;
+     if (!backend->context(backend->user, work->epoch))
+         return RESTORE_CONTEXT_CHANGED;
+-    const uint32_t offsets[3] = {0x49d8, 0x4a18, 0x4a58};
++    const uint32_t offsets[3] = {LMU_PHYS(0x49d8), LMU_PHYS(0x4a18), LMU_PHYS(0x4a58)};
+     for (unsigned i = 0; i < 3; i++) {
+         for (size_t j = 0; j < work->count; j++) {
+             const RestoreField *f = work->fields + j;
+diff -ruN sector-original/src/native/checkpoints/checkpoint_driveline_outputs.c native/checkpoints/checkpoint_driveline_outputs.c
+--- sector-original/src/native/checkpoints/checkpoint_driveline_outputs.c	2026-11-24 18:33:36.845815098 +0000
++++ native/checkpoints/checkpoint_driveline_outputs.c	2026-11-24 20:16:04.901804991 +0000
+@@ -1,4 +1,5 @@
+ #include "checkpoint_driveline_outputs.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <math.h>
+ #include <string.h>
+ int driveline_outputs_valid(const DrivelineOutputs *s) {
+@@ -28,7 +29,7 @@
+         return RESTORE_BAD_PLAN;
+     if (!backend->context(backend->user, work->epoch))
+         return RESTORE_CONTEXT_CHANGED;
+-    const uint32_t offsets[4] = {0x46d0, 0x46e0, 0x46e8, 0x4b38};
++    const uint32_t offsets[4] = {LMU_PHYS(0x46d0), LMU_PHYS(0x46e0), LMU_PHYS(0x46e8), LMU_PHYS(0x4b38)};
+     const double values[4] = {b->state.hdv_46d0, b->state.hdv_46e0, b->state.hdv_46e8,
+                               b->state.hdv_4b38};
+     for (unsigned i = 0; i < 4; i++) {
+diff -ruN sector-original/src/native/checkpoints/checkpoint_native_cache.c native/checkpoints/checkpoint_native_cache.c
+--- sector-original/src/native/checkpoints/checkpoint_native_cache.c	2026-11-24 18:33:36.846015773 +0000
++++ native/checkpoints/checkpoint_native_cache.c	2026-11-24 20:16:04.901839244 +0000
+@@ -1,4 +1,5 @@
+ #include "checkpoint_native_cache.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <math.h>
+ #include <float.h>
+ #include <string.h>
+@@ -85,9 +86,9 @@
+     }
+     for (uint32_t w = 0; w < 4; w++)
+         for (uint32_t s = 0; s < 8; s++) {
+-            if (!append(work, b, RESTORE_TIRE_BASE + w, 0x30 + s * 0x60,
++            if (!append(work, b, RESTORE_TIRE_BASE + w, LMU_TIRE(0x30) + s * 0x60,
+                         c->sectors[w][s].first_moment, 24) ||
+-                !append(work, b, RESTORE_TIRE_BASE + w, 0x60 + s * 0x60, c->sectors[w][s].aggregate,
++                !append(work, b, RESTORE_TIRE_BASE + w, LMU_TIRE(0x60) + s * 0x60, c->sectors[w][s].aggregate,
+                         16))
+                 return RESTORE_FIELD_FORBIDDEN;
+         }
+diff -ruN sector-original/src/native/checkpoints/checkpoint_powertrain_control.c native/checkpoints/checkpoint_powertrain_control.c
+--- sector-original/src/native/checkpoints/checkpoint_powertrain_control.c	2026-11-24 18:33:36.846236510 +0000
++++ native/checkpoints/checkpoint_powertrain_control.c	2026-11-24 20:16:04.901876668 +0000
+@@ -1,4 +1,5 @@
+ #include "checkpoint_powertrain_control.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <math.h>
+ #include <string.h>
+ int powertrain_control_valid(const PowertrainControl *s) {
+@@ -48,7 +49,7 @@
+     if (!backend->context(backend->user, work->epoch))
+         return RESTORE_CONTEXT_CHANGED;
+     const uint32_t slots[6] = {104, 104, 104, 104, 105, 105},
+-                   offsets[6] = {0x4810, 0x4818, 0x4820, 0x4828, 0x50, 0x1b0},
++                   offsets[6] = {LMU_PHYS(0x4810), LMU_PHYS(0x4818), LMU_PHYS(0x4820), LMU_PHYS(0x4828), 0x50, 0x1b0},
+                    sizes[6] = {8, 8, 2, 24, 8, 8};
+     const void *values[6] = {&b->state.ramp_d0,  &b->state.index_d8,  &b->state.active_e0,
+                              &b->state.timer_e8, &b->state.engine_50, &b->state.engine_1b0};
+diff -ruN sector-original/src/native/checkpoints/checkpoint_shift_transient.c native/checkpoints/checkpoint_shift_transient.c
+--- sector-original/src/native/checkpoints/checkpoint_shift_transient.c	2026-11-24 18:33:36.846335796 +0000
++++ native/checkpoints/checkpoint_shift_transient.c	2026-11-24 20:16:04.901893985 +0000
+@@ -1,4 +1,5 @@
+ #include "checkpoint_shift_transient.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <math.h>
+ #include <string.h>
+ static int gear(int32_t value, int32_t maximum) {
+@@ -81,7 +82,8 @@
+         return RESTORE_BAD_PLAN;
+     if (!backend->context(backend->user, work->epoch))
+         return RESTORE_CONTEXT_CHANGED;
+-    const uint32_t offsets[8] = {0x4ac0, 0x4668, 0x50, 0x4b30, 0x4bb8, 0x4ba8, 0x4ae8, 0x48},
++    const uint32_t offsets[8] = {LMU_PHYS(0x4ac0), LMU_PHYS(0x4668), LMU_PHYS(0x50), LMU_PHYS(0x4b30),
++                                 LMU_PHYS(0x4bb8), LMU_PHYS(0x4ba8), LMU_PHYS(0x4ae8), LMU_PHYS(0x48)},
+                    sizes[8] = {8, 8, 8, 4, 4, 16, 8, 8};
+     const void *values[8] = {&prepared->timer_4ac0,      &prepared->control_4668,
+                              &prepared->event_50,        &prepared->accumulators[0],
+diff -ruN sector-original/src/native/checkpoints/checkpoint_tire_thermal.c native/checkpoints/checkpoint_tire_thermal.c
+--- sector-original/src/native/checkpoints/checkpoint_tire_thermal.c	2026-11-24 18:33:36.846558330 +0000
++++ native/checkpoints/checkpoint_tire_thermal.c	2026-11-24 20:16:04.901937800 +0000
+@@ -16,9 +16,11 @@
+                 for (int k = 0; k < 5; k++)
+                     if (!isfinite(t->cells[i][j].layers[k]))
+                         return 0;
+-                for (int k = 0; k < 4; k++)
++                for (int k = 0; k < LMU_THERMAL_COEFFICIENTS; k++)
++                    /* Active Reset: the sign of coefficients the newer builds added (k >= 4) is not known;
++                     * they are restored exactly as read, so only require them to be finite. */
+                     if (!isfinite(t->cells[i][j].coefficients[k]) ||
+-                        t->cells[i][j].coefficients[k] < 0)
++                        (k < 4 && t->cells[i][j].coefficients[k] < 0))
+                         return 0;
+             }
+         }
+diff -ruN sector-original/src/native/checkpoints/checkpoint_tire_thermal.h native/checkpoints/checkpoint_tire_thermal.h
+--- sector-original/src/native/checkpoints/checkpoint_tire_thermal.h	2026-11-24 18:33:36.846605533 +0000
++++ native/checkpoints/checkpoint_tire_thermal.h	2026-11-24 20:16:04.901945696 +0000
+@@ -1,8 +1,9 @@
+ #ifndef LMU_CHECKPOINT_TIRE_THERMAL_H
+ #define LMU_CHECKPOINT_TIRE_THERMAL_H
+ #include <stdint.h>
++#include "../runtime/lmu_build_layout.h" /* Active Reset: coefficient count differs per build */
+ typedef struct ThermalCell {
+-    double layers[5], coefficients[4];
++    double layers[5], coefficients[LMU_THERMAL_COEFFICIENTS];
+ } ThermalCell;
+ /* Canonical pool order: seven tread nodes, A10 cell, A18 cell. Row order is
+  * flattened sector descriptors, never pointer-table order. No pointers saved. */
+diff -ruN sector-original/src/native/checkpoints/checkpoint_vehicle_partial.c native/checkpoints/checkpoint_vehicle_partial.c
+--- sector-original/src/native/checkpoints/checkpoint_vehicle_partial.c	2026-11-24 18:33:36.846858768 +0000
++++ native/checkpoints/checkpoint_vehicle_partial.c	2026-11-24 20:16:04.901993901 +0000
+@@ -1,8 +1,9 @@
+ #include "checkpoint_vehicle_partial.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <math.h>
+ #include <string.h>
+ static int valid(const PowertrainPartialState *p) {
+-    return p && p->engine_type_rva == 0x1793578 && isfinite(p->engine_1f8) &&
++    return p && p->engine_type_rva == LMU_RVA_VT_ENGINE && isfinite(p->engine_1f8) &&
+            isfinite(p->engine_250) && isfinite(p->engine_260) && isfinite(p->engine_280) &&
+            isfinite(p->hdv_48a0) && isfinite(p->hdv_48a8) && isfinite(p->hdv_48b0) &&
+            isfinite(p->hdv_48b8) && isfinite(p->hdv_48e8) && isfinite(p->hdv_48f0) &&
+diff -ruN sector-original/src/native/checkpoints/checkpoint_wheel_phase.c native/checkpoints/checkpoint_wheel_phase.c
+--- sector-original/src/native/checkpoints/checkpoint_wheel_phase.c	2026-11-24 18:33:36.846954858 +0000
++++ native/checkpoints/checkpoint_wheel_phase.c	2026-11-24 20:16:04.902014983 +0000
+@@ -1,4 +1,5 @@
+ #include "checkpoint_wheel_phase.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <string.h>
+ static int valid(const WheelPhase p[4], const WheelDeformation deformation[4],
+                  const RigidSavedBody *bodies, size_t n, unsigned mask) {
+@@ -77,18 +78,18 @@
+         uint32_t slot = RESTORE_WHEEL_BASE + w;
+         for (size_t i = 0; i < work->count; i++) {
+             const RestoreField *f = work->fields + i;
+-            if (f->object_slot == slot && f->field_offset < 0x130 &&
+-                0x120 < f->field_offset + f->size)
++            if (f->object_slot == slot && f->field_offset < LMU_WHEEL(0x130) &&
++                LMU_WHEEL(0x120) < f->field_offset + f->size)
+                 return RESTORE_BAD_PLAN;
+         }
+-        if (!backend->allowed(backend->user, slot, 0x120, 16))
++        if (!backend->allowed(backend->user, slot, LMU_WHEEL(0x120), 16))
+             return RESTORE_FIELD_FORBIDDEN;
+         RestoreField *f = work->fields + work->count;
+         memset(f, 0, sizeof(*f));
+         f->object_slot = slot;
+-        f->field_offset = 0x120;
++        f->field_offset = LMU_WHEEL(0x120);
+         f->size = 16;
+-        if (!backend->read(backend->user, slot, 0x120, f->expected, 16))
++        if (!backend->read(backend->user, slot, LMU_WHEEL(0x120), f->expected, 16))
+             return RESTORE_READ_FAILED;
+         double spin[2] = {b->phase[w].spin.angle, b->phase[w].spin.angular_rate};
+         memcpy(f->desired, spin, 16);
+diff -ruN sector-original/src/native/observers/vehicle_snapshot_25661166.h native/observers/vehicle_snapshot_25661166.h
+--- sector-original/src/native/observers/vehicle_snapshot_25661166.h	2026-11-24 18:33:36.856759164 +0000
++++ native/observers/vehicle_snapshot_25661166.h	2026-11-24 20:16:04.909754147 +0000
+@@ -56,5 +56,7 @@
+     uint64_t joint_status, joint_fields, scoring_pointer, joint_preflight;
+     uint64_t contact_ready_mask, contact_preflight, contact_max_age_ms;
+ };
+-static_assert(sizeof(SnapshotFrame) == 306224, "Snapshot frame ABI");
++/* Active Reset: the thermal cell grows with the build's coefficient count (lmu_build_layout.h). */
++static_assert(sizeof(SnapshotFrame) == 306224 + 4 * 72 * 9 * 8 * (LMU_THERMAL_COEFFICIENTS - 4),
++              "Snapshot frame ABI");
+ #endif
+diff -ruN sector-original/src/native/restore/aerodynamic_state.h native/restore/aerodynamic_state.h
+--- sector-original/src/native/restore/aerodynamic_state.h	2026-11-24 18:33:36.858500792 +0000
++++ native/restore/aerodynamic_state.h	2026-11-24 20:16:04.910176558 +0000
+@@ -2,13 +2,14 @@
+ #define SECTOR_AERO_RESTORE_25661166_H
+ 
+ #include <stdint.h>
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets (all HDV fields) */
+ 
+ /* Native repair ECF380/F5E63E restores seven coefficients. ED8130,
+  * ED8070 and ED7DE0 update the ten dependent aerodynamic caches. */
+ enum { AERO_PRIMARY_COUNT = 7, AERO_FIELD_COUNT = 17, AERO_CONFIG_COUNT = 33 };
+ static const uint32_t aero_field_offsets[AERO_FIELD_COUNT] = {
+-    0x39d8, 0x39f0, 0x3a08, 0x3a20, 0x3a38, 0x3a48, 0x40d8, 0x3c28, 0x3c20,
+-    0x3bb8, 0x3bc8, 0x3df0, 0x3de8, 0x3d98, 0x3da8, 0x4090, 0x3f60};
++    LMU_PHYS(0x39d8), LMU_PHYS(0x39f0), LMU_PHYS(0x3a08), LMU_PHYS(0x3a20), LMU_PHYS(0x3a38), LMU_PHYS(0x3a48), LMU_PHYS(0x40d8), LMU_PHYS(0x3c28), LMU_PHYS(0x3c20),
++    LMU_PHYS(0x3bb8), LMU_PHYS(0x3bc8), LMU_PHYS(0x3df0), LMU_PHYS(0x3de8), LMU_PHYS(0x3d98), LMU_PHYS(0x3da8), LMU_PHYS(0x4090), LMU_PHYS(0x3f60)};
+ 
+ #ifdef __cplusplus
+ #include <cmath>
+@@ -18,9 +19,9 @@
+ // Read-only setup dependencies. They must match the checkpoint, so restoring
+ // cached coefficients cannot silently overwrite a newly selected setup.
+ static constexpr uint32_t config_offsets[AERO_CONFIG_COUNT] = {
+-    0x41d0, 0x41d8, 0x41e0, 0x41e8, 0x41f0, 0x41f8, 0x4200, 0x4208, 0x4210, 0x4218, 0x4220,
+-    0x4228, 0x4230, 0x4238, 0x4240, 0x39e0, 0x39e8, 0x39f8, 0x3a00, 0x3a10, 0x3a18, 0x3a28,
+-    0x3a30, 0x3a40, 0x3a50, 0x3a58, 0x3a60, 0x3a68, 0x3a70, 0x3bc0, 0x3bd0, 0x3da0, 0x3db0};
++    LMU_PHYS(0x41d0), LMU_PHYS(0x41d8), LMU_PHYS(0x41e0), LMU_PHYS(0x41e8), LMU_PHYS(0x41f0), LMU_PHYS(0x41f8), LMU_PHYS(0x4200), LMU_PHYS(0x4208), LMU_PHYS(0x4210), LMU_PHYS(0x4218), LMU_PHYS(0x4220),
++    LMU_PHYS(0x4228), LMU_PHYS(0x4230), LMU_PHYS(0x4238), LMU_PHYS(0x4240), LMU_PHYS(0x39e0), LMU_PHYS(0x39e8), LMU_PHYS(0x39f8), LMU_PHYS(0x3a00), LMU_PHYS(0x3a10), LMU_PHYS(0x3a18), LMU_PHYS(0x3a28),
++    LMU_PHYS(0x3a30), LMU_PHYS(0x3a40), LMU_PHYS(0x3a50), LMU_PHYS(0x3a58), LMU_PHYS(0x3a60), LMU_PHYS(0x3a68), LMU_PHYS(0x3a70), LMU_PHYS(0x3bc0), LMU_PHYS(0x3bd0), LMU_PHYS(0x3da0), LMU_PHYS(0x3db0)};
+ 
+ struct State {
+     double values[AERO_FIELD_COUNT];
+diff -ruN sector-original/src/native/restore/contact_rebuild.cpp native/restore/contact_rebuild.cpp
+--- sector-original/src/native/restore/contact_rebuild.cpp	2026-11-24 18:33:36.858693499 +0000
++++ native/restore/contact_rebuild.cpp	2026-11-24 20:16:04.910211849 +0000
+@@ -4,6 +4,7 @@
+ #include <cstring>
+ #include <cmath>
+ #include "contact_rebuild.h"
++#include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
+ static constexpr size_t CONTACT_MAX = 512;
+ // Node layout/validation extracted from the build-pinned contact v2 observer.
+ static bool self_read(uintptr_t p, void *out, size_t size) {
+@@ -44,10 +45,10 @@
+     s.normal_max = 0;
+     uintptr_t active[3], surfaces[3], used[3], pool = 0;
+     size_t count = 0, sc = 0, uc = 0;
+-    if (!field(tire + 0x318, pool) || !field(tire + 0x9f0, active) ||
+-        !field(tire + 0xa60, surfaces) || !field(tire + 0xa78, used) ||
++    if (!field(tire + LMU_TIRE(0x318), pool) || !field(tire + LMU_TIRE(0x9f0), active) ||
++        !field(tire + LMU_TIRE(0xa60), surfaces) || !field(tire + LMU_TIRE(0xa78), used) ||
+         !vector_size(active, 8, CONTACT_MAX, count) || !vector_size(surfaces, 0x58, 1024, sc) ||
+-        !vector_size(used, 4, 1024, uc) || !field(tire + 0xb00, s.position))
++        !vector_size(used, 4, 1024, uc) || !field(tire + LMU_TIRE(0xb00), s.position))
+         return false;
+     for (double x : s.position)
+         if (!std::isfinite(x))
+@@ -63,18 +64,18 @@
+     for (size_t i = 0; i < count; i++) {
+         Node &n = s.nodes[i];
+         n.address = nodes[i];
+-        if (pool < 0x10000 || nodes[i] < pool || (nodes[i] - pool) % 0x110 ||
+-            (nodes[i] - pool) / 0x110 >= 32768)
++        if (pool < 0x10000 || nodes[i] < pool || (nodes[i] - pool) % LMU_NODE_STRIDE ||
++            (nodes[i] - pool) / LMU_NODE_STRIDE >= 32768)
+             return false;
+-        n.index = (uint32_t)((nodes[i] - pool) / 0x110);
++        n.index = (uint32_t)((nodes[i] - pool) / LMU_NODE_STRIDE);
+         for (size_t j = 0; j < i; j++)
+             if (nodes[j] == nodes[i])
+                 return false;
+         unsigned char flags[8];
+         double geo[5];
+         uintptr_t surface = 0, cached = 0;
+-        if (!field(nodes[i] + 0x60, flags) || !field(nodes[i] + 0xd0, geo) ||
+-            !field(nodes[i] + 0xf8, surface))
++        if (!field(nodes[i] + LMU_NODE(0x60), flags) || !field(nodes[i] + LMU_NODE(0xd0), geo) ||
++            !field(nodes[i] + LMU_NODE(0xf8), surface))
+             return false;
+         memcpy(&n.surface_index, flags + 2, 2);
+         n.active = flags[0];
+@@ -112,7 +113,7 @@
+ static bool writable_depths(const Snapshot &s) {
+     for (size_t i = 0; i < s.count; i++) {
+         MEMORY_BASIC_INFORMATION m{};
+-        uintptr_t p = s.nodes[i].address + 0xd0;
++        uintptr_t p = s.nodes[i].address + LMU_NODE(0xd0);
+         if (!VirtualQuery((void *)p, &m, sizeof(m)) || m.State != MEM_COMMIT ||
+             m.Protect & (PAGE_GUARD | PAGE_NOACCESS) ||
+             !(m.Protect & (PAGE_READWRITE | PAGE_WRITECOPY)) ||
+@@ -173,7 +174,7 @@
+             SIZE_T written = 0;
+             report->write_attempts++;
+             if (!WriteProcessMemory(GetCurrentProcess(),
+-                                    (void *)(before[w].nodes[i].address + 0xd0), &sentinel, 8,
++                                    (void *)(before[w].nodes[i].address + LMU_NODE(0xd0)), &sentinel, 8,
+                                     &written) ||
+                 written != 8)
+                 return 0;
+diff -ruN sector-original/src/native/restore/restore_thermal_plan.c native/restore/restore_thermal_plan.c
+--- sector-original/src/native/restore/restore_thermal_plan.c	2026-11-24 18:33:36.859317259 +0000
++++ native/restore/restore_thermal_plan.c	2026-11-24 20:16:04.910356605 +0000
+@@ -1,5 +1,6 @@
+ #include "restore_thermal_plan.h"
+ #include <string.h>
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ static int add(RestorePlan *p, const RestoreBackend *b, uint32_t slot, uint32_t offset,
+                const void *data, uint32_t n) {
+     if (p->count >= RESTORE_MAX_FIELDS || !b->allowed(b->user, slot, offset, n))
+@@ -36,7 +37,7 @@
+                 int status = add(work, b, slot, 0, cell->layers, 40);
+                 if (status)
+                     return status;
+-                status = add(work, b, slot, 0x40, cell->coefficients, 32);
++                status = add(work, b, slot, 0x40, cell->coefficients, LMU_THERMAL_COEFF_BYTES);
+                 if (status)
+                     return status;
+                 if (k < 7) {
+@@ -44,7 +45,7 @@
+                     status = add(work, b, slot, 0x28, h->fields_28, 16);
+                     if (status)
+                         return status;
+-                    status = add(work, b, slot, 0x100, &h->field_100, 8);
++                    status = add(work, b, slot, LMU_NODE(0x100), &h->field_100, 8);
+                     if (status)
+                         return status;
+                 }
+diff -ruN sector-original/src/native/restore/suspension_attachment_state.h native/restore/suspension_attachment_state.h
+--- sector-original/src/native/restore/suspension_attachment_state.h	2026-11-24 18:33:36.859516603 +0000
++++ native/restore/suspension_attachment_state.h	2026-11-24 20:16:04.910393998 +0000
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "vehicle_memory_bindings.h"
++#include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
+ #include <array>
+ #include <cmath>
+ #include <cstring>
+@@ -31,7 +32,7 @@
+ bool attachment_supports(uintptr_t physics, const RestoreBindings &bindings,
+                          std::array<uintptr_t, 32> &out, size_t &count, Read read) {
+     uintptr_t vector[3]{};
+-    if (!read(physics + 0x2440, vector) || vector[1] < vector[0] || vector[2] < vector[1] ||
++    if (!read(physics + LMU_PHYS(0x2440), vector) || vector[1] < vector[0] || vector[2] < vector[1] ||
+         (vector[1] - vector[0]) % 8 || (vector[2] - vector[0]) % 8 ||
+         !attachment_address(vector[0], vector[2] - vector[0]) || vector[2] - vector[0] > 32 * 8)
+         return false;
+@@ -61,15 +62,15 @@
+     next.constraint_count = bindings.constraint_count;
+     uintptr_t backups[3]{};
+     if (!bindings.epoch || bindings.body_count > 32 || next.constraint_count > 64 ||
+-        !attachment_address(next.physics, 0x2658) || !read(next.physics + 0x2640, backups) ||
++        !attachment_address(next.physics, LMU_PHYS(0x2658)) || !read(next.physics + LMU_PHYS(0x2640), backups) ||
+         backups[0] != backups[1] ||
+         !attachment_supports(next.physics, bindings, next.supports, next.support_count, read))
+         return false;
+     for (unsigned w = 0; w < 4; ++w) {
+         next.wheels[w] = bindings.address[RESTORE_WHEEL_BASE + w];
+         unsigned char flags[2]{};
+-        if (!read(next.wheels[w] + 0x300, flags) || flags[0] || flags[1] ||
+-            !read(next.wheels[w] + 0x1d8, next.hubs[w]))
++        if (!read(next.wheels[w] + LMU_WHEEL(0x300), flags) || flags[0] || flags[1] ||
++            !read(next.wheels[w] + LMU_WHEEL(0x1d8), next.hubs[w]))
+             return false;
+     }
+     for (unsigned i = 0; i < next.constraint_count; ++i) {
+@@ -106,7 +107,7 @@
+     for (unsigned w = 0; w < 4; ++w) {
+         uintptr_t hub = 0;
+         if (bindings.address[RESTORE_WHEEL_BASE + w] != saved.wheels[w] ||
+-            !read(saved.wheels[w] + 0x300, flags[w]) || !read(saved.wheels[w] + 0x1d8, hub) ||
++            !read(saved.wheels[w] + LMU_WHEEL(0x300), flags[w]) || !read(saved.wheels[w] + LMU_WHEEL(0x1d8), hub) ||
+             hub != saved.hubs[w] || flags[w][0] > 1 || flags[w][1] > 1)
+             return false;
+         if (flags[w][1]) {
+@@ -118,7 +119,7 @@
+             return false;
+     }
+     uintptr_t vector[3]{};
+-    if (!read(saved.physics + 0x2640, vector))
++    if (!read(saved.physics + LMU_PHYS(0x2640), vector))
+         return false;
+     if (!mask)
+         return vector[0] == vector[1];
+@@ -223,13 +224,13 @@
+     }
+     for (unsigned w = 0; w < 4; ++w)
+         if ((mask & (1u << w)) &&
+-            !append(RESTORE_WHEEL_BASE + w, 0x300, std::array<unsigned char, 2>{0, 0})) {
++            !append(RESTORE_WHEEL_BASE + w, LMU_WHEEL(0x300), std::array<unsigned char, 2>{0, 0})) {
+             plan.count = original_count;
+             return false;
+         }
+     // Empty the native backup vector without releasing its allocation. The
+     // transaction restores its end pointer on failure, including all records.
+-    if (!append(104, 0x2648, vector[0])) {
++    if (!append(104, LMU_PHYS(0x2648), vector[0])) {
+         plan.count = original_count;
+         return false;
+     }
+diff -ruN sector-original/src/native/restore/tire_puncture_state.h native/restore/tire_puncture_state.h
+--- sector-original/src/native/restore/tire_puncture_state.h	2026-11-24 18:33:36.859571530 +0000
++++ native/restore/tire_puncture_state.h	2026-11-24 20:16:04.910405020 +0000
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "vehicle_memory_bindings.h"
++#include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
+@@ -11,15 +12,15 @@
+ // Steam 25661166: EE4760 sets the wheel flag and F115F0 changes the
+ // tire model, its nine lookup rows and every allocated tread-node cache.
+ // Store original values, rather than dividing by the native damage factors.
+-constexpr unsigned row_count = 9, row_stride = 0x1cc8, lookup_count = 1716;
+-constexpr unsigned max_nodes = 256 * 7, node_stride = 0x110;
++constexpr unsigned row_count = 9, row_stride = LMU_ROW_STRIDE, lookup_count = LMU_ROW_LOOKUP_COUNT;
++constexpr unsigned max_nodes = 256 * 7, node_stride = LMU_NODE_STRIDE;
+ struct Row {
+     double stiffness[2], damping;
+     std::array<float, lookup_count> lookup;
+ };
+ struct Node {
+-    double coefficients[6]; // +0x30 through +0x58
+-    uint64_t history[2];    // +0x100 and +0x108, copied without reinterpretation
++    double coefficients[LMU_PUNCTURE_COEFFICIENTS]; // +0x30 through +0x58 (build 7f23b14c: +0x68)
++    uint64_t history[2]; // +0x100 and +0x108 (build 7f23b14c: +0x110, +0x118), copied without reinterpretation
+ };
+ struct Tire {
+     unsigned char wheel_flat = 0, model_flat = 0;
+@@ -48,23 +49,23 @@
+             const auto wheel = bindings.address[RESTORE_WHEEL_BASE + w];
+             t.tire = bindings.address[RESTORE_TIRE_BASE + w];
+             uint32_t count = 0;
+-            if (!read(wheel + 0x3e0, t.wheel_flat) || !read(t.tire + 8, t.model_flat) ||
++            if (!read(wheel + LMU_WHEEL(0x3e0), t.wheel_flat) || !read(t.tire + LMU_TIRE(8), t.model_flat) ||
+                 t.wheel_flat > 1 || t.model_flat > 1 || t.wheel_flat != t.model_flat ||
+-                !read(wheel + 0x3b8, t.pressure) || !read(wheel + 0x3c8, t.wear) ||
++                !read(wheel + LMU_WHEEL(0x3b8), t.pressure) || !read(wheel + LMU_WHEEL(0x3c8), t.wear) ||
+                 !std::isfinite(t.pressure) || !std::isfinite(t.wear) ||
+-                !read(t.tire + 0xfa0, t.gas) || !finite(t.gas) || !read(t.tire + 0xc90, t.model) ||
+-                !finite(t.model) || !read(t.tire + 0x1088, t.response) || !finite(t.response) ||
+-                !read(t.tire + 0xef0, t.table) || !address(t.table, row_count * row_stride) ||
+-                !read(t.tire + 0x318, t.pool) || !read(t.tire + 0x310, count) || !count ||
++                !read(t.tire + LMU_TIRE(0xfa0), t.gas) || !finite(t.gas) || !read(t.tire + LMU_TIRE(0xc90), t.model) ||
++                !finite(t.model) || !read(t.tire + LMU_TIRE(0x1088), t.response) || !finite(t.response) ||
++                !read(t.tire + LMU_TIRE(0xef0), t.table) || !address(t.table, row_count * row_stride) ||
++                !read(t.tire + LMU_TIRE(0x318), t.pool) || !read(t.tire + LMU_TIRE(0x310), count) || !count ||
+                 count > max_nodes || !address(t.pool, count * node_stride) ||
+-                !read(t.tire + 0x9e8, t.material_token))
++                !read(t.tire + LMU_TIRE(0x9e8), t.material_token))
+                 return false;
+             for (unsigned i = 0; i < row_count; ++i) {
+                 auto &r = t.rows[i];
+                 const auto p = t.table + i * row_stride;
+-                if (!read(p + 0x1b0, r.stiffness) || !finite(r.stiffness) ||
+-                    !read(p + 0x1f0, r.damping) || !std::isfinite(r.damping) ||
+-                    !read(p + 0x1f8, r.lookup))
++                if (!read(p + LMU_ROW(0x1b0), r.stiffness) || !finite(r.stiffness) ||
++                    !read(p + LMU_ROW(0x1f0), r.damping) || !std::isfinite(r.damping) ||
++                    !read(p + LMU_ROW(0x1f8), r.lookup))
+                     return false;
+                 for (float value : r.lookup)
+                     if (!std::isfinite(value))
+@@ -73,8 +74,8 @@
+             t.nodes.resize(count);
+             for (unsigned i = 0; i < count; ++i) {
+                 auto &n = t.nodes[i];
+-                if (!read(t.pool + i * node_stride + 0x30, n.coefficients) ||
+-                    !finite(n.coefficients) || !read(t.pool + i * node_stride + 0x100, n.history))
++                if (!read(t.pool + i * node_stride + LMU_NODE(0x30), n.coefficients) ||
++                    !finite(n.coefficients) || !read(t.pool + i * node_stride + LMU_NODE(0x100), n.history))
+                     return false;
+             }
+         }
+@@ -120,22 +121,23 @@
+             goto failed;
+         // Include all four tires so regular resets restore their saved model
+         // state too, including pressure and caches which change without a flat.
+-        if (!add(100 + w, 0x3e0, &c.wheel_flat, &s.wheel_flat, 1) ||
+-            !add(100 + w, 0x3b8, &c.pressure, &s.pressure, 8) ||
+-            !add(100 + w, 0x3c8, &c.wear, &s.wear, 8) ||
+-            !add(96 + w, 8, &c.model_flat, &s.model_flat, 1) ||
+-            !add(96 + w, 0xfa0, c.gas, s.gas, 16) || !add(96 + w, 0xc90, c.model, s.model, 64) ||
+-            !add(96 + w, 0x1088, c.response, s.response, 48))
++        if (!add(100 + w, LMU_WHEEL(0x3e0), &c.wheel_flat, &s.wheel_flat, 1) ||
++            !add(100 + w, LMU_WHEEL(0x3b8), &c.pressure, &s.pressure, 8) ||
++            !add(100 + w, LMU_WHEEL(0x3c8), &c.wear, &s.wear, 8) ||
++            !add(96 + w, LMU_TIRE(8), &c.model_flat, &s.model_flat, 1) ||
++            !add(96 + w, LMU_TIRE(0xfa0), c.gas, s.gas, 16) ||
++            !add(96 + w, LMU_TIRE(0xc90), c.model, s.model, 64) ||
++            !add(96 + w, LMU_TIRE(0x1088), c.response, s.response, 48))
+             goto failed;
+         for (unsigned r = 0; r < row_count; ++r) {
+             const auto slot = RESTORE_PUNCTURE_TABLE_BASE + w * row_count + r;
+             bindings.address[slot] = c.table + r * row_stride;
+-            if (!add(slot, 0x1b0, c.rows[r].stiffness, s.rows[r].stiffness, 16) ||
+-                !add(slot, 0x1f0, &c.rows[r].damping, &s.rows[r].damping, 8))
++            if (!add(slot, LMU_ROW(0x1b0), c.rows[r].stiffness, s.rows[r].stiffness, 16) ||
++                !add(slot, LMU_ROW(0x1f0), &c.rows[r].damping, &s.rows[r].damping, 8))
+                 goto failed;
+             for (unsigned offset = 0; offset < lookup_count * sizeof(float); offset += 128) {
+                 const auto n = std::min(128u, unsigned(lookup_count * sizeof(float)) - offset);
+-                if (!add(slot, 0x1f8 + offset,
++                if (!add(slot, LMU_ROW(0x1f8) + offset,
+                          reinterpret_cast<const unsigned char *>(c.rows[r].lookup.data()) + offset,
+                          reinterpret_cast<const unsigned char *>(s.rows[r].lookup.data()) + offset,
+                          n))
+@@ -154,11 +156,12 @@
+             const auto slot = RESTORE_PUNCTURE_POOL_BASE + w;
+             const auto &a = c.nodes[i], &b = s.nodes[i];
+             if (selected) {
+-                if (!add(slot, i * node_stride + 0x38, a.coefficients + 1, b.coefficients + 1, 8) ||
+-                    !add(slot, i * node_stride + 0x108, a.history + 1, b.history + 1, 8))
++                if (!add(slot, i * node_stride + LMU_NODE(0x38), a.coefficients + 1, b.coefficients + 1, 8) ||
++                    !add(slot, i * node_stride + LMU_NODE(0x108), a.history + 1, b.history + 1, 8))
+                     goto failed;
+-            } else if (!add(slot, i * node_stride + 0x30, a.coefficients, b.coefficients, 48) ||
+-                       !add(slot, i * node_stride + 0x100, a.history, b.history, 16))
++            } else if (!add(slot, i * node_stride + LMU_NODE(0x30), a.coefficients, b.coefficients,
++                           LMU_PUNCTURE_COEFF_BYTES) ||
++                       !add(slot, i * node_stride + LMU_NODE(0x100), a.history, b.history, 16))
+                 goto failed;
+         }
+     }
+diff -ruN sector-original/src/native/restore/vehicle_memory_bindings.c native/restore/vehicle_memory_bindings.c
+--- sector-original/src/native/restore/vehicle_memory_bindings.c	2026-11-24 18:33:36.859718009 +0000
++++ native/restore/vehicle_memory_bindings.c	2026-11-24 20:16:04.910441858 +0000
+@@ -1,5 +1,6 @@
+ #include "vehicle_memory_bindings.h"
+ #include "aerodynamic_state.h"
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ #include <stdint.h>
+ #include <stdlib.h>
+ static int field(uint32_t offset, uint32_t size, uint32_t wanted, uint32_t bytes) {
+@@ -15,27 +16,29 @@
+         return 0;
+ #define F(offset, bytes) field(off, n, (offset), (bytes))
+     if (slot >= RESTORE_PUNCTURE_POOL_BASE) {
+-        const uint32_t node = off / 0x110, member = off % 0x110;
++        const uint32_t node = off / LMU_NODE_STRIDE, member = off % LMU_NODE_STRIDE;
+         const uint32_t count = b->puncture_nodes[slot - RESTORE_PUNCTURE_POOL_BASE];
+         return count <= 256 * 7 && node < count &&
+-               ((member == 0x38 && n == 8) || (member == 0x108 && n == 8) ||
+-                (member == 0x30 && n == 48) || (member == 0x100 && n == 16));
++               ((member == LMU_NODE(0x38) && n == 8) || (member == LMU_NODE(0x108) && n == 8) ||
++                (member == LMU_NODE(0x30) && n == LMU_PUNCTURE_COEFF_BYTES) ||
++                (member == LMU_NODE(0x100) && n == 16));
+     }
+     if (off > 0x5000 - n)
+         return 0;
+     if (slot >= RESTORE_PUNCTURE_TABLE_BASE) {
+-        if (F(0x1b0, 16) || F(0x1f0, 8))
++        if (F(LMU_ROW(0x1b0), 16) || F(LMU_ROW(0x1f0), 8))
+             return 1;
+-        if (off < 0x1f8 || off >= 0x1cc8 || (off - 0x1f8) % 128)
++        if (off < LMU_ROW(0x1f8) || off >= LMU_ROW_STRIDE || (off - LMU_ROW(0x1f8)) % 128)
+             return 0;
+-        const uint32_t remaining = 0x1cc8 - off;
++        const uint32_t remaining = LMU_ROW_STRIDE - off;
+         return n == (remaining < 128 ? remaining : 128);
+     }
+     if (slot == RESTORE_COLLISION_EXPORT_SLOT)
+-        return F(0, 96) || F(0x68, 4); /* Vehicle kinematics and exported mass. */
++        return F(0, 96) || F(LMU_VEH_EXPORT_MASS_REL, 4); /* Vehicle kinematics and exported mass. */
+     if (slot >= RESTORE_THERMAL_BASE) {
+         uint32_t pool = (slot - RESTORE_THERMAL_BASE) % 9;
+-        return F(0, 40) || F(0x40, 32) || (pool < 7 && (F(0x28, 16) || F(0x100, 8)));
++        return F(0, 40) || F(0x40, LMU_THERMAL_COEFF_BYTES) ||
++               (pool < 7 && (F(0x28, 16) || F(LMU_NODE(0x100), 8)));
+     }
+     if (slot < 32) {
+         if (slot >= b->body_count)
+@@ -94,33 +97,37 @@
+         return 0;
+     }
+     if (slot < 100) {
+-        if (F(8, 1) || F(0xfa0, 16) || F(0xc90, 64) || F(0x1088, 48))
++        if (F(LMU_TIRE(8), 1) || F(LMU_TIRE(0xfa0), 16) || F(LMU_TIRE(0xc90), 64) || F(LMU_TIRE(0x1088), 48))
+             return 1;
+-        if (F(0xc18, 8) || F(0xc20, 24) || F(0xc, 4) || F(0xfb0, 8) || F(0xfb8, 8) || F(0xfc0, 8) ||
+-            F(0xce4, 12))
++        if (F(LMU_TIRE(0xc18), 8) || F(LMU_TIRE(0xc20), 24) || F(LMU_TIRE(0xc), 4) ||
++            F(LMU_TIRE(0xfb0), 8) || F(LMU_TIRE(0xfb8), 8) || F(LMU_TIRE(0xfc0), 8) ||
++            F(LMU_TIRE(0xce4), 12))
+             return 1;
+         for (uint32_t s = 0; s < 8; s++)
+-            if (F(0x28 + s * 0x60, 8) || F(0x30 + s * 0x60, 24) || F(0x48 + s * 0x60, 24) ||
+-                F(0x60 + s * 0x60, 16))
++            if (F(LMU_TIRE(0x28) + s * 0x60, 8) || F(LMU_TIRE(0x30) + s * 0x60, 24) ||
++                F(LMU_TIRE(0x48) + s * 0x60, 24) || F(LMU_TIRE(0x60) + s * 0x60, 16))
+                 return 1;
+         return 0;
+     }
+     if (slot < 104)
+-        return F(0x4b8, 8) || F(0x5d8, 8) || F(0x120, 16) || F(0x5e0, 32) || F(0x630, 8) ||
+-               F(0x138, 8) || F(0x302, 1) || F(0x308, 32) || F(0x3e0, 1) || F(0x3b8, 8) ||
+-               F(0x3c8, 8) || F(0x300, 2);
++        return F(LMU_WHEEL(0x4b8), 8) || F(LMU_WHEEL(0x5d8), 8) || F(LMU_WHEEL(0x120), 16) ||
++               F(LMU_WHEEL(0x5e0), 32) || F(LMU_WHEEL(0x630), 8) || F(LMU_WHEEL(0x138), 8) ||
++               F(LMU_WHEEL(0x302), 1) || F(LMU_WHEEL(0x308), 32) || F(LMU_WHEEL(0x3e0), 1) ||
++               F(LMU_WHEEL(0x3b8), 8) || F(LMU_WHEEL(0x3c8), 8) || F(LMU_WHEEL(0x300), 2);
+     if (slot == 104) {
+         for (unsigned i = 0; i < AERO_FIELD_COUNT; ++i)
+             if (F(aero_field_offsets[i], 8))
+                 return 1;
+-        return F(0x448, 8) || F(0x450, 8) || F(0x18, 8) || F(0x20, 8) || F(0x30, 8) || F(0x38, 8) ||
+-               F(0x46c8, 8) || F(0x48a0, 8) || F(0x48a8, 8) || F(0x48b0, 8) || F(0x48b8, 8) ||
+-               F(0x48e8, 8) || F(0x48f0, 8) || F(0x48f8, 8) || F(0x49d8, 8) || F(0x4a18, 8) ||
+-               F(0x4a58, 8) || F(0x46d0, 8) || F(0x46e0, 8) || F(0x46e8, 8) || F(0x4b38, 8) ||
+-               F(0x4ac0, 8) || F(0x4668, 8) || F(0x50, 8) || F(0x4b30, 4) || F(0x4bb8, 4) ||
+-               F(0x4ba8, 16) || F(0x4ae8, 8) || F(0x48, 8) || F(0x4810, 8) || F(0x4818, 8) ||
+-               F(0x4820, 2) || F(0x4828, 24) || F(0x24b0, 24) || F(0x2500, 72) || F(0x4bc8, 48) ||
+-               F(0x2498, 24) || F(0x2550, 24) || F(0x2648, 8);
++        #define P(offset, bytes) F(LMU_PHYS(offset), (bytes))
++        return P(0x448, 8) || P(0x450, 8) || P(0x18, 8) || P(0x20, 8) || P(0x30, 8) || P(0x38, 8) ||
++               P(0x46c8, 8) || P(0x48a0, 8) || P(0x48a8, 8) || P(0x48b0, 8) || P(0x48b8, 8) ||
++               P(0x48e8, 8) || P(0x48f0, 8) || P(0x48f8, 8) || P(0x49d8, 8) || P(0x4a18, 8) ||
++               P(0x4a58, 8) || P(0x46d0, 8) || P(0x46e0, 8) || P(0x46e8, 8) || P(0x4b38, 8) ||
++               P(0x4ac0, 8) || P(0x4668, 8) || P(0x50, 8) || P(0x4b30, 4) || P(0x4bb8, 4) ||
++               P(0x4ba8, 16) || P(0x4ae8, 8) || P(0x48, 8) || P(0x4810, 8) || P(0x4818, 8) ||
++               P(0x4820, 2) || P(0x4828, 24) || P(0x24b0, 24) || P(0x2500, 72) || P(0x4bc8, 48) ||
++               P(0x2498, 24) || P(0x2550, 24) || P(0x2648, 8);
++#undef P
+     }
+     if (slot == 105) {
+         if (F(0x1f8, 8) || F(0x250, 8) || F(0x260, 8) || F(0x280, 8) || F(0x208, 56) ||
+diff -ruN sector-original/src/native/restore/vehicle_restore_adapter.cpp native/restore/vehicle_restore_adapter.cpp
+--- sector-original/src/native/restore/vehicle_restore_adapter.cpp	2026-11-24 18:33:36.859836146 +0000
++++ native/restore/vehicle_restore_adapter.cpp	2026-11-24 20:16:04.910461570 +0000
+@@ -5,6 +5,7 @@
+ #include "suspension_attachment_state.h"
+ #include "detached_component_transaction.h"
+ #include "../runtime/native_lock_witness.h"
++#include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
+ #include <cmath>
+ #include <cstring>
+ #include <new>
+@@ -170,8 +171,8 @@
+         return read_failed(adapter, VehicleCaptureCause::aero_state);
+     for (unsigned w = 0; w < 4; ++w) {
+         const auto wheel = adapter->bindings.address[RESTORE_WHEEL_BASE + w];
+-        if (!field(wheel + 0x302, adapter->current_deformed[w]) ||
+-            !field(wheel + 0x308, adapter->current_deformation[w]) ||
++        if (!field(wheel + LMU_WHEEL(0x302), adapter->current_deformed[w]) ||
++            !field(wheel + LMU_WHEEL(0x308), adapter->current_deformation[w]) ||
+             adapter->current_deformed[w] != adapter->current.wheel_phase[w].spin.deformed)
+             return read_failed(adapter, VehicleCaptureCause::wheel_deformation);
+     }
+@@ -204,7 +205,7 @@
+     }
+     if (adapter->host.collision_vehicle)
+         adapter->bindings.address[RESTORE_COLLISION_EXPORT_SLOT] =
+-            adapter->host.collision_vehicle + 0x159e8;
++            adapter->host.collision_vehicle + LMU_VEH_EXPORT;
+     if (!sector_puncture::capture(
+             adapter->bindings, adapter->current_puncture,
+             [](uintptr_t address, auto &value) { return field(address, value); }))
+@@ -267,12 +268,12 @@
+         float exported[24];
+         double position[3], orientation[9], velocity[3], omega[3];
+         float mass;
+-        if (!field(adapter->host.collision_vehicle + 0x159e8, exported) || !finite(exported) ||
+-            !rotation(exported) || !field(adapter->context.physics + 0x24b0, position) ||
+-            !finite(position) || !field(adapter->context.physics + 0x2500, orientation) ||
+-            !rotation(orientation) || !field(adapter->context.physics + 0x2498, velocity) ||
+-            !finite(velocity) || !field(adapter->context.physics + 0x2550, omega) ||
+-            !finite(omega) || !field(adapter->host.collision_vehicle + 0x15a50, mass) ||
++        if (!field(adapter->host.collision_vehicle + LMU_VEH_EXPORT, exported) || !finite(exported) ||
++            !rotation(exported) || !field(adapter->context.physics + LMU_PHYS(0x24b0), position) ||
++            !finite(position) || !field(adapter->context.physics + LMU_PHYS(0x2500), orientation) ||
++            !rotation(orientation) || !field(adapter->context.physics + LMU_PHYS(0x2498), velocity) ||
++            !finite(velocity) || !field(adapter->context.physics + LMU_PHYS(0x2550), omega) ||
++            !finite(omega) || !field(adapter->host.collision_vehicle + LMU_VEH_EXPORT_MASS, mass) ||
+             !std::isfinite(mass) || mass <= 0)
+             return capture_failed(adapter, VehicleCaptureCause::collision_state);
+         std::memcpy(adapter->saved_export, exported, sizeof(exported));
+@@ -340,7 +341,7 @@
+     batch.user = adapter;
+     batch.owner_alive = owner;
+     batch.refresh = adapter->host.refresh;
+-    batch.world = reinterpret_cast<void *>(adapter->host.module_base + 0x1aa4090);
++    batch.world = reinterpret_cast<void *>(adapter->host.module_base + LMU_RVA_CONTACT_WORLD);
+     // Both native locks pin this context from bind through capture/restore.
+     // Check freshness at entry, not after our own snapshot validation has
+     // consumed wall time while the simulation could not produce newer samples.
+@@ -454,14 +455,14 @@
+         auto &flag = plan->fields[plan->count++];
+         flag = {};
+         flag.object_slot = RESTORE_WHEEL_BASE + w;
+-        flag.field_offset = 0x302;
++        flag.field_offset = LMU_WHEEL(0x302);
+         flag.size = 1;
+         flag.expected[0] = adapter->current_deformed[w];
+         flag.desired[0] = adapter->saved_deformed[w];
+         auto &state = plan->fields[plan->count++];
+         state = {};
+         state.object_slot = RESTORE_WHEEL_BASE + w;
+-        state.field_offset = 0x308;
++        state.field_offset = LMU_WHEEL(0x308);
+         state.size = sizeof(WheelDeformation);
+         std::memcpy(state.expected, &adapter->current_deformation[w], state.size);
+         std::memcpy(state.desired, &adapter->saved_deformation[w], state.size);
+@@ -489,13 +490,13 @@
+         const CacheField caches[]{
+             {RESTORE_COLLISION_EXPORT_SLOT, 0, sizeof(adapter->saved_export),
+              adapter->saved_export},
+-            {RESTORE_COLLISION_EXPORT_SLOT, 0x68, sizeof(adapter->saved_collision_mass),
++            {RESTORE_COLLISION_EXPORT_SLOT, LMU_VEH_EXPORT_MASS_REL, sizeof(adapter->saved_collision_mass),
+              &adapter->saved_collision_mass},
+-            {104, 0x24b0, sizeof(adapter->saved_position), adapter->saved_position},
+-            {104, 0x2500, sizeof(adapter->saved_orientation), adapter->saved_orientation},
+-            {104, 0x2498, sizeof(adapter->saved_velocity), adapter->saved_velocity},
+-            {104, 0x2550, sizeof(adapter->saved_omega), adapter->saved_omega},
+-            {104, 0x4bc8, sizeof(no_feedback), no_feedback}};
++            {104, LMU_PHYS(0x24b0), sizeof(adapter->saved_position), adapter->saved_position},
++            {104, LMU_PHYS(0x2500), sizeof(adapter->saved_orientation), adapter->saved_orientation},
++            {104, LMU_PHYS(0x2498), sizeof(adapter->saved_velocity), adapter->saved_velocity},
++            {104, LMU_PHYS(0x2550), sizeof(adapter->saved_omega), adapter->saved_omega},
++            {104, LMU_PHYS(0x4bc8), sizeof(no_feedback), no_feedback}};
+         if (plan->count > RESTORE_MAX_FIELDS - 7)
+             return 1;
+         for (const auto &cache : caches) {
+diff -ruN sector-original/src/native/restore/vehicle_restore_plan.c native/restore/vehicle_restore_plan.c
+--- sector-original/src/native/restore/vehicle_restore_plan.c	2026-11-24 18:33:36.859913703 +0000
++++ native/restore/vehicle_restore_plan.c	2026-11-24 20:16:04.910489811 +0000
+@@ -1,6 +1,7 @@
+ #include "vehicle_restore_plan.h"
+ #include <math.h>
+ #include <string.h>
++#include "../runtime/lmu_build_layout.h" /* Active Reset: per-build offsets */
+ static int append(RestorePlan *p, const RestoreBackend *b, uint32_t slot, uint32_t offset,
+                   const void *value, uint32_t size) {
+     if (p->count >= RESTORE_MAX_FIELDS || !size || size > RESTORE_FIELD_BYTES)
+@@ -130,43 +131,43 @@
+     for (int w = 0; w < 4; w++) {
+         const TirePersistentState *t = vehicle->tires + w;
+         uint32_t slot = RESTORE_TIRE_BASE + w;
+-        ADD(slot, 0xc18, t->total_mass);
+-        ADD(slot, 0xc20, t->cached_sector_inertia);
+-        ADD(slot, 0xc, t->update_phase);
+-        ADD(slot, 0xfb0, t->thermal_fb0);
+-        ADD(slot, 0xfb8, t->thermal_fb8);
+-        ADD(slot, 0xfc0, t->accumulated_fc0);
+-        ADD(slot, 0xce4, d->tires[w].total_table);
++        ADD(slot, LMU_TIRE(0xc18), t->total_mass);
++        ADD(slot, LMU_TIRE(0xc20), t->cached_sector_inertia);
++        ADD(slot, LMU_TIRE(0xc), t->update_phase);
++        ADD(slot, LMU_TIRE(0xfb0), t->thermal_fb0);
++        ADD(slot, LMU_TIRE(0xfb8), t->thermal_fb8);
++        ADD(slot, LMU_TIRE(0xfc0), t->accumulated_fc0);
++        ADD(slot, LMU_TIRE(0xce4), d->tires[w].total_table);
+         for (int i = 0; i < 8; i++) {
+-            ADD(slot, 0x28 + i * 0x60, t->sector_mass[i]);
+-            ADD(slot, 0x48 + i * 0x60, d->tires[w].sectors[i]);
++            ADD(slot, LMU_TIRE(0x28) + i * 0x60, t->sector_mass[i]);
++            ADD(slot, LMU_TIRE(0x48) + i * 0x60, d->tires[w].sectors[i]);
+         }
+-        ADD(RESTORE_WHEEL_BASE + w, 0x4b8, d->wheels[w].term_4b8);
+-        ADD(RESTORE_WHEEL_BASE + w, 0x5d8, d->wheels[w].term_5d8);
++        ADD(RESTORE_WHEEL_BASE + w, LMU_WHEEL(0x4b8), d->wheels[w].term_4b8);
++        ADD(RESTORE_WHEEL_BASE + w, LMU_WHEEL(0x5d8), d->wheels[w].term_5d8);
+     }
+-    ADD(RESTORE_VEHICLE, 0x448, d->fuel.quantity);
+-    ADD(RESTORE_VEHICLE, 0x450, d->fuel.quantity_rate);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x448), d->fuel.quantity);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x450), d->fuel.quantity_rate);
+     const PowertrainPartialState *power = &vehicle->powertrain;
+     ADD(RESTORE_ENGINE, 0x1f8, power->engine_1f8);
+     ADD(RESTORE_ENGINE, 0x250, power->engine_250);
+     ADD(RESTORE_ENGINE, 0x260, power->engine_260);
+     ADD(RESTORE_ENGINE, 0x280, power->engine_280);
+-    ADD(RESTORE_VEHICLE, 0x48a0, power->hdv_48a0);
+-    ADD(RESTORE_VEHICLE, 0x48a8, power->hdv_48a8);
+-    ADD(RESTORE_VEHICLE, 0x48b0, power->hdv_48b0);
+-    ADD(RESTORE_VEHICLE, 0x48b8, power->hdv_48b8);
+-    ADD(RESTORE_VEHICLE, 0x48e8, power->hdv_48e8);
+-    ADD(RESTORE_VEHICLE, 0x48f0, power->hdv_48f0);
+-    ADD(RESTORE_VEHICLE, 0x48f8, power->hdv_48f8);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x48a0), power->hdv_48a0);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x48a8), power->hdv_48a8);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x48b0), power->hdv_48b0);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x48b8), power->hdv_48b8);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x48e8), power->hdv_48e8);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x48f0), power->hdv_48f0);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x48f8), power->hdv_48f8);
+     const TransmissionPartialState *tr = &prepared->prior.state.state.transmission;
+     ADD(RESTORE_SHAFT, 0, tr->shaft_0);
+     ADD(RESTORE_SHAFT, 8, tr->shaft_8);
+     ADD(RESTORE_GEARBOX, 0x64, tr->gear_64);
+-    ADD(RESTORE_VEHICLE, 0x18, tr->input_18);
+-    ADD(RESTORE_VEHICLE, 0x20, tr->input_20);
+-    ADD(RESTORE_VEHICLE, 0x30, tr->input_30);
+-    ADD(RESTORE_VEHICLE, 0x38, tr->input_38);
+-    ADD(RESTORE_VEHICLE, 0x46c8, prepared->prior.history.driveline_timer_46c8);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x18), tr->input_18);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x20), tr->input_20);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x30), tr->input_30);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x38), tr->input_38);
++    ADD(RESTORE_VEHICLE, LMU_PHYS(0x46c8), prepared->prior.history.driveline_timer_46c8);
+     ADD(RESTORE_ENGINE, 0x208, prepared->integration.outputs_208);
+     ADD(RESTORE_ENGINE, 0x240, prepared->integration.fields_240);
+     if (prepared->integration.channel_count > 2)
+diff -ruN sector-original/src/native/restore/vehicle_state_reader.cpp native/restore/vehicle_state_reader.cpp
+--- sector-original/src/native/restore/vehicle_state_reader.cpp	2026-11-24 18:33:36.860086511 +0000
++++ native/restore/vehicle_state_reader.cpp	2026-11-24 20:16:04.910509827 +0000
+@@ -1,5 +1,6 @@
+ // Read-only typed layout extracted from the validated v31 observer.
+ #include "vehicle_state_reader.h"
++#include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
+ #include <cmath>
+ #include <cstring>
+ 
+@@ -52,16 +53,16 @@
+     uintptr_t player() {
+ 
+         uintptr_t owner = 0, p = 0;
+-        return read_field(module_base + 0x1e194c8, owner) && read_field(owner + 0x159a8, p) ? p : 0;
++        return read_field(module_base + LMU_RVA_SCORING_OWNER, owner) && read_field(owner + LMU_OWNER_PHYSICS, p) ? p : 0;
+     }
+     bool mechanical(uintptr_t p, const uintptr_t *bodies, SnapshotFrame &f) {
+         auto &d = f.dependencies;
+         auto &links = f.links;
+-        uintptr_t fuel = p + 0x448, fuel_body = 0, branch = 0;
++        uintptr_t fuel = p + LMU_PHYS(0x448), fuel_body = 0, branch = 0;
+         if (!read_field(fuel, d.fuel.quantity) || !read_field(fuel + 8, d.fuel.quantity_rate) ||
+             !read_field(fuel + 0x60, d.fuel.density) ||
+             !read_field(fuel + 0x80, d.fuel.base_mass) || !read_field(fuel + 0x78, fuel_body) ||
+-            !read_field(p + 0x550, branch))
++            !read_field(p + LMU_PHYS(0x550), branch))
+             return fail(__LINE__);
+         size_t matches = 0;
+         for (size_t i = 0; i < f.root_count; i++)
+@@ -76,30 +77,30 @@
+             float initial = 0;
+             unsigned char indices[14];
+             double term = 0, tail = 0, extra = 0;
+-            if (!read_field(p + 0x4bc0, game) || !read_field(game + 0x440d8, initial) ||
+-                !read_field(p + 0x138, indices))
++            if (!read_field(p + LMU_PHYS(0x4bc0), game) || !read_field(game + LMU_VEH_FUEL_INITIAL, initial) ||
++                !read_field(p + LMU_PHYS(0x138), indices))
+                 return fail(__LINE__);
+             d.fuel.additional_mass = initial;
+             for (int i = 0; i < 14; i++)
+                 if (indices[i] > 3)
+                     return fail(__LINE__);
+             for (int i = 0; i < 13; i++) {
+-                if (!read_field(p + 0x148 + i * 0x20 + indices[i] * 8, term))
++                if (!read_field(p + LMU_PHYS(0x148) + i * 0x20 + indices[i] * 8, term))
+                     return fail(__LINE__);
+                 d.fuel.additional_mass += term;
+             }
+-            if (!read_field(p + 0x2e8 + indices[13] * 8, tail) || !read_field(p + 0x558, extra))
++            if (!read_field(p + LMU_PHYS(0x2e8) + indices[13] * 8, tail) || !read_field(p + LMU_PHYS(0x558), extra))
+                 return fail(__LINE__);
+             tail += extra;
+-            if (!read_field(p + 0x2608, term))
++            if (!read_field(p + LMU_PHYS(0x2608), term))
+                 return fail(__LINE__);
+             d.fuel.additional_mass += term;
+             d.fuel.additional_mass += tail;
+         }
+         for (int w = 0; w < 4; w++) {
+-            uintptr_t wheel = p + 0x618 + w * 0x6b0, body = 0, tire = 0;
+-            if (!read_field(wheel + 0x1d0, body) || !read_field(wheel + 0x3e8, tire) ||
+-                tire + 0xac0 != bodies[f.root_count + w])
++            uintptr_t wheel = p + LMU_WHEEL_BASE + w * LMU_WHEEL_STRIDE, body = 0, tire = 0;
++            if (!read_field(wheel + LMU_WHEEL(0x1d0), body) || !read_field(wheel + LMU_WHEEL(0x3e8), tire) ||
++                tire + LMU_TIRE(0xac0) != bodies[f.root_count + w])
+                 return fail(__LINE__);
+             matches = 0;
+             for (size_t i = 0; i < f.root_count; i++)
+@@ -113,8 +114,8 @@
+             uintptr_t hub = 0, rear = 0;
+             unsigned char flags[2];
+             auto &phase = f.wheel_phase[w];
+-            if (!read_field(p + 0x20d8, rear) || !read_field(wheel + 0x301, flags) ||
+-                !read_field(wheel + 0x308, deformation[w]))
++            if (!read_field(p + LMU_PHYS(0x20d8), rear) || !read_field(wheel + LMU_WHEEL(0x301), flags) ||
++                !read_field(wheel + LMU_WHEEL(0x308), deformation[w]))
+                 return fail(__LINE__);
+             if (flags[0] > 1 || (flags[0] && !observe_detached))
+                 return fail(91001 + w);
+@@ -122,7 +123,7 @@
+                 return fail(91010 + w);
+             if (w >= 2 && rear)
+                 hub = rear;
+-            else if (!read_field(wheel + 0x1d8, hub))
++            else if (!read_field(wheel + LMU_WHEEL(0x1d8), hub))
+                 return fail(__LINE__);
+             size_t hub_matches = 0;
+             for (size_t i = 0; i < f.root_count; i++)
+@@ -137,28 +138,28 @@
+             if (flags[0])
+                 detached_mask |= 1u << w;
+             phase.spin.deformed = flags[1];
+-            if (!read_field(wheel + 0x120, phase.spin.angle) ||
+-                !read_field(wheel + 0x128, phase.spin.angular_rate))
++            if (!read_field(wheel + LMU_WHEEL(0x120), phase.spin.angle) ||
++                !read_field(wheel + LMU_WHEEL(0x128), phase.spin.angular_rate))
+                 return fail(__LINE__);
+             f.topology_token = hash_bytes(f.topology_token, &phase.hub_index, sizeof(uint32_t) * 2);
+-            if (!read_field(wheel + 0x130, d.wheels[w].base_130) ||
+-                !read_field(wheel + 0x4b8, d.wheels[w].term_4b8) ||
+-                !read_field(wheel + 0x5d8, d.wheels[w].term_5d8) ||
+-                !read_field(wheel + 0x4f0, d.wheels[w].factor_4f0) ||
+-                !read_field(tire + 0xce4, d.tires[w].total_table))
++            if (!read_field(wheel + LMU_WHEEL(0x130), d.wheels[w].base_130) ||
++                !read_field(wheel + LMU_WHEEL(0x4b8), d.wheels[w].term_4b8) ||
++                !read_field(wheel + LMU_WHEEL(0x5d8), d.wheels[w].term_5d8) ||
++                !read_field(wheel + LMU_WHEEL(0x4f0), d.wheels[w].factor_4f0) ||
++                !read_field(tire + LMU_TIRE(0xce4), d.tires[w].total_table))
+                 return fail(__LINE__);
+             for (int sector = 0; sector < 8; sector++)
+-                if (!read_field(tire + 0x48 + sector * 0x60, d.tires[w].sectors[sector]))
++                if (!read_field(tire + LMU_TIRE(0x48) + sector * 0x60, d.tires[w].sectors[sector]))
+                     return fail(__LINE__);
+             for (int i = 0; i < 8; i++) {
+                 auto &cache = f.native_cache.sectors[w][i];
+-                if (!read_field(tire + 0x30 + i * 0x60, cache.first_moment) ||
+-                    !read_field(tire + 0x60 + i * 0x60, cache.aggregate))
++                if (!read_field(tire + LMU_TIRE(0x30) + i * 0x60, cache.first_moment) ||
++                    !read_field(tire + LMU_TIRE(0x60) + i * 0x60, cache.aggregate))
+                     return fail(__LINE__);
+             }
+             uintptr_t pool = 0, inner = 0, outer = 0, table = 0;
+-            if (!read_field(tire + 0x318, pool) || !read_field(tire + 0xa10, inner) ||
+-                !read_field(tire + 0xa18, outer) || !read_field(tire + 0xa28, table))
++            if (!read_field(tire + LMU_TIRE(0x318), pool) || !read_field(tire + LMU_TIRE(0xa10), inner) ||
++                !read_field(tire + LMU_TIRE(0xa18), outer) || !read_field(tire + LMU_TIRE(0xa28), table))
+                 return fail(__LINE__);
+             uintptr_t refs[4] = {pool, inner, outer, table};
+             for (auto ref : refs)
+@@ -168,7 +169,7 @@
+             auto &grid = f.thermal_grid.tires[w];
+             for (int sector = 0; sector < 8; sector++) {
+                 uint16_t indices[9];
+-                if (!read_field(tire + 0x10 + sector * 0x60, indices))
++                if (!read_field(tire + LMU_TIRE(0x10) + sector * 0x60, indices))
+                     return fail(__LINE__);
+                 f.topology_token = hash_bytes(f.topology_token, indices, sizeof(indices));
+                 for (int j = 0; j < 9; j++) {
+@@ -184,9 +185,9 @@
+                     if (!read_field(table + idx * 72, pointers))
+                         return fail(__LINE__);
+                     for (int k = 0; k < 7; k++)
+-                        expected[k] = pool + idx * 0x770 + k * 0x110;
+-                    expected[7] = inner + idx * 0x60;
+-                    expected[8] = outer + idx * 0x60;
++                        expected[k] = pool + idx * LMU_NODE_BLOCK + k * LMU_NODE_STRIDE;
++                    expected[7] = inner + idx * LMU_CELL_STRIDE;
++                    expected[8] = outer + idx * LMU_CELL_STRIDE;
+                     for (int k = 0; k < 9; k++) {
+                         size_t matches = 0;
+                         for (auto pointer : pointers)
+@@ -197,7 +198,7 @@
+                         if (k < 7) {
+                             auto &h = f.tread_history.nodes[w][row][k];
+                             if (!read_field(expected[k] + 0x28, h.fields_28) ||
+-                                !read_field(expected[k] + 0x100, h.field_100))
++                                !read_field(expected[k] + LMU_NODE(0x100), h.field_100))
+                                 return fail(__LINE__);
+                         }
+                         native_bindings[RESTORE_THERMAL_BASE + (w * 72 + row) * 9 + k] =
+@@ -210,9 +211,9 @@
+                 }
+             }
+             auto &brake = f.brake_state[w];
+-            if (!read_field(wheel + 0x5d8, brake.fields_5d8) ||
+-                !read_field(wheel + 0x630, brake.field_630) ||
+-                !read_field(wheel + 0x138, brake.cache_138))
++            if (!read_field(wheel + LMU_WHEEL(0x5d8), brake.fields_5d8) ||
++                !read_field(wheel + LMU_WHEEL(0x630), brake.field_630) ||
++                !read_field(wheel + LMU_WHEEL(0x138), brake.cache_138))
+                 return fail(__LINE__);
+             double inverse = f.bodies[links.wheels[w]].mass.inverse_inertia_local[0];
+             if (brake.fields_5d8[0] != d.wheels[w].term_5d8 ||
+@@ -222,17 +223,17 @@
+             native_bindings[96 + w] = tire;
+             native_bindings[100 + w] = wheel;
+             auto &state = f.tire_state[w];
+-            if (!read_field(tire + 0xac8, f.tire_mass_cache[w]))
++            if (!read_field(tire + LMU_TIRE(0xac8), f.tire_mass_cache[w]))
+                 return fail(__LINE__);
+-            if (!read_field(tire + 0xc18, state.total_mass) ||
+-                !read_field(tire + 0xc20, state.cached_sector_inertia) ||
+-                !read_field(tire + 0xc, state.update_phase) ||
+-                !read_field(tire + 0xfb0, state.thermal_fb0) ||
+-                !read_field(tire + 0xfb8, state.thermal_fb8) ||
+-                !read_field(tire + 0xfc0, state.accumulated_fc0))
++            if (!read_field(tire + LMU_TIRE(0xc18), state.total_mass) ||
++                !read_field(tire + LMU_TIRE(0xc20), state.cached_sector_inertia) ||
++                !read_field(tire + LMU_TIRE(0xc), state.update_phase) ||
++                !read_field(tire + LMU_TIRE(0xfb0), state.thermal_fb0) ||
++                !read_field(tire + LMU_TIRE(0xfb8), state.thermal_fb8) ||
++                !read_field(tire + LMU_TIRE(0xfc0), state.accumulated_fc0))
+                 return fail(__LINE__);
+             for (int sector = 0; sector < 8; sector++)
+-                if (!read_field(tire + 0x28 + sector * 0x60, state.sector_mass[sector]))
++                if (!read_field(tire + LMU_TIRE(0x28) + sector * 0x60, state.sector_mass[sector]))
+                     return fail(__LINE__);
+         }
+         // Native tire bodies use applied persistent caches. Sector values may
+@@ -245,18 +246,18 @@
+ 
+     bool capture_control(uintptr_t p, PowertrainControl &c) {
+         uintptr_t engine = 0;
+-        if (!read_field(p + 0x46f0, engine))
++        if (!read_field(p + LMU_PHYS(0x46f0), engine))
+             return fail(__LINE__);
+-        if (!read_field(p + 0x4810, c.ramp_d0) || !read_field(p + 0x4818, c.index_d8) ||
+-            !read_field(p + 0x481c, c.index_dc) || !read_field(p + 0x4820, c.active_e0) ||
+-            !read_field(p + 0x4821, c.latched_e1) || !read_field(p + 0x4828, c.timer_e8) ||
+-            !read_field(p + 0x4830, c.factor_f0) || !read_field(p + 0x4838, c.factor_f8) ||
++        if (!read_field(p + LMU_PHYS(0x4810), c.ramp_d0) || !read_field(p + LMU_PHYS(0x4818), c.index_d8) ||
++            !read_field(p + LMU_PHYS(0x481c), c.index_dc) || !read_field(p + LMU_PHYS(0x4820), c.active_e0) ||
++            !read_field(p + LMU_PHYS(0x4821), c.latched_e1) || !read_field(p + LMU_PHYS(0x4828), c.timer_e8) ||
++            !read_field(p + LMU_PHYS(0x4830), c.factor_f0) || !read_field(p + LMU_PHYS(0x4838), c.factor_f8) ||
+             !read_field(engine + 0x50, c.engine_50) || !read_field(engine + 0x1b0, c.engine_1b0))
+             return fail(__LINE__);
+         uint64_t hash = 14695981039346656037ULL;
+         for (unsigned i = 0; i < 4; i++) {
+             uintptr_t v[3];
+-            if (!read_field(p + 0x4740 + 24 * i, v) || v[1] < v[0] || v[2] < v[1] ||
++            if (!read_field(p + LMU_PHYS(0x4740) + 24 * i, v) || v[1] < v[0] || v[2] < v[1] ||
+                 (v[1] - v[0]) % 8 || (v[2] - v[0]) % 8 || (v[1] - v[0]) / 8 > 64)
+                 return fail(__LINE__);
+             c.table_counts[i] = (uint32_t)((v[1] - v[0]) / 8);
+@@ -275,40 +276,40 @@
+         if (!capture_control(p, f.powertrain_control))
+             return fail(__LINE__);
+         auto &shift = f.shift_observed;
+-        if (!read_field(p + 0x4ac0, shift.timer_4ac0) ||
+-            !read_field(p + 0x4668, shift.control_4668) || !read_field(p + 0xa8, shift.clock_a8) ||
+-            !read_field(p + 0x50, shift.event_50) || !read_field(p + 0xb0, shift.dt_b0) ||
+-            !read_field(p + 0x4b30, shift.accumulators[0]) ||
+-            !read_field(p + 0x4bb8, shift.accumulators[1]) ||
+-            !read_field(p + 0x4ba0, shift.gears) || !read_field(p + 0x4ae8, shift.notification) ||
+-            !read_field(p + 0x48, shift.request))
+-            return fail(__LINE__);
+-        if (!read_field(p + 0x4900, f.driveline_cache.drive_type) ||
+-            !read_field(p + 0x49d8, f.driveline_cache.torque[0]) ||
+-            !read_field(p + 0x4a18, f.driveline_cache.torque[1]) ||
+-            !read_field(p + 0x4a58, f.driveline_cache.torque[2]) ||
++        if (!read_field(p + LMU_PHYS(0x4ac0), shift.timer_4ac0) ||
++            !read_field(p + LMU_PHYS(0x4668), shift.control_4668) || !read_field(p + LMU_PHYS(0xa8), shift.clock_a8) ||
++            !read_field(p + LMU_PHYS(0x50), shift.event_50) || !read_field(p + LMU_PHYS(0xb0), shift.dt_b0) ||
++            !read_field(p + LMU_PHYS(0x4b30), shift.accumulators[0]) ||
++            !read_field(p + LMU_PHYS(0x4bb8), shift.accumulators[1]) ||
++            !read_field(p + LMU_PHYS(0x4ba0), shift.gears) || !read_field(p + LMU_PHYS(0x4ae8), shift.notification) ||
++            !read_field(p + LMU_PHYS(0x48), shift.request))
++            return fail(__LINE__);
++        if (!read_field(p + LMU_PHYS(0x4900), f.driveline_cache.drive_type) ||
++            !read_field(p + LMU_PHYS(0x49d8), f.driveline_cache.torque[0]) ||
++            !read_field(p + LMU_PHYS(0x4a18), f.driveline_cache.torque[1]) ||
++            !read_field(p + LMU_PHYS(0x4a58), f.driveline_cache.torque[2]) ||
+             !driveline_cache_valid(&f.driveline_cache))
+             return fail(__LINE__);
+-        if (!read_field(p + 0x46d0, f.driveline_outputs.hdv_46d0) ||
+-            !read_field(p + 0x46e0, f.driveline_outputs.hdv_46e0) ||
+-            !read_field(p + 0x46e8, f.driveline_outputs.hdv_46e8) ||
+-            !read_field(p + 0x4b38, f.driveline_outputs.hdv_4b38) ||
++        if (!read_field(p + LMU_PHYS(0x46d0), f.driveline_outputs.hdv_46d0) ||
++            !read_field(p + LMU_PHYS(0x46e0), f.driveline_outputs.hdv_46e0) ||
++            !read_field(p + LMU_PHYS(0x46e8), f.driveline_outputs.hdv_46e8) ||
++            !read_field(p + LMU_PHYS(0x4b38), f.driveline_outputs.hdv_4b38) ||
+             !driveline_outputs_valid(&f.driveline_outputs))
+             return fail(__LINE__);
+         uintptr_t game_vehicle = 0;
+-        if (!read_field(p + 0x4bc0, game_vehicle) ||
+-            !read_field(game_vehicle + 0x1cf9c, f.terminal_failure))
++        if (!read_field(p + LMU_PHYS(0x4bc0), game_vehicle) ||
++            !read_field(game_vehicle + LMU_VEH_FAILURE, f.terminal_failure))
+             return fail(__LINE__);
+         uintptr_t bodies[64], constraints[64];
+         size_t roots = 0, nc = 0;
+-        if (player() != p || !vector(p + 0x23f8, bodies, roots) || roots > 28 ||
+-            !vector(p + 0x2410, constraints, nc))
++        if (player() != p || !vector(p + LMU_PHYS(0x23f8), bodies, roots) || roots > 28 ||
++            !vector(p + LMU_PHYS(0x2410), constraints, nc))
+             return fail(__LINE__);
+         for (int w = 0; w < 4; w++) {
+             uintptr_t tire = 0;
+-            if (!read_field(p + 0x618 + w * 0x6b0 + 0x3e8, tire) || tire < 0x10000)
++            if (!read_field(p + LMU_WHEEL_AT(w, 0x3e8), tire) || tire < 0x10000)
+                 return fail(__LINE__);
+-            bodies[roots + w] = tire + 0xac0;
++            bodies[roots + w] = tire + LMU_TIRE(0xac0);
+         }
+         f.root_count = roots;
+         f.total_count = roots + 4;
+@@ -377,7 +378,7 @@
+                 return fail(__LINE__);
+             size_t link = 0, axis = 0, stride = 0, soft = 0, impulse = 0, lower = 0, upper = 0,
+                    rows = 0;
+-            if (vt == module_base + 0x1807698) {
++            if (vt == module_base + LMU_RVA_VT_BAR) {
+                 r.kind = CONSTRAINT_BAR;
+                 link = 0xa0;
+                 rows = 1;
+@@ -385,7 +386,7 @@
+                 impulse = 0x120;
+                 lower = 0x128;
+                 upper = 0x130;
+-            } else if (vt == module_base + 0x1807ba8) {
++            } else if (vt == module_base + LMU_RVA_VT_BALL) {
+                 r.kind = CONSTRAINT_BALL;
+                 link = 0x98;
+                 rows = 3;
+@@ -394,7 +395,7 @@
+                 impulse = 0x118;
+                 lower = 0x120;
+                 upper = 0x128;
+-            } else if (vt == module_base + 0x1807d18) {
++            } else if (vt == module_base + LMU_RVA_VT_HINGE) {
+                 r.kind = CONSTRAINT_HINGE;
+                 link = 0x98;
+                 rows = 2;
+@@ -404,7 +405,7 @@
+                 impulse = 0x100;
+                 lower = 0x108;
+                 upper = 0x110;
+-            } else if (vt == module_base + 0x1808098) {
++            } else if (vt == module_base + LMU_RVA_VT_ORIENTATION) {
+                 r.kind = CONSTRAINT_ORIENTATION;
+                 link = 0x30;
+                 rows = 3;
+@@ -494,10 +495,10 @@
+         f.memory_valid = 1;
+         uintptr_t engine = 0, vt = 0;
+         auto &aux = f.powertrain;
+-        if (!read_field(p + 0x46f0, engine) || !read_field(engine, vt) ||
+-            vt != module_base + 0x1793578)
++        if (!read_field(p + LMU_PHYS(0x46f0), engine) || !read_field(engine, vt) ||
++            vt != module_base + LMU_RVA_VT_ENGINE)
+             return fail(__LINE__);
+-        aux.engine_type_rva = 0x1793578;
++        aux.engine_type_rva = LMU_RVA_VT_ENGINE;
+         auto &eg = f.integration;
+         if (!read_field(engine + 0x88, eg.channel_count) || eg.channel_count > 2 ||
+             !read_field(engine + 0x208, eg.outputs_208) ||
+@@ -522,7 +523,8 @@
+             !read_field(engine + 0x260, aux.engine_260) ||
+             !read_field(engine + 0x280, aux.engine_280))
+             return fail(__LINE__);
+-        const size_t offsets[7] = {0x48a0, 0x48a8, 0x48b0, 0x48b8, 0x48e8, 0x48f0, 0x48f8};
++        const size_t offsets[7] = {LMU_PHYS(0x48a0), LMU_PHYS(0x48a8), LMU_PHYS(0x48b0), LMU_PHYS(0x48b8),
++                                   LMU_PHYS(0x48e8), LMU_PHYS(0x48f0), LMU_PHYS(0x48f8)};
+         double *fields[7] = {&aux.hdv_48a0, &aux.hdv_48a8, &aux.hdv_48b0, &aux.hdv_48b8,
+                              &aux.hdv_48e8, &aux.hdv_48f0, &aux.hdv_48f8};
+         for (int i = 0; i < 7; i++)
+@@ -533,11 +535,11 @@
+             return fail(__LINE__);
+         uintptr_t shaft = 0, gearbox = 0;
+         auto &tr = f.transmission;
+-        if (!read_field(p + 0x4918, shaft) || !read_field(p + 0x4920, gearbox) ||
++        if (!read_field(p + LMU_PHYS(0x4918), shaft) || !read_field(p + LMU_PHYS(0x4920), gearbox) ||
+             !read_field(shaft, tr.shaft_0) || !read_field(shaft + 8, tr.shaft_8) ||
+-            !read_field(gearbox + 0x64, tr.gear_64) || !read_field(p + 0x18, tr.input_18) ||
+-            !read_field(p + 0x20, tr.input_20) || !read_field(p + 0x30, tr.input_30) ||
+-            !read_field(p + 0x38, tr.input_38))
++            !read_field(gearbox + 0x64, tr.gear_64) || !read_field(p + LMU_PHYS(0x18), tr.input_18) ||
++            !read_field(p + LMU_PHYS(0x20), tr.input_20) || !read_field(p + LMU_PHYS(0x30), tr.input_30) ||
++            !read_field(p + LMU_PHYS(0x38), tr.input_38))
+             return fail(__LINE__);
+         if (!std::isfinite(tr.shaft_0) || !std::isfinite(tr.shaft_8) ||
+             !std::isfinite(tr.input_18) || !std::isfinite(tr.input_20) ||
+@@ -547,7 +549,7 @@
+         native_bindings[105] = engine;
+         native_bindings[106] = gearbox;
+         native_bindings[107] = shaft;
+-        if (!read_field(p + 0x46c8, f.history.driveline_timer_46c8) ||
++        if (!read_field(p + LMU_PHYS(0x46c8), f.history.driveline_timer_46c8) ||
+             !std::isfinite(f.history.driveline_timer_46c8))
+             return fail(__LINE__);
+         if (!mechanical(p, bodies, f))
+@@ -621,10 +623,10 @@
+     native_bindings[104] = physics_pointer;
+ 
+     uintptr_t owner = 0, vehicle = 0, back = 0, physics = 0, physical_vehicle = 0;
+-    if (!read_field(module_base + 0x1e194c8, owner) || !read_field(owner, vehicle) ||
+-        !read_field(owner + 0x159a8, physics) || physics != native_bindings[104] ||
+-        !read_field(physics + 0x4bc0, physical_vehicle) || physical_vehicle != vehicle)
++    if (!read_field(module_base + LMU_RVA_SCORING_OWNER, owner) || !read_field(owner, vehicle) ||
++        !read_field(owner + LMU_OWNER_PHYSICS, physics) || physics != native_bindings[104] ||
++        !read_field(physics + LMU_PHYS(0x4bc0), physical_vehicle) || physical_vehicle != vehicle)
+         return 0;
+-    uintptr_t score = vehicle + 0x1cec8;
++    uintptr_t score = vehicle + LMU_VEH_SCORING;
+     return read_field(score, back) && back == owner ? score : 0;
+ }
+diff -ruN sector-original/src/native/runtime/game_compatibility.cpp native/runtime/game_compatibility.cpp
+--- sector-original/src/native/runtime/game_compatibility.cpp	2026-11-24 18:33:36.860982414 +0000
++++ native/runtime/game_compatibility.cpp	2026-11-24 20:16:04.910695514 +0000
+@@ -3,14 +3,12 @@
+ #include <wincrypt.h>
+ #include <cstring>
+ #include "game_compatibility.h"
++#include "lmu_build_layout.h" // Active Reset: exe hash of the selected build
+ int game_compatibility(void) {
+ #ifdef LMU_PHASE_FIXTURE
+     return 1;
+ #else
+-    static const unsigned char expected[32] = {0x66, 0x94, 0x23, 0x37, 0x81, 0x3b, 0x30, 0x1b,
+-                                               0x87, 0xd1, 0x2e, 0xdf, 0xa3, 0x30, 0xf3, 0x33,
+-                                               0x54, 0xa2, 0xa4, 0xb8, 0xcd, 0x9b, 0x04, 0x88,
+-                                               0x85, 0xcb, 0xf7, 0x7e, 0xb6, 0xf9, 0x40, 0xcf};
++    static const unsigned char expected[32] = LMU_EXE_SHA256;
+     wchar_t path[32768];
+     if (!GetModuleFileNameW(NULL, path, 32768))
+         return 0;
+diff -ruN sector-original/src/native/runtime/lmu_build_layout.h native/runtime/lmu_build_layout.h
+--- sector-original/src/native/runtime/lmu_build_layout.h	1970-01-01 00:00:00.000000000 +0000
++++ native/runtime/lmu_build_layout.h	2026-11-24 20:16:04.911271545 +0000
+@@ -0,0 +1,97 @@
++/*
++ * LMU Active Reset change to Sector (MIT): every LMU-build-specific number of the reset module in one place.
++ *
++ * Sector's source names game fields by their offset in Steam build 25661166 (appBuild 14200). The macros below
++ * keep those names in the code and translate them to the build selected at compile time:
++ *   (default)                 Steam build 25661166, exe SHA-256 66942337...  - Sector's own values, unchanged
++ *   LMU_LAYOUT_GENERATED      any other build: the values come from layouts\<id>.json (see layout_tool.py)
++ *
++ * Example - LMU build 7f23b14c (layouts\build-7f23b14c.json), from its code compared with 25661166:
++ *   physics (HDV)   < 0x618 unchanged; wheel records 0x618 + w*0x6c0 (was 0x6b0); a wheel record gained 0x10 bytes
++ *                   between +0x570 and +0x590 (+0x570 and below unchanged, +0x590 and up +0x10: the wheel inertia
++ *                   update reads +0x4b8/+0x4f0/+0x130 as before and +0x5d8 at +0x5e8); everything from 0x20d8 (after the wheels) +0x40
++ *   tyre model      < 0xcd0 unchanged, >= 0xcd0 +0x20
++ *   tread node      stride 0x110 -> 0x120; < 0x60 unchanged, >= 0x60 +0x10; the thermal coefficients block at
++ *                   +0x40 grew from 4 to 6 doubles (this build caches two more row coefficients per node)
++ *   inner/outer cell stride 0x60 -> 0x70, coefficients 4 -> 6 doubles at +0x40
++ *   lookup row      stride 0x1cc8 -> 0x1cd0; 8 bytes inserted before +0x1b0 (+0x98 and below unchanged)
++ *   vehicle         collision export 0x159e8 -> 0x15a38 (+0x50 block), 0x16cf9.. -> +0x50, 0x17b28 -> +0x100,
++ *                   scoring 0x1cec8 -> 0x1cfd8, 0x1cf9c -> 0x1d0ac, 0x440d8 -> 0x441e8 (+0x110)
++ *   unchanged       rigid bodies, constraints (all four kinds), engine, gearbox, shaft, scoring record internals,
++ *                   tyre contact surfaces
++ */
++#ifndef LMU_BUILD_LAYOUT_H
++#define LMU_BUILD_LAYOUT_H
++
++#if defined(LMU_LAYOUT_GENERATED)
++
++/* Another LMU build: Build-SectorPack.ps1 generates this header from layouts\<id>.json (layout_tool.py). */
++#include "lmu_layout_generated.h"
++
++#else /* Steam build 25661166 */
++
++#define LMU_LAYOUT_NAME "Steam build 25661166 (appBuild 14200)"
++#define LMU_APP_BUILD 14200
++#define LMU_NO_BODYWORK 0
++#define LMU_EXE_SHA256                                                                             \
++    {0x66, 0x94, 0x23, 0x37, 0x81, 0x3b, 0x30, 0x1b, 0x87, 0xd1, 0x2e, 0xdf, 0xa3, 0x30, 0xf3, 0x33,   \
++     0x54, 0xa2, 0xa4, 0xb8, 0xcd, 0x9b, 0x04, 0x88, 0x85, 0xcb, 0xf7, 0x7e, 0xb6, 0xf9, 0x40, 0xcf}
++#define LMU_RVA_SCORING_OWNER 0x1e194c8u
++#define LMU_RVA_CONTACT_WORLD 0x1aa4090u
++#define LMU_RVA_WORKER_LOCK 0x3b8a968u
++#define LMU_RVA_CONTROL_LOCK 0x1a5a5c8u
++#define LMU_RVA_GATE_LOCK 0x1a5a5f0u
++#define LMU_RVA_VT_BAR 0x1807698u
++#define LMU_RVA_VT_BALL 0x1807ba8u
++#define LMU_RVA_VT_HINGE 0x1807d18u
++#define LMU_RVA_VT_ORIENTATION 0x1808098u
++#define LMU_RVA_VT_ENGINE 0x1793578u
++#define LMU_RVA_OUTER_UPDATE 0xcd1f40u
++#define LMU_RVA_DYNAMICS 0xecb4e0u
++#define LMU_RVA_SCORE_UPDATE 0xcf19f0u
++#define LMU_RVA_CONTACTS 0xef8880u
++#define LMU_RVA_PHYSICS_CLEAR 0xed0b50u
++#define LMU_RVA_PHYSICS_RECONSTRUCT 0xee32d0u
++#define LMU_RVA_PHYSICS_DESTROY 0xee3320u
++#define LMU_RVA_PHYSICS_CONSTRUCT 0xee35d0u
++#define LMU_RVA_VEHICLE_DESTROY 0xf720e0u
++#define LMU_RVA_VEHICLE_CONSTRUCT 0xf722c0u
++#define LMU_RVA_SET_CONTROL 0xf73de0u
++#define LMU_RVA_COLLISION_CORRECT 0xf4eac0u
++#define LMU_RVA_COLLISION_PREPARE 0xf4e7b0u
++#define LMU_RVA_COLLISION_SPATIAL_REFRESH 0xf702e0u
++#define LMU_RVA_COLLISION_REMOVE_PAIRS 0xfedfa0u
++#define LMU_PHYS(o) (o)
++#define LMU_WHEEL_BASE 0x618u
++#define LMU_WHEEL_STRIDE 0x6b0u
++#define LMU_WHEEL(r) (r)
++#define LMU_TIRE(o) (o)
++#define LMU_NODE_STRIDE 0x110u
++#define LMU_NODE(o) (o)
++#define LMU_CELL_STRIDE 0x60u
++#define LMU_THERMAL_COEFFICIENTS 4
++#define LMU_PUNCTURE_COEFFICIENTS 6
++#define LMU_ROW_STRIDE 0x1cc8u
++#define LMU_ROW(o) (o)
++#define LMU_OWNER_PHYSICS 0x159a8u
++#define LMU_VEH_EXPORT 0x159e8u
++#define LMU_VEH_EXPORT_MASS 0x15a50u
++#define LMU_VEH_COLLISION_BODY 0x16d00u
++#define LMU_VEH_OVERLAP 0x16cf9u
++#define LMU_VEH_PENDING 0x16cfau
++#define LMU_VEH_ROAD 0x17b28u
++#define LMU_VEH_SCORING 0x1cec8u
++#define LMU_VEH_FAILURE 0x1cf9cu
++#define LMU_VEH_FUEL_INITIAL 0x440d8u
++
++#endif
++
++/* Derived values, identical in form for every build. */
++#define LMU_WHEEL_AT(w, r) (LMU_WHEEL_BASE + (w) * LMU_WHEEL_STRIDE + LMU_WHEEL(r))
++#define LMU_NODE_BLOCK (7u * LMU_NODE_STRIDE)
++#define LMU_ROW_LOOKUP_COUNT 1716u
++#define LMU_VEH_EXPORT_MASS_REL (LMU_VEH_EXPORT_MASS - LMU_VEH_EXPORT)
++#define LMU_THERMAL_COEFF_BYTES (8u * LMU_THERMAL_COEFFICIENTS)
++#define LMU_PUNCTURE_COEFF_BYTES (8u * LMU_PUNCTURE_COEFFICIENTS)
++
++#endif
+diff -ruN sector-original/src/native/runtime/physical_reset_host.cpp native/runtime/physical_reset_host.cpp
+--- sector-original/src/native/runtime/physical_reset_host.cpp	2026-11-24 18:33:36.861649212 +0000
++++ native/runtime/physical_reset_host.cpp	2026-11-24 20:16:04.910813706 +0000
+@@ -12,6 +12,7 @@
+ #include "vehicle_lifecycle_hooks.h"
+ #include "reset_hook_targets.h"
+ #include "game_compatibility.h"
++#include "lmu_build_layout.h" // Active Reset: per-build offsets and addresses
+ #include "MinHook.h"
+ #include <cmath>
+ #include <cstring>
+@@ -87,13 +88,13 @@
+            s == scoring_root && std::memcmp(t, tires, sizeof(t)) == 0;
+ #else
+     uintptr_t owner = 0, physics = 0, vehicle = 0, back = 0;
+-    if (!field(base + 0x1e194c8, owner) || owner != owner_root ||
+-        !field(owner + 0x159a8, physics) || physics != physics_root || !field(owner, vehicle) ||
+-        vehicle + 0x1cec8 != scoring_root || !field(scoring_root, back) || back != owner_root)
++    if (!field(base + LMU_RVA_SCORING_OWNER, owner) || owner != owner_root ||
++        !field(owner + LMU_OWNER_PHYSICS, physics) || physics != physics_root || !field(owner, vehicle) ||
++        vehicle + LMU_VEH_SCORING != scoring_root || !field(scoring_root, back) || back != owner_root)
+         return false;
+     for (unsigned i = 0; i < 4; ++i) {
+         uintptr_t tire = 0;
+-        if (!field(physics + 0x618 + i * 0x6b0 + 0x3e8, tire) || tire != tires[i])
++        if (!field(physics + LMU_WHEEL_AT(i, 0x3e8), tire) || tire != tires[i])
+             return false;
+     }
+     return true;
+@@ -128,13 +129,13 @@
+     sample.tick = GetTickCount64();
+     sample.step = trace_steps;
+     for (unsigned i = 0; i < 5; ++i) {
+-        uintptr_t body = i ? tires[i - 1] + 0xac0 : trace_body;
++        uintptr_t body = i ? tires[i - 1] + LMU_TIRE(0xac0) : trace_body;
+         if (trace_read_body(body, sample.bodies[i]))
+             sample.valid |= 1ULL << i;
+     }
+     for (unsigned w = 0; w < 4; ++w) {
+         uintptr_t v[3]{};
+-        if (!field(tires[w] + 0x9f0, v) || v[1] < v[0] || v[2] < v[1] || (v[1] - v[0]) % 8 ||
++        if (!field(tires[w] + LMU_TIRE(0x9f0), v) || v[1] < v[0] || v[2] < v[1] || (v[1] - v[0]) % 8 ||
+             (v[1] - v[0]) / 8 > 512)
+             continue;
+         auto &c = sample.contacts[w];
+@@ -145,7 +146,7 @@
+         for (uintptr_t p = v[0]; p < v[1]; p += 8) {
+             uintptr_t node = 0;
+             double values[4]{};
+-            if (!field(p, node) || !field(node + 0xd0, values)) {
++            if (!field(p, node) || !field(node + LMU_NODE(0xd0), values)) {
+                 valid = false;
+                 break;
+             }
+@@ -161,24 +162,24 @@
+     }
+ #if LMU_RESET_HOST_REVISION >= 12
+     const auto vehicle = owner_root + 8;
+-    if (trace_read_body(vehicle + 0x16d00, sample.collision_body))
++    if (trace_read_body(vehicle + LMU_VEH_COLLISION_BODY, sample.collision_body))
+         sample.valid |= 1ULL << 9;
+-    if (field(vehicle + 0x159e8, sample.exported_vehicle))
++    if (field(vehicle + LMU_VEH_EXPORT, sample.exported_vehicle))
+         sample.valid |= 1ULL << 10;
+     unsigned char flags = 0;
+-    if (field(vehicle + 0x16cfa, flags)) {
++    if (field(vehicle + LMU_VEH_PENDING, flags)) {
+         sample.collision_flags = flags;
+         sample.valid |= 1ULL << 11;
+     }
+     double position[3], orientation[9], reference[3];
+-    if (field(physics_root + 0x24b0, position) && field(physics_root + 0x2500, orientation) &&
+-        field(physics_root + 0x2610, reference)) {
++    if (field(physics_root + LMU_PHYS(0x24b0), position) && field(physics_root + LMU_PHYS(0x2500), orientation) &&
++        field(physics_root + LMU_PHYS(0x2610), reference)) {
+         std::memcpy(sample.hdv_pose, position, sizeof(position));
+         std::memcpy(sample.hdv_pose + 3, orientation, sizeof(orientation));
+         std::memcpy(sample.hdv_pose + 12, reference, sizeof(reference));
+         sample.valid |= 1ULL << 12;
+     }
+-    if (field(physics_root + 0x4bc8, sample.collision_feedback))
++    if (field(physics_root + LMU_PHYS(0x4bc8), sample.collision_feedback))
+         sample.valid |= 1ULL << 13;
+ #endif
+     reset_trace_append(trace, sample);
+@@ -232,17 +233,17 @@
+ }
+ static int rebuild_collision(void *, uintptr_t vehicle) {
+     if (vehicle != owner_root + 8 || !pinned(nullptr, &context) ||
+-        !writable(vehicle + 0x17b28, sizeof(uintptr_t)) || !writable(vehicle + 0x16cf9, 1))
++        !writable(vehicle + LMU_VEH_ROAD, sizeof(uintptr_t)) || !writable(vehicle + LMU_VEH_OVERLAP, 1))
+         return 0;
+     trace_sample(15);
+     // The native teleport path uses this exact cache-maintenance order. Its
+     // position/suspension adjustment and body transform are deliberately absent:
+     // the typed transaction has already restored pose and checkpoint velocities.
+-    *reinterpret_cast<uintptr_t *>(vehicle + 0x17b28) = 0;
++    *reinterpret_cast<uintptr_t *>(vehicle + LMU_VEH_ROAD) = 0;
+     collision_spatial_refresh(reinterpret_cast<void *>(vehicle));
+     collision_prepare_original(reinterpret_cast<void *>(vehicle));
+     collision_remove_pairs(nullptr, reinterpret_cast<void *>(vehicle));
+-    *reinterpret_cast<unsigned char *>(vehicle + 0x16cf9) = 0;
++    *reinterpret_cast<unsigned char *>(vehicle + LMU_VEH_OVERLAP) = 0;
+     trace_sample(16);
+     return 1;
+ }
+@@ -512,7 +513,7 @@
+                         const ResetRequest request{id, issued, context.identity,
+                                                    action == HOST_SAVE ? RESET_SAVE : RESET_LOAD};
+                         const auto result = active_reset_boundary_dispatch(
+-                            runtime, &fence, base + 0xcd1f40, worker_lock, &ops, now,
++                            runtime, &fence, base + LMU_RVA_OUTER_UPDATE, worker_lock, &ops, now,
+                             &context.identity, 1, &request, resume_outer, input);
+                         report.result = result.control_result;
+                         if (action == HOST_SAVE && result.control_result == CONTROL_OK)
+@@ -615,18 +616,18 @@
+     gate_lock = g();
+ #else
+     uintptr_t vehicle = 0;
+-    if (!game_compatibility() || !field(base + 0x1e194c8, owner_root) ||
+-        !field(owner_root + 0x159a8, physics_root) || !field(owner_root, vehicle)) {
++    if (!game_compatibility() || !field(base + LMU_RVA_SCORING_OWNER, owner_root) ||
++        !field(owner_root + LMU_OWNER_PHYSICS, physics_root) || !field(owner_root, vehicle)) {
+         ipc->error = 100;
+         ipc->status = 4;
+         return 0;
+     }
+-    scoring_root = vehicle + 0x1cec8;
++    scoring_root = vehicle + LMU_VEH_SCORING;
+     for (unsigned i = 0; i < 4; ++i)
+-        field(physics_root + 0x618 + i * 0x6b0 + 0x3e8, tires[i]);
+-    worker_lock = base + 0x3b8a968;
+-    control_lock = base + 0x1a5a5c8;
+-    gate_lock = base + 0x1a5a5f0;
++        field(physics_root + LMU_WHEEL_AT(i, 0x3e8), tires[i]);
++    worker_lock = base + LMU_RVA_WORKER_LOCK;
++    control_lock = base + LMU_RVA_CONTROL_LOCK;
++    gate_lock = base + LMU_RVA_GATE_LOCK;
+ #endif
+     if (!roots_match()) {
+         ipc->error = 101;
+@@ -647,7 +648,7 @@
+     graphics_lifetime_init(&graphics_lifetime);
+ #endif
+     context = {{GetCurrentProcessId(), 1, physics_root, 25661166}, 1, physics_root, 0, {}};
+-    uintptr_t objects[]{base + 0xcd1f40, scoring_root, tires[0]};
++    uintptr_t objects[]{base + LMU_RVA_OUTER_UPDATE, scoring_root, tires[0]};
+     runtime = new (std::nothrow) ResetNativeRuntime{};
+     diagnostic = new (std::nothrow) SnapshotFrame{};
+     if (!runtime || !diagnostic || MH_Initialize() != MH_OK) {
+@@ -659,7 +660,7 @@
+ #ifdef LMU_RESET_HOST_FIXTURE
+     const char *names[]{"FixtureBoundary", "FixtureDynamics", "FixtureScore", "FixtureContacts"};
+ #else
+-    const uintptr_t rvas[]{0xcd1f40, 0xecb4e0, 0xcf19f0, 0xef8880};
++    const uintptr_t rvas[]{LMU_RVA_OUTER_UPDATE, LMU_RVA_DYNAMICS, LMU_RVA_SCORE_UPDATE, LMU_RVA_CONTACTS};
+ #endif
+     void *hooks[]{reinterpret_cast<void *>(boundary), reinterpret_cast<void *>(dynamics),
+                   reinterpret_cast<void *>(scoring), reinterpret_cast<void *>(contacts)};
+@@ -688,8 +689,8 @@
+     collision_targets[1] = reinterpret_cast<void *>(
+         GetProcAddress(reinterpret_cast<HMODULE>(base), "FixtureCollisionPrepare"));
+ #else
+-    collision_targets[0] = reinterpret_cast<void *>(base + 0xf4eac0);
+-    collision_targets[1] = reinterpret_cast<void *>(base + 0xf4e7b0);
++    collision_targets[0] = reinterpret_cast<void *>(base + LMU_RVA_COLLISION_CORRECT);
++    collision_targets[1] = reinterpret_cast<void *>(base + LMU_RVA_COLLISION_PREPARE);
+ #endif
+     if (!collision_targets[0] || !collision_targets[1] ||
+         MH_CreateHook(collision_targets[0], reinterpret_cast<void *>(collision_correct),
+@@ -709,8 +710,9 @@
+         GetProcAddress(reinterpret_cast<HMODULE>(base), "FixtureCollisionRemovePairs"));
+ #else
+     collision_spatial_refresh =
+-        reinterpret_cast<decltype(collision_spatial_refresh)>(base + 0xf702e0);
+-    collision_remove_pairs = reinterpret_cast<decltype(collision_remove_pairs)>(base + 0xfedfa0);
++        reinterpret_cast<decltype(collision_spatial_refresh)>(base + LMU_RVA_COLLISION_SPATIAL_REFRESH);
++    collision_remove_pairs =
++        reinterpret_cast<decltype(collision_remove_pairs)>(base + LMU_RVA_COLLISION_REMOVE_PAIRS);
+ #endif
+     if (!collision_spatial_refresh || !collision_remove_pairs) {
+         ipc->error = 114;
+@@ -723,7 +725,7 @@
+         ipc->status = 4;
+         return 0;
+     }
+-#if LMU_RESET_HOST_REVISION >= 21
++#if LMU_RESET_HOST_REVISION >= 21 && !LMU_NO_BODYWORK
+     if (!graphics_lifetime_hooks_create(base, owner_root + 0x38, &graphics_lifetime)) {
+         ipc->error = 115;
+         ipc->status = 4;
+@@ -761,7 +763,7 @@
+     host.collision_vehicle = owner_root + 8;
+     host.rebuild_collision = rebuild_collision;
+ #endif
+-#if LMU_RESET_HOST_REVISION >= 21
++#if LMU_RESET_HOST_REVISION >= 21 && !LMU_NO_BODYWORK /* Active Reset: no bodywork on builds without a port */
+     host.graphics = owner_root + 0x38;
+     host.graphics_lifetime = &graphics_lifetime;
+     host.finalization_failed = [](void *) {
+@@ -771,7 +773,7 @@
+         InterlockedExchange(&fatal, 1);
+     };
+ #endif
+-#if LMU_RESET_HOST_REVISION >= 28
++#if LMU_RESET_HOST_REVISION >= 28 && !LMU_NO_BODYWORK
+     host.restore_detached_wheels = true;
+ #endif
+     adapter = vehicle_restore_adapter_create(&host);
+diff -ruN sector-original/src/native/runtime/reset_hook_targets.h native/runtime/reset_hook_targets.h
+--- sector-original/src/native/runtime/reset_hook_targets.h	2026-11-24 18:33:36.861910839 +0000
++++ native/runtime/reset_hook_targets.h	2026-11-24 20:16:04.910858414 +0000
+@@ -6,6 +6,11 @@
+     uintptr_t rva;
+     unsigned char prolog[16];
+ };
++#include "lmu_build_layout.h" // Active Reset
++#if defined(LMU_LAYOUT_GENERATED)
++// Active Reset: another LMU build, the 15 targets come from its layout file; bodywork/graphics hooks are not ported.
++static constexpr ResetHostTarget RESET_HOST_TARGETS[]{LMU_GENERATED_TARGETS};
++#else
+ static constexpr ResetHostTarget RESET_HOST_TARGETS[]{
+     {0xcd1f40,
+      {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x10, 0x48, 0x89, 0x70, 0x18, 0x48, 0x89, 0x78, 0x20,
+@@ -90,3 +95,4 @@
+ #endif
+ };
+ #endif
++#endif
+diff -ruN sector-original/src/native/runtime/vehicle_lifecycle_hooks.cpp native/runtime/vehicle_lifecycle_hooks.cpp
+--- sector-original/src/native/runtime/vehicle_lifecycle_hooks.cpp	2026-11-24 18:33:36.862177774 +0000
++++ native/runtime/vehicle_lifecycle_hooks.cpp	2026-11-24 20:16:04.911086088 +0000
+@@ -1,5 +1,6 @@
+ #include "vehicle_lifecycle_hooks.h"
+ #include "MinHook.h"
++#include "lmu_build_layout.h" // Active Reset: per-build addresses
+ #include <cstring>
+ 
+ static NativeLifecycleEpoch *guard;
+@@ -58,19 +59,19 @@
+         void **original;
+     };
+     const Target entries[]{
+-        {0xed0b50, "FixtureClear", reinterpret_cast<void *>(clear),
++        {LMU_RVA_PHYSICS_CLEAR, "FixtureClear", reinterpret_cast<void *>(clear),
+          reinterpret_cast<void **>(&clear_original)},
+-        {0xee32d0, "FixtureReconstruct", reinterpret_cast<void *>(reconstruct),
++        {LMU_RVA_PHYSICS_RECONSTRUCT, "FixtureReconstruct", reinterpret_cast<void *>(reconstruct),
+          reinterpret_cast<void **>(&reconstruct_original)},
+-        {0xee3320, "FixtureDestroy", reinterpret_cast<void *>(destroy),
++        {LMU_RVA_PHYSICS_DESTROY, "FixtureDestroy", reinterpret_cast<void *>(destroy),
+          reinterpret_cast<void **>(&destroy_original)},
+-        {0xee35d0, "FixtureConstruct", reinterpret_cast<void *>(construct),
++        {LMU_RVA_PHYSICS_CONSTRUCT, "FixtureConstruct", reinterpret_cast<void *>(construct),
+          reinterpret_cast<void **>(&construct_original)},
+-        {0xf720e0, "FixtureVehicleDestroy", reinterpret_cast<void *>(vehicle_destroy),
++        {LMU_RVA_VEHICLE_DESTROY, "FixtureVehicleDestroy", reinterpret_cast<void *>(vehicle_destroy),
+          reinterpret_cast<void **>(&vehicle_destroy_original)},
+-        {0xf722c0, "FixtureVehicleConstruct", reinterpret_cast<void *>(vehicle_construct),
++        {LMU_RVA_VEHICLE_CONSTRUCT, "FixtureVehicleConstruct", reinterpret_cast<void *>(vehicle_construct),
+          reinterpret_cast<void **>(&vehicle_construct_original)},
+-        {0xf73de0, "FixtureControl", reinterpret_cast<void *>(control),
++        {LMU_RVA_SET_CONTROL, "FixtureControl", reinterpret_cast<void *>(control),
+          reinterpret_cast<void **>(&control_original)},
+     };
+     // Expected prologs are checked as part of the host's complete target manifest

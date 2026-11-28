@@ -1,0 +1,32 @@
+LMU Active Reset changes to the Sector 1.0.0 runtime (MIT licence, see LICENSE-Sector.txt)
+patch-level: 4
+
+1. src/python/sector/ar_sessions.py (new): which offline sessions Active Reset may run in. Practice only (as in
+   Sector), or - when LMU Active Reset sets AR_RESET_ALL_SESSIONS=1 - also Qualifying, Warm-up and Race.
+2. runtime/start_reset_hotkeys.py, telemetry/capture_preparation_steam25661166.py, research/probe_contacts_14200.py,
+   telemetry/context_gate.py: use ar_sessions instead of the fixed Practice list; the shared-memory session number
+   is mapped for every session (1-4 practice, 5-8 qualifying, 9 warm-up, 10-13 race).
+3. runtime/reset_host_runner.py: a non-green phase (formation lap, full-course yellow, finish) pauses Active Reset
+   without dropping the checkpoint; a change of session drops the checkpoint.
+4. runtime/physical_reset_hotkeys.py: rejection messages point to the app's "Copy log" button instead of Sector's
+   Help menu; code 93008 explains that the car's state could not be checked yet and to save again a moment later.
+5. src/python/sector/ar_build.py (new): the appBuild this runtime copy is for - 14200 unless the app's build pack
+   writes ar-build.json. Used instead of the fixed 14200 in runtime/start_reset_hotkeys.py,
+   runtime/reset_host_runner.py, telemetry/context_gate.py, telemetry/capture_preparation_steam25661166.py and
+   research/probe_contacts_14200.py.
+7. observers/audit_snapshot_25661166.py: the code checks of the Dynamics/Contacts/ScoreUpdate/OuterUpdate
+   instructions read the hook addresses from the compatibility file (ar_build.target_rva) instead of fixed
+   25661166 addresses, so they also work with a build pack.
+6. builds/<id>/ (made by third_party/sector-native/Build-SectorPack.ps1, not shipped by default): build packs for
+   other LMU builds - Sector's module compiled from source for that build (all build numbers in
+   lmu_build_layout.h; bodywork and graphics hooks off) plus its compatibility and telemetry profiles under the
+   original file names. The app uses a pack only when its exe SHA-256 matches; files/ replaces files of the
+   runtime copy.
+
+8. src/python/sector/ar_pit.py (new) and runtime/physical_reset_hotkeys.py: while the app restores a checkpoint kept
+   through the pits (its flag file, named by AR_PIT_FLAG, exists), the restore key without a checkpoint of Sector's own
+   is left to the app instead of answering "Save a checkpoint before restoring". The app stops this listener before
+   it restores; Sector restores its own checkpoints exactly as before.
+
+All other checks are unchanged: offline / single-player only, no Easy Anti-Cheat, exact game build and module hash,
+player in control, writes only on command. Only the player's car is saved and restored.

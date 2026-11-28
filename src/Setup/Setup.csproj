@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Installer / uninstaller for LMU Active Reset.
+       .NET Framework 4.8 is part of every Windows 10 and 11, so this small exe runs without installing anything first.
+       build.bat builds it twice: without a payload (the uninstaller that goes into the program folder) and with
+       -p:Payload=<zip of the program folder> (the setup.exe that is handed out). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Setup</AssemblyName>
+    <RootNamespace>LmuActiveReset.Setup</RootNamespace>
+    <ApplicationIcon>..\LmuActiveReset\Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Version>0.11.3</Version>
+    <Product>LMU Active Reset Setup</Product>
+    <Company>Anonymous developer</Company>
+    <Copyright>© 2026 anonymous developer</Copyright>
+    <GenerateResourceUsePreserializedResources>false</GenerateResourceUsePreserializedResources>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- lets "dotnet build" compile for .NET Framework 4.8 without the separate targeting pack -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\LmuActiveReset\web\logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="$(Payload)" LogicalName="payload.zip" Condition="'$(Payload)' != ''" />
+  </ItemGroup>
+
+</Project>

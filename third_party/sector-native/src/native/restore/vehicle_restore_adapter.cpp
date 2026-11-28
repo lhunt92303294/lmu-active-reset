@@ -1,0 +1,737 @@
+#include "vehicle_restore_adapter.h"
+#include "vehicle_checkpoint.h"
+#include "aerodynamic_state.h"
+#include "tire_puncture_state.h"
+#include "suspension_attachment_state.h"
+#include "detached_component_transaction.h"
+#include "../runtime/native_lock_witness.h"
+#include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
+#include <cmath>
+#include <cstring>
+#include <new>
+
+struct VehicleRestoreAdapter {
+    VehicleRestoreHost host;
+    VehicleRestoreContext context;
+    ResetIdentity saved_identity;
+    uint64_t saved_epoch;
+    uint64_t bound_tick_ms;
+    VehicleCaptureCause capture_cause = VehicleCaptureCause::none;
+    bool bound, occupied, held, quarantined;
+    SnapshotFrame saved, current;
+    WheelDeformation saved_deformation[4], current_deformation[4];
+    unsigned char saved_deformed[4], current_deformed[4];
+    double saved_hinge_axes[64][6], current_hinge_axes[64][6];
+    sector_aero::State saved_aero, current_aero;
+    sector_puncture::State current_puncture;
+    std::unique_ptr<sector_puncture::State> saved_puncture;
+    RestoreBindings bindings;
+    uintptr_t scoring;
+    int32_t saved_sector;
+    VehicleCheckpointWorkspace *workspace;
+    ContactBatchFlow contacts;
+    double saved_angular[4], saved_dt[4], saved_horizon[4];
+    float saved_export[24];
+    float saved_collision_mass;
+    double saved_position[3], saved_orientation[9];
+    double saved_velocity[3], saved_omega[3];
+    std::unique_ptr<sector_bodywork::Transaction> bodywork;
+    sector_bodywork::Checkpoint saved_bodywork;
+    uint64_t graphics_generation = 0;
+    bool bodywork_applied = false;
+    sector_bodywork::Report bodywork_report;
+    sector_attachment::SuspensionCheckpoint saved_suspension;
+    std::unique_ptr<sector_attachment::RegistryTransaction> attachment;
+    unsigned detached_mask = 0;
+    bool attachment_applied = false;
+#ifdef LMU_VEHICLE_ADAPTER_FIXTURE
+    VehicleFixtureReader reader = vehicle_read_25661166;
+    uintptr_t fixture_scoring;
+#endif
+};
+static bool prepare_contacts(VehicleRestoreAdapter *);
+template <typename T> static bool field(uintptr_t address, T &value);
+
+static bool read_failed(VehicleRestoreAdapter *adapter, VehicleCaptureCause cause) {
+    adapter->capture_cause = cause;
+    return false;
+}
+
+static int capture_failed(VehicleRestoreAdapter *adapter, VehicleCaptureCause cause) {
+    adapter->capture_cause = cause;
+    return 1;
+}
+
+template <typename T, size_t N> static bool finite(const T (&values)[N]) {
+    for (auto value : values)
+        if (!std::isfinite(value))
+            return false;
+    return true;
+}
+template <typename T> static bool rotation(const T *matrix) {
+    for (unsigned i = 0; i < 3; ++i)
+        for (unsigned j = 0; j < 3; ++j) {
+            double product = 0;
+            for (unsigned k = 0; k < 3; ++k)
+                product += double(matrix[i * 3 + k]) * matrix[j * 3 + k];
+            if (!std::isfinite(product) || std::fabs(product - double(i == j)) > 1e-3)
+                return false;
+        }
+    const double determinant =
+        double(matrix[0]) * (double(matrix[4]) * matrix[8] - double(matrix[5]) * matrix[7]) -
+        double(matrix[1]) * (double(matrix[3]) * matrix[8] - double(matrix[5]) * matrix[6]) +
+        double(matrix[2]) * (double(matrix[3]) * matrix[7] - double(matrix[4]) * matrix[6]);
+    return std::fabs(determinant - 1) <= 1e-3;
+}
+
+static int owner(void *user, uint64_t epoch) {
+    auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
+    return adapter && adapter->bound && !adapter->quarantined && epoch == adapter->context.epoch &&
+           GetCurrentThreadId() == adapter->host.owner_thread &&
+           native_lock_witness(adapter->host.native_lock).held_by_caller &&
+           native_lock_witness(adapter->host.control_lock).held_by_caller &&
+           adapter->host.pinned(adapter->host.user, &adapter->context) &&
+           (!adapter->held || !adapter->bodywork ||
+            graphics_pin_valid(adapter->host.graphics_lifetime, adapter->graphics_generation));
+}
+
+static bool same_identity(const ResetIdentity &a, const ResetIdentity &b) {
+    return std::memcmp(&a, &b, sizeof(a)) == 0;
+}
+
+static bool graphics_pinned(void *user) {
+    auto *a = static_cast<VehicleRestoreAdapter *>(user);
+    return owner(a, a->context.epoch) &&
+           graphics_pin_valid(a->host.graphics_lifetime, a->graphics_generation);
+}
+static uint64_t graphics_generation(void *user) {
+    return static_cast<VehicleRestoreAdapter *>(user)->graphics_generation;
+}
+static bool graphics_read(void *, uintptr_t address, void *out, size_t size) {
+    SIZE_T count = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(address), out, size,
+                             &count) &&
+           count == size;
+}
+static bool graphics_write(void *, uintptr_t address, const void *value, size_t size) {
+    // Do not let WriteProcessMemory temporarily change a protected page. The
+    // admitted CPU buffers and metadata must already be ordinary writable RAM.
+    uintptr_t cursor = address;
+    while (cursor < address + size) {
+        MEMORY_BASIC_INFORMATION page{};
+        if (VirtualQuery(reinterpret_cast<void *>(cursor), &page, sizeof(page)) != sizeof(page) ||
+            page.State != MEM_COMMIT ||
+            (page.Protect != PAGE_READWRITE && page.Protect != PAGE_WRITECOPY))
+            return false;
+        const auto end = reinterpret_cast<uintptr_t>(page.BaseAddress) + page.RegionSize;
+        if (end <= cursor)
+            return false;
+        cursor = end;
+    }
+    SIZE_T count = 0;
+    return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(address), value, size,
+                              &count) &&
+           count == size;
+}
+static bool graphics_lock(void *, uintptr_t address) {
+    return TryEnterCriticalSection(reinterpret_cast<CRITICAL_SECTION *>(address)) != 0;
+}
+static void graphics_unlock(void *, uintptr_t address) {
+    LeaveCriticalSection(reinterpret_cast<CRITICAL_SECTION *>(address));
+}
+static bool pin_graphics(VehicleRestoreAdapter *a) {
+    a->bodywork_report = {};
+    if (graphics_try_pin(a->host.graphics_lifetime, &a->graphics_generation))
+        return true;
+    a->bodywork_report.result = sector_bodywork::Result::busy;
+    return false;
+}
+static void release_graphics(VehicleRestoreAdapter *a) {
+    graphics_release_pin(a->host.graphics_lifetime);
+    a->graphics_generation = 0;
+}
+
+static bool read_current(VehicleRestoreAdapter *adapter, bool restoring = false) {
+    const auto &context = adapter->context;
+    if (!owner(adapter, context.epoch))
+        return read_failed(adapter, VehicleCaptureCause::owner);
+#ifdef LMU_VEHICLE_ADAPTER_FIXTURE
+    const auto reader = adapter->reader;
+#else
+    const auto reader = restoring && adapter->host.restore_detached_wheels
+                            ? vehicle_read_detached_25661166
+                            : vehicle_read_25661166;
+#endif
+    if (!reader(adapter->host.module_base, context.physics, context.epoch, context.simulation_time,
+                &adapter->current, &adapter->bindings))
+        return read_failed(adapter, VehicleCaptureCause::physical_state);
+    if (!owner(adapter, context.epoch))
+        return read_failed(adapter, VehicleCaptureCause::owner);
+    if (!sector_aero::capture(context.physics, adapter->current_aero, field<double>))
+        return read_failed(adapter, VehicleCaptureCause::aero_state);
+    for (unsigned w = 0; w < 4; ++w) {
+        const auto wheel = adapter->bindings.address[RESTORE_WHEEL_BASE + w];
+        if (!field(wheel + LMU_WHEEL(0x302), adapter->current_deformed[w]) ||
+            !field(wheel + LMU_WHEEL(0x308), adapter->current_deformation[w]) ||
+            adapter->current_deformed[w] != adapter->current.wheel_phase[w].spin.deformed)
+            return read_failed(adapter, VehicleCaptureCause::wheel_deformation);
+    }
+    adapter->detached_mask = 0;
+    for (unsigned w = 0; w < 4; ++w)
+        if (!adapter->current.wheel_phase[w].spin.attached)
+            adapter->detached_mask |= 1u << w;
+    if ((adapter->detached_mask && (!restoring || !adapter->host.restore_detached_wheels)) ||
+        !wheel_phase_detached_valid(adapter->current.wheel_phase, adapter->current_deformation,
+                                    adapter->current.bodies, adapter->current.total_count,
+                                    adapter->detached_mask))
+        return read_failed(adapter, VehicleCaptureCause::wheel_deformation);
+    // PureHinge stores its two physical alignment axes separately from the
+    // solver row basis at +0xa8/+0x150. Impact repair changes the body-B axis
+    // at +0x68 through native setter 3F4D90 (parameter 3).
+    for (unsigned i = 0; i < adapter->current.constraint_count; ++i) {
+        if (adapter->current.recipes[i].kind != CONSTRAINT_HINGE)
+            continue;
+        auto &axes = adapter->current_hinge_axes[i];
+        if (!field(adapter->bindings.address[RESTORE_CONSTRAINT_BASE + i] + 0x50, axes) ||
+            !finite(axes))
+            return read_failed(adapter, VehicleCaptureCause::hinge_axes);
+        for (unsigned side = 0; side < 2; ++side) {
+            double norm = 0;
+            for (unsigned k = 0; k < 3; ++k)
+                norm += axes[side * 3 + k] * axes[side * 3 + k];
+            if (std::fabs(norm - 1) > 1e-3)
+                return read_failed(adapter, VehicleCaptureCause::hinge_axes);
+        }
+    }
+    if (adapter->host.collision_vehicle)
+        adapter->bindings.address[RESTORE_COLLISION_EXPORT_SLOT] =
+            adapter->host.collision_vehicle + LMU_VEH_EXPORT;
+    if (!sector_puncture::capture(
+            adapter->bindings, adapter->current_puncture,
+            [](uintptr_t address, auto &value) { return field(address, value); }))
+        return read_failed(adapter, VehicleCaptureCause::puncture_state);
+    return true;
+}
+
+static int capture(void *user, const ResetIdentity *identity) {
+    auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
+    adapter->capture_cause = VehicleCaptureCause::none;
+    if (!identity || !same_identity(*identity, adapter->context.identity))
+        return capture_failed(adapter, VehicleCaptureCause::identity);
+    if (!read_current(adapter))
+        return 1;
+    if (!sector_aero::healthy(adapter->current_aero))
+        return capture_failed(adapter, VehicleCaptureCause::aero_damage);
+    if (!sector_puncture::healthy(adapter->current_puncture))
+        return capture_failed(adapter, VehicleCaptureCause::punctured_checkpoint);
+    std::unique_ptr<sector_puncture::State> next_puncture;
+    try {
+        next_puncture = std::make_unique<sector_puncture::State>(adapter->current_puncture);
+    } catch (const std::bad_alloc &) {
+        return capture_failed(adapter, VehicleCaptureCause::puncture_state);
+    }
+    if (vehicle_checkpoint_validate(adapter->workspace, &adapter->current))
+        return capture_failed(adapter, VehicleCaptureCause::checkpoint);
+    sector_attachment::SuspensionCheckpoint next_suspension;
+    if (adapter->host.restore_detached_wheels) {
+        // An unrecognized suspension retains ordinary attached-wheel reset.
+        // It cannot later authorize a detached restore without this checkpoint.
+        sector_attachment::capture_suspension(
+            adapter->bindings, next_suspension,
+            [](uintptr_t address, auto &value) { return field(address, value); });
+    }
+    if (!prepare_contacts(adapter))
+        return 1;
+    if (!owner(adapter, adapter->context.epoch))
+        return capture_failed(adapter, VehicleCaptureCause::owner);
+    uintptr_t scoring =
+        vehicle_scoring_25661166(adapter->host.module_base, adapter->context.physics);
+#ifdef LMU_VEHICLE_ADAPTER_FIXTURE
+    scoring = adapter->fixture_scoring;
+#endif
+    int32_t sector;
+    if (!scoring || !field(scoring + 0x18, sector) || sector < 0 || sector > 2)
+        return capture_failed(adapter, VehicleCaptureCause::scoring_sector);
+    sector_bodywork::Checkpoint next_bodywork;
+    if (adapter->bodywork) {
+        if (!pin_graphics(adapter))
+            return 1;
+        const auto result = adapter->bodywork->capture(adapter->host.graphics, next_bodywork);
+        adapter->bodywork_report = adapter->bodywork->report();
+        release_graphics(adapter);
+        if (result != sector_bodywork::Result::ok)
+            return 1;
+    }
+    // Publish only after every subsystem validates. A failed replacement keeps
+    // the previous checkpoint and identity intact.
+    if (adapter->host.collision_vehicle) {
+        float exported[24];
+        double position[3], orientation[9], velocity[3], omega[3];
+        float mass;
+        if (!field(adapter->host.collision_vehicle + LMU_VEH_EXPORT, exported) || !finite(exported) ||
+            !rotation(exported) || !field(adapter->context.physics + LMU_PHYS(0x24b0), position) ||
+            !finite(position) || !field(adapter->context.physics + LMU_PHYS(0x2500), orientation) ||
+            !rotation(orientation) || !field(adapter->context.physics + LMU_PHYS(0x2498), velocity) ||
+            !finite(velocity) || !field(adapter->context.physics + LMU_PHYS(0x2550), omega) ||
+            !finite(omega) || !field(adapter->host.collision_vehicle + LMU_VEH_EXPORT_MASS, mass) ||
+            !std::isfinite(mass) || mass <= 0)
+            return capture_failed(adapter, VehicleCaptureCause::collision_state);
+        std::memcpy(adapter->saved_export, exported, sizeof(exported));
+        std::memcpy(adapter->saved_position, position, sizeof(position));
+        std::memcpy(adapter->saved_orientation, orientation, sizeof(orientation));
+        std::memcpy(adapter->saved_velocity, velocity, sizeof(velocity));
+        std::memcpy(adapter->saved_omega, omega, sizeof(omega));
+        adapter->saved_collision_mass = mass;
+    }
+    adapter->saved = adapter->current;
+    adapter->saved_suspension = next_suspension;
+    adapter->saved_sector = sector;
+    if (adapter->bodywork)
+        adapter->saved_bodywork = std::move(next_bodywork);
+    adapter->saved_aero = adapter->current_aero;
+    adapter->saved_puncture = std::move(next_puncture);
+    std::memcpy(adapter->saved_deformation, adapter->current_deformation,
+                sizeof(adapter->saved_deformation));
+    std::memcpy(adapter->saved_deformed, adapter->current_deformed,
+                sizeof(adapter->saved_deformed));
+    std::memcpy(adapter->saved_hinge_axes, adapter->current_hinge_axes,
+                sizeof(adapter->saved_hinge_axes));
+    adapter->saved_identity = *identity;
+    adapter->saved_epoch = adapter->context.epoch;
+    for (unsigned i = 0; i < 4; ++i) {
+        adapter->saved_angular[i] = adapter->context.contacts[i].angular;
+        adapter->saved_dt[i] = adapter->context.contacts[i].dt;
+        adapter->saved_horizon[i] = adapter->context.contacts[i].horizon;
+    }
+    adapter->occupied = true;
+    return 0;
+}
+
+static int allowed(void *user, uint32_t slot, uint32_t offset, uint32_t size) {
+    auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
+    return owner(adapter, adapter->context.epoch) &&
+           restore_binding_field(&adapter->bindings, slot, offset, size);
+}
+
+static int read(void *user, uint32_t slot, uint32_t offset, void *value, uint32_t size) {
+    auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
+    if (!allowed(user, slot, offset, size))
+        return 0;
+    SIZE_T count = 0;
+    return ReadProcessMemory(GetCurrentProcess(),
+                             reinterpret_cast<void *>(adapter->bindings.address[slot] + offset),
+                             value, size, &count) &&
+           count == size;
+}
+
+template <typename T> static bool field(uintptr_t address, T &value) {
+    SIZE_T count = 0;
+    return address >= 0x10000 &&
+           ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(address), &value,
+                             sizeof(value), &count) &&
+           count == sizeof(value);
+}
+
+static bool prepare_contacts(VehicleRestoreAdapter *adapter) {
+    auto &batch = adapter->contacts.batch;
+    batch = {};
+    adapter->contacts.report = {};
+    batch.owner_thread = adapter->host.owner_thread;
+    batch.epoch = adapter->context.epoch;
+    batch.user = adapter;
+    batch.owner_alive = owner;
+    batch.refresh = adapter->host.refresh;
+    batch.world = reinterpret_cast<void *>(adapter->host.module_base + LMU_RVA_CONTACT_WORLD);
+    // Both native locks pin this context from bind through capture/restore.
+    // Check freshness at entry, not after our own snapshot validation has
+    // consumed wall time while the simulation could not produce newer samples.
+    const auto now = adapter->bound_tick_ms;
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto &sample = adapter->context.contacts[i];
+        if (sample.tire != adapter->bindings.address[96 + i] || sample.epoch != batch.epoch ||
+            sample.thread != batch.owner_thread ||
+            sample.world != reinterpret_cast<uintptr_t>(batch.world) || sample.tick_ms > now ||
+            now - sample.tick_ms > 100)
+            return read_failed(adapter, VehicleCaptureCause::contact_sample);
+        batch.tire[i] = sample.tire;
+        batch.dt[i] = sample.dt;
+        batch.horizon[i] = sample.horizon;
+        batch.angular[i] = sample.angular;
+    }
+    return contact_batch_preflight_25661166(&batch) != 0 ||
+           read_failed(adapter, VehicleCaptureCause::contact_state);
+}
+
+static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
+                   RestoreBindings *bindings, uintptr_t *scoring) {
+    auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
+    plan->count = 0;
+    *bindings = {};
+    *scoring = 0;
+    if (!identity || !adapter->occupied || !adapter->saved_puncture ||
+        adapter->saved_epoch != adapter->context.epoch ||
+        !same_identity(*identity, adapter->saved_identity) ||
+        !same_identity(*identity, adapter->context.identity) || !read_current(adapter, true) ||
+        !sector_aero::same_config(adapter->saved_aero, adapter->current_aero))
+        return 1;
+    adapter->scoring =
+        vehicle_scoring_25661166(adapter->host.module_base, adapter->context.physics);
+#ifdef LMU_VEHICLE_ADAPTER_FIXTURE
+    adapter->scoring = adapter->fixture_scoring;
+#endif
+    LapGuardFlags flags{};
+    int32_t current_sector;
+    if (!adapter->scoring || !field(adapter->scoring + 0x160, flags.current) ||
+        !field(adapter->scoring + 0x27290, flags.remembered) ||
+        !field(adapter->scoring + 0x27360, flags.last_computed) ||
+        !field(adapter->scoring + 0x164, flags.next_timed) ||
+        !field(adapter->scoring + 0x272b8, flags.off_track) ||
+        !field(adapter->scoring + 0x18, current_sector) || current_sector < 0 ||
+        current_sector > 2 || adapter->saved_sector < 0 || adapter->saved_sector > 2 ||
+        !prepare_contacts(adapter))
+        return 1;
+    for (unsigned i = 0; i < 4; ++i)
+        if (std::fabs(adapter->contacts.batch.dt[i] - adapter->saved_dt[i]) > 1e-12 ||
+            std::fabs(adapter->contacts.batch.horizon[i] - adapter->saved_horizon[i]) > 1e-12)
+            return 1;
+    RestoreBackend backend{adapter, owner, allowed, read, nullptr};
+    if (vehicle_checkpoint_prepare(adapter->workspace, &adapter->saved, &adapter->current,
+                                   &adapter->bindings, &backend, &flags, plan,
+                                   adapter->current_deformation, adapter->detached_mask) ||
+        !owner(adapter, adapter->context.epoch)) {
+        plan->count = 0;
+        return 1;
+    }
+    *bindings = adapter->bindings;
+    *scoring = adapter->scoring;
+    // Score::crossing (CEC170) admits the finish line only after sector 2.
+    // Moving the car back before the line while leaving sector 0 suppresses
+    // the next crossing. Restore the checkpoint's gate with the pose, without
+    // rewinding the lap number, start time, records or timing eligibility.
+    // This field shares preflight, readback and rollback with the physical plan.
+    if (plan->count >= RESTORE_MAX_FIELDS)
+        return 1;
+    auto &sector = plan->fields[plan->count++];
+    sector = {};
+    sector.object_slot = RESTORE_OBJECT_COUNT;
+    sector.field_offset = 0x18;
+    sector.size = sizeof(int32_t);
+    std::memcpy(sector.expected, &current_sector, sector.size);
+    std::memcpy(sector.desired, &adapter->saved_sector, sector.size);
+    // Aero coefficients and their dependent caches belong to the same atomic
+    // restore as suspension state, including readback and compensation.
+    if (plan->count > RESTORE_MAX_FIELDS - AERO_FIELD_COUNT)
+        return 1;
+    for (unsigned i = 0; i < AERO_FIELD_COUNT; ++i) {
+        auto &entry = plan->fields[plan->count++];
+        entry = {};
+        entry.object_slot = 104;
+        entry.field_offset = aero_field_offsets[i];
+        entry.size = sizeof(double);
+        std::memcpy(entry.expected, &adapter->current_aero.values[i], entry.size);
+        std::memcpy(entry.desired, &adapter->saved_aero.values[i], entry.size);
+    }
+    // Restoring only row Jacobians leaves a damaged body-B reference axis.
+    // The next native bias update would then drive the healthy saved pose
+    // toward that damaged alignment. Include both axes in the transaction.
+    for (unsigned i = 0; i < adapter->saved.constraint_count; ++i) {
+        if (adapter->saved.recipes[i].kind != CONSTRAINT_HINGE)
+            continue;
+        if (plan->count >= RESTORE_MAX_FIELDS)
+            return 1;
+        auto &entry = plan->fields[plan->count++];
+        entry = {};
+        entry.object_slot = RESTORE_CONSTRAINT_BASE + i;
+        entry.field_offset = 0x50;
+        entry.size = sizeof(adapter->saved_hinge_axes[i]);
+        std::memcpy(entry.expected, adapter->current_hinge_axes[i], entry.size);
+        std::memcpy(entry.desired, adapter->saved_hinge_axes[i], entry.size);
+    }
+    // Restore deformation together with pose and saved constraint axes. Expected
+    // bytes participate in preflight, readback and transaction compensation.
+    if (plan->count > RESTORE_MAX_FIELDS - 8)
+        return 1;
+    for (unsigned w = 0; w < 4; ++w) {
+        auto &flag = plan->fields[plan->count++];
+        flag = {};
+        flag.object_slot = RESTORE_WHEEL_BASE + w;
+        flag.field_offset = LMU_WHEEL(0x302);
+        flag.size = 1;
+        flag.expected[0] = adapter->current_deformed[w];
+        flag.desired[0] = adapter->saved_deformed[w];
+        auto &state = plan->fields[plan->count++];
+        state = {};
+        state.object_slot = RESTORE_WHEEL_BASE + w;
+        state.field_offset = LMU_WHEEL(0x308);
+        state.size = sizeof(WheelDeformation);
+        std::memcpy(state.expected, &adapter->current_deformation[w], state.size);
+        std::memcpy(state.desired, &adapter->saved_deformation[w], state.size);
+    }
+    // game_vehicle+0x1cf9c is scoring+0xd4. Restore the healthy checkpoint's
+    // failure latch in the same transaction as engine/rigid state, including rollback.
+    // Geometry, lifetime and contact checks still reject a detached/replaced assembly.
+    if (plan->count >= RESTORE_MAX_FIELDS)
+        return 1;
+    auto &failure = plan->fields[plan->count++];
+    failure = {};
+    failure.object_slot = RESTORE_OBJECT_COUNT;
+    failure.field_offset = 0xd4;
+    failure.size = sizeof(uint32_t);
+    std::memcpy(failure.expected, &adapter->current.terminal_failure, failure.size);
+    std::memcpy(failure.desired, &adapter->saved.terminal_failure, failure.size);
+    if (adapter->host.collision_vehicle) {
+        // Include the producer-side pose and its collision-facing projection in
+        // the same transaction, including preflight, readback and compensation.
+        const double no_feedback[6]{};
+        struct CacheField {
+            uint32_t slot, offset, size;
+            const void *saved;
+        };
+        const CacheField caches[]{
+            {RESTORE_COLLISION_EXPORT_SLOT, 0, sizeof(adapter->saved_export),
+             adapter->saved_export},
+            {RESTORE_COLLISION_EXPORT_SLOT, LMU_VEH_EXPORT_MASS_REL, sizeof(adapter->saved_collision_mass),
+             &adapter->saved_collision_mass},
+            {104, LMU_PHYS(0x24b0), sizeof(adapter->saved_position), adapter->saved_position},
+            {104, LMU_PHYS(0x2500), sizeof(adapter->saved_orientation), adapter->saved_orientation},
+            {104, LMU_PHYS(0x2498), sizeof(adapter->saved_velocity), adapter->saved_velocity},
+            {104, LMU_PHYS(0x2550), sizeof(adapter->saved_omega), adapter->saved_omega},
+            {104, LMU_PHYS(0x4bc8), sizeof(no_feedback), no_feedback}};
+        if (plan->count > RESTORE_MAX_FIELDS - 7)
+            return 1;
+        for (const auto &cache : caches) {
+            auto &entry = plan->fields[plan->count++];
+            entry = {};
+            entry.object_slot = cache.slot;
+            entry.field_offset = cache.offset;
+            entry.size = cache.size;
+            if (!read(adapter, cache.slot, cache.offset, entry.expected, cache.size)) {
+                plan->count = 0;
+                return 1;
+            }
+            std::memcpy(entry.desired, cache.saved, cache.size);
+        }
+    }
+    if (!sector_puncture::plan(*adapter->saved_puncture, adapter->current_puncture, *bindings,
+                               *plan)) {
+        plan->count = 0;
+        return 1;
+    }
+    if (adapter->detached_mask) {
+        unsigned planned_mask = 0;
+        if (!adapter->attachment ||
+            !sector_attachment::plan_suspension(
+                adapter->saved_suspension, *bindings, *plan, planned_mask,
+                [](uintptr_t address, auto &value) { return field(address, value); }) ||
+            planned_mask != adapter->detached_mask) {
+            plan->count = 0;
+            return capture_failed(adapter, VehicleCaptureCause::attachment_state);
+        }
+        // HOST_PREPARE must check the collision side too, without applying it.
+        // Re-plan at enter while the same native pins protect the transaction.
+        if (!pin_graphics(adapter)) {
+            plan->count = 0;
+            return capture_failed(adapter, VehicleCaptureCause::attachment_registry);
+        }
+        bool registry_valid = false;
+        try {
+            sector_attachment::RegistryPlanner planner({adapter, graphics_read});
+            std::vector<sector_attachment::RegistryPatch> patches;
+            registry_valid =
+                planner.wheels(adapter->host.module_base, adapter->host.collision_vehicle,
+                               adapter->detached_mask, patches);
+        } catch (const std::bad_alloc &) {
+            registry_valid = false;
+        }
+        release_graphics(adapter);
+        if (!registry_valid || !owner(adapter, adapter->context.epoch)) {
+            plan->count = 0;
+            return capture_failed(adapter, VehicleCaptureCause::attachment_registry);
+        }
+    }
+    return 0;
+}
+
+static int enter(void *user, uint64_t epoch) {
+    auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
+    if (adapter->held || !owner(user, epoch))
+        return 0;
+    adapter->bodywork_applied = false;
+    adapter->attachment_applied = false;
+    if (adapter->bodywork) {
+        if (!pin_graphics(adapter))
+            return 0;
+        const auto result =
+            adapter->bodywork->begin(adapter->host.graphics, adapter->saved_bodywork);
+        adapter->bodywork_report = adapter->bodywork->report();
+        if (result != sector_bodywork::Result::ok) {
+            release_graphics(adapter);
+            return 0;
+        }
+    }
+    adapter->held = true;
+    if (adapter->detached_mask &&
+        (!adapter->attachment ||
+         !adapter->attachment->begin(adapter->host.module_base, adapter->host.collision_vehicle,
+                                     adapter->detached_mask))) {
+        if (adapter->bodywork) {
+            if (adapter->bodywork->finish(false) != sector_bodywork::Result::ok) {
+                adapter->quarantined = true;
+                adapter->host.finalization_failed(adapter->host.user);
+            }
+            release_graphics(adapter);
+        }
+        adapter->held = false;
+        return 0;
+    }
+    return 1;
+}
+
+static int contacts(void *user, uint64_t epoch, int original) {
+    auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
+    if (!adapter->held || !owner(user, epoch) || (original != 0 && original != 1))
+        return 0;
+    if (adapter->attachment && adapter->attachment->active()) {
+        const bool success =
+            original ? adapter->attachment->rollback() : adapter->attachment->apply();
+        adapter->attachment_applied = !original && success;
+        if (!success)
+            return 0;
+    }
+    if (adapter->bodywork) {
+        const auto previous = adapter->bodywork_report.result;
+        const auto result = original ? adapter->bodywork->rollback() : adapter->bodywork->apply();
+        adapter->bodywork_report = adapter->bodywork->report();
+        if (original && result == sector_bodywork::Result::ok)
+            adapter->bodywork_report.result = previous;
+        adapter->bodywork_applied = !original && result == sector_bodywork::Result::ok;
+        if (result != sector_bodywork::Result::ok)
+            return 0;
+    }
+    ContactBatch batch = adapter->contacts.batch;
+    if (!original)
+        std::memcpy(batch.angular, adapter->saved_angular, sizeof(batch.angular));
+    if (!contact_batch_rebuild_25661166(&batch, &adapter->contacts.report))
+        return 0;
+    // Rebuild from whichever projection the transaction left in memory: saved
+    // for forward restore, original after compensation. Never replay old pairs.
+    return !adapter->host.collision_vehicle ||
+           (owner(adapter, epoch) &&
+            adapter->host.rebuild_collision(adapter->host.user, adapter->host.collision_vehicle));
+}
+
+static void leave(void *user, int resumable) {
+    auto *a = static_cast<VehicleRestoreAdapter *>(user);
+    if (a->attachment && a->attachment->active() &&
+        !a->attachment->finish(resumable && a->attachment_applied)) {
+        a->quarantined = true;
+        a->host.finalization_failed(a->host.user);
+    }
+    if (a->bodywork) {
+        const auto previous = a->bodywork_report.result;
+        const auto result = a->bodywork->finish(resumable && a->bodywork_applied);
+        a->bodywork_report = a->bodywork->report();
+        if (result == sector_bodywork::Result::ok)
+            a->bodywork_report.result = previous;
+        else {
+            a->quarantined = true;
+            a->host.finalization_failed(a->host.user);
+        }
+        release_graphics(a);
+    }
+    a->held = false;
+}
+
+static void quarantine(void *user, int) {
+    static_cast<VehicleRestoreAdapter *>(user)->quarantined = true;
+}
+
+VehicleRestoreAdapter *vehicle_restore_adapter_create(const VehicleRestoreHost *host) {
+    if (!host || !host->module_base || !host->native_lock || !host->control_lock ||
+        host->native_lock == host->control_lock || !host->owner_thread || !host->pinned ||
+        !host->refresh || (bool(host->collision_vehicle) != bool(host->rebuild_collision)) ||
+        (bool(host->graphics) != bool(host->graphics_lifetime)) ||
+        (host->graphics && !host->finalization_failed) ||
+        (host->restore_detached_wheels && (!host->graphics || !host->collision_vehicle)))
+        return nullptr;
+    auto *adapter = new (std::nothrow) VehicleRestoreAdapter{};
+    if (!adapter)
+        return nullptr;
+    adapter->host = *host;
+    if (host->graphics) {
+        try {
+            adapter->bodywork =
+                std::make_unique<sector_bodywork::Transaction>(sector_bodywork::Backend{
+                    adapter, graphics_pinned, graphics_generation, graphics_read, graphics_write,
+                    graphics_lock, graphics_unlock});
+            if (host->restore_detached_wheels)
+                adapter->attachment = std::make_unique<sector_attachment::RegistryTransaction>(
+                    sector_attachment::RegistryBackend{adapter, graphics_pinned, graphics_read,
+                                                       graphics_write});
+        } catch (const std::bad_alloc &) {
+            delete adapter;
+            return nullptr;
+        }
+    }
+    adapter->workspace = vehicle_checkpoint_workspace_create();
+    if (!adapter->workspace) {
+        delete adapter;
+        return nullptr;
+    }
+    return adapter;
+}
+
+void vehicle_restore_adapter_destroy(VehicleRestoreAdapter *adapter) {
+    if (!adapter || adapter->held)
+        return;
+    vehicle_checkpoint_workspace_destroy(adapter->workspace);
+    delete adapter;
+}
+
+bool vehicle_restore_adapter_bind(VehicleRestoreAdapter *adapter,
+                                  const VehicleRestoreContext *context) {
+    if (!adapter || adapter->held || adapter->quarantined)
+        return false;
+    adapter->bound = false;
+    adapter->capture_cause = VehicleCaptureCause::none;
+    adapter->bound_tick_ms = GetTickCount64();
+    adapter->bodywork_report = {};
+    if (!context || !context->epoch || !context->physics || !context->identity.process ||
+        !context->identity.session || !context->identity.vehicle ||
+        !context->identity.configuration || !std::isfinite(context->simulation_time))
+        return false;
+    if (adapter->occupied && (context->epoch != adapter->saved_epoch ||
+                              !same_identity(context->identity, adapter->saved_identity)))
+        adapter->occupied = false;
+    adapter->context = *context;
+    adapter->bound = true;
+    if (!owner(adapter, context->epoch)) {
+        adapter->bound = false;
+        return false;
+    }
+    return true;
+}
+
+ResetNativeAdapter vehicle_restore_adapter_ops(VehicleRestoreAdapter *adapter) {
+    return {adapter, capture, prepare, owner, {adapter, enter, owner, contacts, leave, quarantine}};
+}
+
+ContactBatchReport vehicle_restore_adapter_contact_report(const VehicleRestoreAdapter *adapter) {
+    return adapter ? adapter->contacts.report : ContactBatchReport{};
+}
+sector_bodywork::Report
+vehicle_restore_adapter_bodywork_report(const VehicleRestoreAdapter *adapter) {
+    return adapter ? adapter->bodywork_report : sector_bodywork::Report{};
+}
+
+VehicleCaptureCause vehicle_restore_adapter_capture_cause(const VehicleRestoreAdapter *adapter) {
+    return adapter ? adapter->capture_cause : VehicleCaptureCause::identity;
+}
+
+#ifdef LMU_VEHICLE_ADAPTER_FIXTURE
+void vehicle_restore_adapter_fixture_reader(VehicleRestoreAdapter *adapter,
+                                            VehicleFixtureReader reader, uintptr_t scoring) {
+    adapter->reader = reader;
+    adapter->fixture_scoring = scoring;
+}
+#endif

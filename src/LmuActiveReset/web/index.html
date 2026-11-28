@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- LMU Active Reset - (c) 2026 anonymous developer. All rights reserved. Changing or re-using this code is not allowed - see LICENSE. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>LMU Active Reset</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="__TOKEN__">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="stylesheet" href="/style.css">
+<script>try { if (localStorage.getItem('ar.theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) { /* ignore */ }</script>
+</head>
+<body data-section="reset" data-edition="reset">
+<!-- ===================================================== start animation (plain HTML, so it shows before the script runs) -->
+<div id="splash" aria-hidden="true"><img src="/logo.png" class="sp-logo" alt=""></div>
+
+<div id="app">
+
+  <!-- ===================================================== navigation rail -->
+  <nav class="rail" aria-label="Main">
+    <button class="brand" id="brandHome" title="LMU Active Reset">
+      <img src="/logo.png" alt="" class="brand-logo">
+      <div class="brand-text"><b>LMU</b><span>Active Reset</span></div>
+    </button>
+
+    <button class="home-btn" id="homeBtn" title="Settings and About"></button>
+    <div class="section-title" id="sectionTitle"></div>
+
+    <div class="nav" role="tablist" id="resetTabs">
+      <button class="tab" data-tab="reset-home" data-icon="bolt" role="tab">Overview <span class="rs-pill idle" id="resetBadge">Off</span></button>
+      <button class="tab" data-tab="reset-controls" data-icon="gauge" role="tab">Controls</button>
+      <button class="tab" data-tab="reset-restore" data-icon="undo" role="tab">Restore</button>
+      <button class="tab" data-tab="reset-saved" data-icon="flag" role="tab">Saved</button>
+      <button class="tab" data-tab="reset-setup" data-icon="folder" role="tab">Setup</button>
+      <button class="tab" data-tab="reset-overlay" data-icon="pip" role="tab">Overlay</button>
+      <button class="tab tab-minor" data-tab="reset-log" data-icon="clock" role="tab">Practice log</button>
+    </div>
+
+    <div class="nav" role="tablist" id="settingsTabs" hidden>
+      <button class="tab" data-tab="settings-general" data-icon="gear" role="tab">General</button>
+      <button class="tab" data-tab="settings-about" data-icon="doc" role="tab">About</button>
+    </div>
+
+    <div class="credit" id="credit">
+      <button class="side-log" id="sideCopyLog" title="Something not working? Copies the app version, the status and the latest log lines (your Windows user name is left out) - send it to whoever helps you.">Copy log for help</button>
+    </div>
+    <div class="rail-foot">
+      <button class="icon-btn" id="themeBtn" title="Switch light / dark theme"></button>
+      <button class="chip" id="versionChip" title="About LMU Active Reset"></button>
+    </div>
+  </nav>
+
+  <!-- ===================================================== main column -->
+  <div class="main">
+    <div class="panes">
+      <section class="pane" id="pane-reset-home"></section>
+      <section class="pane" id="pane-reset-log"></section>
+      <section class="pane" id="pane-reset-controls"></section>
+      <section class="pane" id="pane-reset-restore"></section>
+      <section class="pane" id="pane-reset-saved"></section>
+      <section class="pane" id="pane-reset-setup"></section>
+      <section class="pane" id="pane-reset-overlay"></section>
+      <section class="pane" id="pane-settings-general"></section>
+      <section class="pane" id="pane-settings-about"></section>
+    </div>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toasts"></div>
+<script src="/app.js"></script>
+</body>
+</html>

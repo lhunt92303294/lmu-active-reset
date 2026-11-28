@@ -1,0 +1,189 @@
+{
+  "id": "build-7f23b14c",
+  "name": "LMU build 7f23b14c",
+  "exe_sha256": "7f23b14cf87170e0dedc03f0bf1565c83c0111102e1ea97e30cf84050b018be7",
+  "app_build": 14300,
+  "verified": true,
+  "note": "Hook targets with this build's prolog bytes. Bodywork/graphics hooks are not ported.",
+  "identity_source": "Copy log, 24 Nov 2026 (v0.9.0)",
+  "targets": [
+    {
+      "rva": 14341104,
+      "prolog": "488bc448895810488970184889782048",
+      "name": "OuterUpdate"
+    },
+    {
+      "rva": 16415472,
+      "prolog": "488bc448895810488970184889782055",
+      "name": "Dynamics"
+    },
+    {
+      "rva": 14467056,
+      "prolog": "488bc448895820f30f11481055565741",
+      "name": "ScoreUpdate"
+    },
+    {
+      "rva": 16604000,
+      "prolog": "4c894c242048894c2408555356574154",
+      "name": "Contacts"
+    },
+    {
+      "rva": 16437824,
+      "prolog": "48895c2408488974241048897c241855",
+      "name": "PhysicsClear"
+    },
+    {
+      "rva": 16513904,
+      "prolog": "40534883ec20803d37fde50200488bd9",
+      "name": "PhysicsReconstruct"
+    },
+    {
+      "rva": 16513984,
+      "prolog": "48895c24084889742410574883ec2048",
+      "name": "PhysicsDestroy"
+    },
+    {
+      "rva": 16514672,
+      "prolog": "48895c2418488974242048894c240857",
+      "name": "PhysicsConstruct"
+    },
+    {
+      "rva": 17114288,
+      "prolog": "48895c2408574883ec20488bf933d2e8",
+      "name": "VehicleDestroy"
+    },
+    {
+      "rva": 17114768,
+      "prolog": "48895c241848894c24085556574883ec",
+      "name": "VehicleConstruct"
+    },
+    {
+      "rva": 17122080,
+      "prolog": "488bc448895808448848205556574154",
+      "name": "SetControl"
+    },
+    {
+      "rva": 16968960,
+      "prolog": "488bc45553488da8f8feffff4881ecf8",
+      "name": "CollisionCorrect"
+    },
+    {
+      "rva": 16968176,
+      "prolog": "488bc448895808574881ec000100000f",
+      "name": "CollisionPrepare"
+    },
+    {
+      "rva": 17105584,
+      "prolog": "48895c24104889742418574881ec9000",
+      "name": "CollisionSpatialRefresh"
+    },
+    {
+      "rva": 17627744,
+      "prolog": "48895c24084889742410574883ec204c",
+      "name": "CollisionRemovePairs"
+    }
+  ],
+  "layout": {
+    "no_bodywork": true,
+    "data": {
+      "SCORING_OWNER": "0x20b6948",
+      "CONTACT_WORLD": "0x1d31140",
+      "WORKER_LOCK": "0x3e147c8",
+      "CONTROL_LOCK": "0x3dd6888",
+      "GATE_LOCK": "0x3dd68b0",
+      "VT_BAR": "0x1a43cf0",
+      "VT_BALL": "0x1a44200",
+      "VT_HINGE": "0x1a442f0",
+      "VT_ORIENTATION": "0x1a44720",
+      "VT_ENGINE": "0x19cdb48"
+    },
+    "physics_shifts": [
+      [
+        "0x618",
+        "0x40"
+      ]
+    ],
+    "wheel": {
+      "base": "0x618",
+      "stride": "0x6c0",
+      "shifts": [
+        [
+          "0x590",
+          "0x10"
+        ]
+      ]
+    },
+    "tire_shifts": [
+      [
+        "0xcd0",
+        "0x20"
+      ]
+    ],
+    "node": {
+      "stride": "0x120",
+      "shifts": [
+        [
+          "0x60",
+          "0x10"
+        ]
+      ]
+    },
+    "cell_stride": "0x70",
+    "thermal_coefficients": 6,
+    "puncture_coefficients": 8,
+    "row": {
+      "stride": "0x1cd0",
+      "shifts": [
+        [
+          "0x1b0",
+          "0x8"
+        ]
+      ]
+    },
+    "vehicle": {
+      "OWNER_PHYSICS": "0x159f8",
+      "VEH_EXPORT": "0x15a38",
+      "VEH_EXPORT_MASS": "0x15aa0",
+      "VEH_COLLISION_BODY": "0x16d50",
+      "VEH_OVERLAP": "0x16d49",
+      "VEH_PENDING": "0x16d4a",
+      "VEH_ROAD": "0x17c28",
+      "VEH_SCORING": "0x1cfd8",
+      "VEH_FAILURE": "0x1d0ac",
+      "VEH_FUEL_INITIAL": "0x441e8"
+    },
+    "_help": "physics_shifts: non-wheel physics fields (wheels are at base + w*stride). Each shift [from, delta]: Sector's offsets (Steam 25661166) at or above 'from' move by 'delta'; the highest matching entry wins. Vehicle and data values are this build's own."
+  },
+  "files": [
+    {
+      "relative_path": "Le Mans Ultimate.exe",
+      "size": 32708096,
+      "sha256": "7F23B14CF87170E0DEDC03F0BF1565C83C0111102E1EA97E30CF84050B018BE7"
+    },
+    {
+      "relative_path": "PluginsAdapter.exe",
+      "size": 162744,
+      "sha256": "513ED527E925787D7EEE173DC8D9EB261DDF817B9A86A1B9B295932552BE06AA"
+    },
+    {
+      "relative_path": "Support\\SharedMemoryInterface\\SharedMemoryInterface.hpp",
+      "size": 12695,
+      "sha256": "A82833D5E9E277A7C3AF8802518E35EA62F4EC7C7C7C9083650282E4EDF1F8BF"
+    },
+    {
+      "relative_path": "Support\\SharedMemoryInterface\\InternalsPlugin.hpp",
+      "size": 57631,
+      "sha256": "18E27FB025DA54EA358E84B4DC7627018CC635A7F50322174D9859AA015EDF52"
+    },
+    {
+      "relative_path": "Support\\SharedMemoryInterface\\PluginObjects.hpp",
+      "size": 3551,
+      "sha256": "F65F1D2226AF1ACB277F8337FB10D8955DB384118FC36EEF95EA446BE058E247"
+    }
+  ],
+  "ui_contract": {
+    "member": "start/assets/app-CiMcy2V_.js",
+    "size": 5776761,
+    "sha256": "d28af91ebb3772e4f5bfc2c158f790ff5df3bf3b2100486b29504201b44d4784"
+  }
+}

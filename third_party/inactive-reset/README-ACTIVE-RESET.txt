@@ -1,0 +1,180 @@
+Inactive Reset engine in LMU Active Reset
+================================================
+
+Source:  https://github.com/kyraws/inactive-reset (MIT licence, (c) 2026 Kyraws)
+Commit:  3e9fbe2f2b7eb00674bdd92d2845bfa370d60408 (19 Nov 2026)
+Taken:   src/InactiveReset.Core/*.cs and discovery-*.json                -> Core\ (see Active Reset patches)
+         offsets/shared-memory.json (unchanged)                      -> offsets\
+         LICENSE, NOTICE                                              -> *-InactiveReset.txt
+Added:   InactiveReset.Core.csproj (builds the engine for .NET 10 inside the LMU Active Reset solution)
+
+LMU Active Reset uses this engine only as "Basic reset": when the running Le Mans Ultimate is not the
+build Sector's reset module supports, it saves a checkpoint from LMU's shared memory and resets the car on track
+with the engine's direct reset (position, direction and - on a suitable straight - speed and gear). Sector's
+module and this engine never run at the same time. The engine finds its memory addresses in the running game by
+itself and refuses when it cannot prove them; it only works in offline Practice and refuses while Easy Anti-Cheat
+runs.
+
+To update: copy the same files from a newer Inactive Reset release and record the commit here.
+
+Active Reset patches (patch-level 1, v0.7.3)
+  Core\discovery-motion.json: VehicleEuler, TyreRecords and TyreFlag0 no longer pin the immediates
+    "add rcx, 0x159E8" and "imul rcx, rax, 0x110" (wildcarded). VehicleMatrix and TyreRecordStride already read those
+    values from the same instructions.
+  Core\MotionLayout.cs (Discover): tries every field and reports all unrecognised ones together; afterwards proves that
+    the three loosened anchors matched the same instruction as VehicleMatrix / TyreRecordStride (else it refuses).
+  Checked on a readable LMU build: all 102 anchors resolve to the same values and addresses as the original patterns.
+
+Active Reset patch 2 (v0.7.5)
+  Core\ActiveResetBuildScan.cs + Core\discovery-scan-signatures.json (embedded): read-only build scan. For every motion
+    anchor that does not match exactly once, masked fingerprints of the surrounding code (made from a known LMU build,
+    struct offsets / addresses / call targets wildcarded) vote for where that code starts in the running image; the
+    best candidates are reported with +-160 bytes of code. It does not change what the resolver accepts.
+
+Active Reset patch 3 (v0.7.6) - LMU build bf6adf59
+  CodeAnchor.cs: "anyOf" alternatives (exactly one may match, two = ambiguous = refused) and transform "lea9shl"
+    (value = 9 << imm8, for "lea rcx,[r10+r10*8]; shl rcx,n").
+  MotionLayout.Discover: anchors may carry "checks" (an operand of the matched code must equal an expression of resolved
+    fields, + - and *k); evaluated after all fields resolve. SameSite proofs per alternative; PhysicsPoseReset = WheelStride
+    instruction - 18.
+  discovery-motion.json: bf6adf59 alternatives for PauseFlagRva#1, GearRevBase, GearActiveRevOverride (rdi base), TyreCount,
+    TyreRecords, TyreRecordStride, TyreFlag0, TyreFlag1 (rewritten loop), VehicleRoadQuery, VehicleRoadPointer#1 (rewritten
+    road lookup, proven against VehiclePosition and RoadPointer+8); wildcards: VehiclePoseDirty#1 (rip constant),
+    PhysicsPoseReset (wheel stride immediate).
+  discovery-motion-contracts.json: DrivenWheelRateModel0 now one generic shape whose six displacements must equal
+    WheelRate - WheelRecordBase + k*WheelStride (k = 1,0,3,2,1,0).
+  Verified with a Python port of the resolver (incl. Validate) on mapped images: all 79 fields + 2 contracts on an older
+  readable build (04e640d7, values unchanged) and on bf6adf59's code.
+
+Active Reset patch 4 (v0.8.0) - tyre searches for LMU build bf6adf59
+  discovery-tyres.json: compound/freshFlags/uniformFlag/savedWear anchors #0 no longer pin a logging line number
+    ("mov r8d,0x1D7A" -> "41 B8 ?? ?? 00 00"); bf6adf59 alternatives for heatWearOffset#1 (reordered code, checked:
+    lea operand = heatWearOffset+0x10), thermalNodesTableOffset#1 (r10/r11 swapped), tyreBulkTemperatureOffset#1
+    (xmm6, checked: tyre pointer operand = tyrePointerOffset). AutomaticTyreOffsets: anyOf + checks in Discover, alternatives
+    in the cached-profile check; ResolverVersion 3. bf6adf59: wheelStride 0x6C0, tyreBulkTemperatureOffset 0xFD0, rest unchanged.
+Active Reset patch 5 (v0.8.0) - car state
+  ActiveResetCarTelemetry.cs: SharedMemoryReader.ReadCar() (fuel, energy, battery, water/oil, brake and tyre temperatures,
+    wear, damage). ActiveResetCarState.cs: read-only learner (vehicle + physics structures and the objects they point to;
+    proportional or temperature relation to the telemetry, >= 6 samples over >= 3x the minimum change, at most 8
+    locations), CarStateSnapshot (re-proven values + raw tyre thermal nodes), CarStateRestore (IDirectResetExtension:
+    proven again and written inside the direct reset's physics pause). DirectReset.Restore: optional extension parameter.
+
+Active Reset patch 6 (v0.9.5) - through the pits
+  ActiveResetCarState.cs: CarStateRestore(newTyres: true) - when the car was rebuilt since the save (garage, setup
+    change), the saved tyre thermal state is written into the new tyre models if they have the same node layout and
+    both the saved and the new node data are plain values (no pointers). Everything else is unchanged.
+
+Active Reset patch 7 (v0.9.6) - more cars, more car state
+  DirectPosePlan.cs: the direct reset accepts any linked-body vector of 8-32 bodies (the research used 12-body cars;
+    hypercars such as the Alpine have more). All bodies get the same rigid transform as before.
+  ActiveResetCarState.cs: the learner reads the whole vehicle structure (0x46000 bytes, was 0x1A000), and a per-wheel
+    value (brake temperature, tyre wear) whose other wheels are learned is first looked for at the same stride as
+    those wheels (proven with the usual hits, but with a third of the movement).
+
+Active Reset patch 8 (v0.9.7) - restore with any input
+  DirectReset.Restore(requireReleasedControls: false): the released throttle/brake/clutch and centred-wheel checks
+    are skipped (the app's default; a setting turns them back on). Physics is paused while the pose is written, so the
+    inputs cannot affect the write; after the resume they act on the restored car like normal driving.
+
+Active Reset patch 9 (v0.9.8) - pit limiter, battery search
+  ActiveResetCarTelemetry.cs: CarTelemetry.SpeedLimiter (TelemInfoV01.mSpeedLimiter, 4 bytes before mFuelCapacity).
+  ActiveResetCarState.cs: CarQuantityKind.Flag - an on/off value learned from bytes that are 0/1 and follow at least
+    three switches; restored like the other values. Battery charge: scale range 1e-6..1e9 (energy instead of a
+    fraction) and a three-sample straight-line search (memory = k * fraction + b).
+
+Active Reset patch 10 (v0.9.9) - brake and tread state
+  ActiveResetCarState.cs: when all four brake temperatures are learned in the physics wheel records at the engine's
+    wheel stride, the whole brake block is saved and restored (5 doubles from 0x10 before the reported value and the
+    double 0x48 after it = Sector's brake state wheel+0x5D8..0x600, +0x630 in Steam 25661166). Per tyre thermal node
+    the rubber left (node+0x30; LMU computes the reported wear from it every update, EE4F60) is saved and restored,
+    also into new tyre models after the pits. Every value is checked (finite, plausible) at save and before writing.
+
+Active Reset patch 11 (v0.9.11) - exact orientation
+  DirectPosePlan.cs: the target orientation (single precision from shared memory) is re-orthonormalised in double
+    precision before any body is transformed. Without it the restored bodies kept an orientation error of ~1e-7, and
+    Sector's module refused every save of that car afterwards (rigid_prepare_restore rotation check 1e-8, cause 348).
+
+Active Reset patch 12 (v0.9.12) - brake hold after a restore from standstill
+  DirectReset.cs: LMU's Hold Brakes setting stays released until the 2-second check after the resume is done (it was
+    switched back on right at the resume, and a car restored from standstill in the pits kept the hold pressure).
+  ActiveResetCarTelemetry.cs / ActiveResetCarState.cs: brake pressure per wheel (TelemWheelV01.mBrakePressure, wheel+32)
+    is learned and restored like the other car values (wide scale range, also predicted from the other wheels); it is
+    not checked after the restore because it follows the pedal at once.
+
+Active Reset patch 13 (v0.9.13)
+  ActiveResetCarState.cs: a tread node with no rubber left (node+0x30 = 0) is valid (before, one such node skipped the
+    tyre's tread wear without a message); a skipped tyre is now named. CarSlot.Describe shows 1-byte flags as u8.
+
+Active Reset patch 14 (v0.9.14) - per-axle values
+  ActiveResetCarState.cs: CarStateLearner.Disambiguate - when two wheels learned the same locations (values that are
+    equal per axle, like brake pressure), they are split by the engine's wheel stride (lower location = lower wheel);
+    locations that are not per wheel are dropped. The other wheels are then predicted from them as before.
+
+Active Reset patch 15 (v0.9.15) - battery, Hold Brakes
+  ActiveResetCarState.cs: battery charge is only "learned" with at least one location in the physics structure (the
+    vehicle values are display copies that LMU rewrites); tolerance 0.005 of the charge; a 4-byte location that is
+    half of a learned 8-byte one is dropped (also from saved files). RollingBrakeHold.Restore: the user's Hold Brakes
+    option is put back without the driving-context check (it is a game option, not car state).
+
+Active Reset patch 16 (v0.9.18) - hybrid drive types
+  GearMotionPlan.Calculate: drive types 3-8 (seen on the Ferrari 499P: engine on the rear axle, electric motor on the
+    front) use the rear axle's wheel rate for the engine speed, instead of refusing the restore.
+
+Active Reset patch 17 (v0.9.19) - car state shared between cars
+  ActiveResetCarState.cs: a new car first tries the locations every other car learned on the same LMU version (files
+    <exe hash>-*.json; the car data has the same layout for every car of one version). A seed counts once it matched
+    this car's telemetry for 8 samples; a proportional seed whose scale does not fit (battery size) gets this car's
+    scale once and then also has to move. Seeds that do not match fall back to the normal search.
+
+Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
+  ActiveResetCarState.cs: CarStateLearner also takes a seed file (LMU Active Reset's car-seeds.json, only used when its exe
+    hash is the running exe). Its places are tried first, before the other cars' places, and proven the same way.
+  The files are made by third_party/sector-native/layout_tool.py seeds from car-seeds/proven-25661166.json (places
+    proven on Sector's build) and the build's layout: reset-runtime/car-seeds.json for Sector's build, and
+    builds/<id>/car-seeds.json in every build pack (Build-SectorPack.ps1).
+  A proportional seed (one without an offset) is only proven once the value was seen clearly away from zero: at 0
+    every scale fits, so a seed could otherwise be accepted on a car standing still with an empty battery.
+
+19. Car values that do not hold, and values LMU sets again after a restore (v0.10.1)
+  ActiveResetCarState.cs: CarStateRestore.Guard watches the values that hold by themselves (fuel, virtual energy, battery,
+    water and oil temperature) for 8 s after driving resumed. A value that is off, or that jumps more than LMU's own
+    driving can explain within 0.1 s, is written again once - only where every learned place still belongs to the same
+    car and still holds LMU's current value. A value that falls straight back to where it was is reported as not holding.
+  CarStateLearner.ReportNotHolding: the second report for a value (on-track restores only) rejects its places; they are
+    saved in the car's file under "rejected", read by every car of the same LMU version and never learned again.
+    car-seeds.json may bring rejected places too (layout_tool.py: "does_not_hold_sector_build_only").
+  Virtual energy is now searched like the battery (three samples, memory = k * value + b), since the fraction LMU
+    reports is also kept in display copies (vehicle +0x5A74 / +0x6CCC on Steam 25661166, f32) that do not hold.
+  The learner's file is written to a temporary file first and then swapped in.
+
+20. Rebuilt cars and single misses (v0.10.1)
+  CarStateRestore is always created with newTyres: a checkpoint of the position restore also survives the garage on LMU
+    versions without the exact restore, and the rebuilt car's new tyre models get the saved thermal state and tread
+    wear (same node layout and plain values only, as before). CarStateSnapshot.Physics / CarStateRestore.CarRebuilt
+    tell a rebuilt car; the guard then does not count a value that did not hold (LMU may still be setting it up).
+  CarStateLearner.Missed / Matched: a learned value that does not match the telemetry at one save is left out of that
+    checkpoint; it is learned again only after three misses in a row.
+
+21. Saved checkpoints (v0.10.1)
+  ActiveResetCarState.cs: CarStateSnapshot.ToJson / FromJson keep a checkpoint's car state on disk (<name>.carstate next to
+    the checkpoint file the app writes with CaptureService.Save). Only places relative to the car's structures and their
+    bytes are kept, never an address; FromJson refuses another LMU build (exe hash) or another car. In a later LMU
+    process the tyre models are found again like after the garage, and every place is proven against that session's
+    telemetry before anything is written. CarStateService.ExecutableSha256 exposes the build hash.
+
+22. Fuel weight (v0.10.1)
+  ActiveResetCarState.cs: with the fuel (learned in the physics, f64 x1) the fuel body's mass and inverse mass are written
+    in the same physics pause: new mass = mass now + (saved fuel - fuel now) x density. LMU's own update (Steam 25661166
+    0x140EE3150 / 0x140EBA3E0) keeps body+0x8 = [fuel+0x448] x [fuel+0x4A8] + [fuel+0x4C8] (+ other parts) and
+    body+0x58 = 1 / mass; the fuel structure is read relative to the learned fuel place (+0x60 density, +0x78 body,
+    +0x80 base mass), and nothing is written unless the body's inverse mass matches its mass (32 ulp, Sector's check)
+    and the mass holds at least fuel x density + base mass. The guard's rewrite of the fuel moves the weight as well.
+
+23. Battery after the garage (v0.10.2)
+  CarStateService.ProbeBattery: when the battery LMU reports stops following the learned places (or LMU's two battery
+    values, mBatteryChargeFraction and mSoC, stop agreeing after having agreed), battery-probe.log gets one line per
+    second with both values and what every learned place holds, plus - after three charge levels - every place that
+    follows each of the two values at that moment (CarStateLearner.SearchLine). Read-only diagnostics, max. 180 s.
+  CarStateRestore.CheckTelemetry also checks mSoC when it agreed with the battery fraction at the save.
+  Capture / PrepareCore: a learned copy in the vehicle that does not match no longer blocks a value whose place in the
+    car's physics matches (the physics place never is skipped); the fuel weight uses only matching places.

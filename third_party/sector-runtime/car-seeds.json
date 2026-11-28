@@ -1,0 +1,228 @@
+{
+ "exe_sha256": "66942337813b301b87d12edfa330f33354a2a4b8cd9b048885cbf77eb6f940cf",
+ "layout": "sector-25661166",
+ "quantities": {
+  "fuel": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 1096,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "battery": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 1272,
+    "Width": 8,
+    "Scale": 4680000.0,
+    "Bias": 0.0
+   }
+  ],
+  "limiter": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 17890,
+    "Width": 1,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "water": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 10232,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 273.15
+   }
+  ],
+  "oil": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 10224,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 273.15
+   }
+  ],
+  "brake0": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 3072,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "brake1": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 4784,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "brake2": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 6496,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "brake3": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 8208,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "wear0": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 2528,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "wear1": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 4240,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "wear2": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 5952,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "wear3": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 7664,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ],
+  "pressure0": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 3168,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   },
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 3152,
+    "Width": 8,
+    "Scale": 2427.0,
+    "Bias": 0.0
+   }
+  ],
+  "pressure1": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 4880,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   },
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 4864,
+    "Width": 8,
+    "Scale": 2427.0,
+    "Bias": 0.0
+   }
+  ],
+  "pressure2": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 6592,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   },
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 6576,
+    "Width": 8,
+    "Scale": 2427.0,
+    "Bias": 0.0
+   }
+  ],
+  "pressure3": [
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 8304,
+    "Width": 8,
+    "Scale": 1.0,
+    "Bias": 0.0
+   },
+   {
+    "Region": 1,
+    "Pointer": -1,
+    "Offset": 8288,
+    "Width": 8,
+    "Scale": 2427.0,
+    "Bias": 0.0
+   }
+  ]
+ },
+ "rejected": {
+  "energy": [
+   {
+    "Region": 0,
+    "Pointer": -1,
+    "Offset": 23156,
+    "Width": 4,
+    "Scale": 1.0,
+    "Bias": 0.0
+   },
+   {
+    "Region": 0,
+    "Pointer": -1,
+    "Offset": 27852,
+    "Width": 4,
+    "Scale": 1.0,
+    "Bias": 0.0
+   }
+  ]
+ }
+}

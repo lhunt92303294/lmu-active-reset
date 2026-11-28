@@ -1,0 +1,123 @@
+// LMU Active Reset - (c) 2026 anonymous developer.
+using System.Text.Json.Nodes;
+using LmuActiveReset.Reset;
+
+namespace LmuActiveReset.Host;
+
+/// <summary>
+/// The app-wide part of the front end: app name and version, the theme (config.json), the in-app file browser, the error
+/// log folder and the licence texts. Everything about resets lives in <see cref="ResetController"/>.
+/// </summary>
+public sealed class AppState
+{
+    private readonly object _lock = new();
+    private readonly JsonObject _cfg;
+    private string _theme;
+
+    private static string ConfigPath => Path.Combine(AppInfo.ConfigDir, "config.json");
+
+    public AppState()
+    {
+        // keys this app does not know are kept as they are
+        _cfg = J.LoadFile(ConfigPath);
+        _theme = J.Str(J.Get(_cfg, "theme"), "dark") == "light" ? "light" : "dark";
+    }
+
+    public Dictionary<string, object?> View()
+    {
+        lock (_lock)
+            return new Dictionary<string, object?>
+            {
+                ["app"] = AppInfo.Name, ["short_name"] = AppInfo.ShortName, ["version"] = AppInfo.Version, ["author"] = AppInfo.Author,
+                ["settings"] = new Dictionary<string, object?> { ["theme"] = _theme },
+            };
+    }
+
+    public void UpdateSettings(JsonObject data)
+    {
+        lock (_lock)
+        {
+            foreach (var (k, node) in data)
+                if (k == "theme") _theme = J.Str(node) == "light" ? "light" : "dark";
+            _cfg["theme"] = _theme;
+            J.SaveFile(ConfigPath, _cfg);
+        }
+    }
+
+    /// <summary>Directory listing for the in-app file browser. kind = "sound" lists audio files (custom sounds); other
+    /// kinds list only folders (choosing the Le Mans Ultimate folder).</summary>
+    public Dictionary<string, object?> ListDir(string path, bool showAll, string kind = "")
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        bool sound = kind == "sound";
+        if (path.Length == 0)
+        {
+            string music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+            path = sound && Directory.Exists(music) ? music : home;
+        }
+        try { path = Path.GetFullPath(path); } catch { throw new UserError("That folder does not exist."); }
+        if (!Directory.Exists(path)) throw new UserError("That folder does not exist.");
+        var dirs = new List<Dictionary<string, object?>>();
+        var files = new List<(double M, Dictionary<string, object?> E)>();
+        IEnumerable<FileSystemInfo> items;
+        try { items = new DirectoryInfo(path).EnumerateFileSystemInfos().ToList(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UserError("Cannot open this folder: " + e.Message); }
+        foreach (var it in items)
+        {
+            bool isDir = it is DirectoryInfo;
+            string n = it.Name;
+            if ((n.StartsWith('.') || it.Attributes.HasFlag(FileAttributes.Hidden)) && !showAll) continue;
+            if (!isDir && !showAll && !(sound && Sounds.Extensions.Contains(Path.GetExtension(n).ToLowerInvariant()))) continue;
+            double mtime;
+            long size = 0;
+            try
+            {
+                mtime = (it.LastWriteTimeUtc - DateTime.UnixEpoch).TotalSeconds;
+                if (it is FileInfo fi) size = fi.Length;
+            }
+            catch { continue; }
+            var e = new Dictionary<string, object?> { ["name"] = n, ["path"] = it.FullName, ["dir"] = isDir, ["size"] = size, ["mtime"] = mtime };
+            if (isDir) dirs.Add(e); else files.Add((mtime, e));
+        }
+        var entries = dirs.OrderBy(e => ((string)e["name"]!).ToLowerInvariant(), StringComparer.Ordinal).ToList();
+        entries.AddRange(files.OrderByDescending(f => f.M).Select(f => f.E));
+        string? parent = Path.GetDirectoryName(path);
+        var shortcuts = new List<Dictionary<string, object?>>();
+        foreach (var (label, dir) in new[]
+                 {
+                     ("Home", home), ("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
+                     ("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)), ("Downloads", Path.Combine(home, "Downloads")),
+                     ("Music", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic)),
+                 })
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) shortcuts.Add(new() { ["name"] = label, ["path"] = dir });
+        var drives = DriveInfo.GetDrives().Where(d => { try { return d.IsReady; } catch { return false; } }).Select(d => d.Name).ToList();
+        return new Dictionary<string, object?>
+        {
+            ["path"] = path, ["parent"] = parent != null && parent != path ? parent : "", ["entries"] = entries,
+            ["shortcuts"] = shortcuts, ["drives"] = drives,
+        };
+    }
+
+    public static Dictionary<string, object?> OpenLogFolder()
+    {
+        string d = AppInfo.ConfigDir;
+        string log = Path.Combine(d, "error.log");
+        bool has = File.Exists(log);
+        AppInfo.OpenPath(has ? log : d, reveal: has);
+        return new Dictionary<string, object?> { ["folder"] = d, ["log"] = has };
+    }
+
+    public static Dictionary<string, object?> LicenceText()
+    {
+        var outp = new List<string>();
+        foreach (string name in new[] { "LICENSE", "THIRD_PARTY_LICENSES.txt" })
+        {
+            string p = Path.Combine(AppInfo.AppDir, name);
+            if (File.Exists(p)) outp.Add(File.ReadAllText(p));
+        }
+        return new Dictionary<string, object?>
+        {
+            ["text"] = outp.Count > 0 ? string.Join("\n\n" + new string('=', 80) + "\n\n", outp) : "Licence files not found.",
+        };
+    }
+}

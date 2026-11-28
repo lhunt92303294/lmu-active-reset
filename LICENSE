@@ -1,0 +1,61 @@
+LMU Active Reset - Licence (freeware, no modifications)
+
+Copyright (c) 2026 the developer of LMU Active Reset (anonymous). All rights reserved.
+
+"The Software" means LMU Active Reset in any form: the program
+(LMU Active Reset.exe and the files in its folder), its source code, its
+user interface, the documentation, the name "LMU Active Reset" and its
+icon.
+
+1. Permission to use
+   You may download, install and use the Software free of charge, on any
+   number of computers.
+
+2. Permission to share
+   You may give unchanged copies of the Software to others, free of charge, as
+   long as the complete program folder is passed on as published by the
+   developer, including this licence, THIRD_PARTY_LICENSES.txt and the credits.
+
+3. What is not allowed
+   Without prior written permission of the developer you may not:
+   a) modify, adapt, translate or otherwise change the Software or any part of
+      it, including its code, user interface, texts and icon;
+   b) create derivative works based on the Software, or use its code (in whole
+      or in part) in other software;
+   c) decompile, disassemble or reverse-engineer the Software, except where the
+      law explicitly allows this despite this restriction;
+   d) distribute modified copies, or present the Software or parts of it as
+      your own work;
+   e) sell, rent or license the Software, or charge any fee for it or for
+      access to it;
+   f) remove or change the copyright notices, the credits or this licence;
+   g) use the name "LMU Active Reset" or its icon for other products.
+
+4. Third-party software
+   The Software includes third-party components (for example .NET, the
+   Microsoft Edge WebView2 SDK, NAudio, the Sector reset runtime by illandiii
+   and the Inactive Reset engine by Kyraws, both MIT licence). Those
+   components remain under their own licences, listed in full in
+   THIRD_PARTY_LICENSES.txt. Nothing in this
+   licence limits the rights those licences give you for those components.
+
+5. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+   ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+   WITH THE SOFTWARE OR THE USE OF IT.
+
+6. End of the permission
+   If you break this licence, your permission to use and share the Software
+   ends automatically.
+
+Questions or requests for permission: contact the developer through the place
+where you got the Software.
+
+-------------------------------------------------------------------------------
+Disclaimer: LMU Active Reset is a fan-made tool. It is not affiliated
+with, endorsed by or sponsored by Motorsport Games, Studio 397, Le Mans
+Ultimate, the ACO or the FIA World Endurance Championship. All trademarks
+belong to their owners.

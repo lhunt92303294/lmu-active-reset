@@ -1,0 +1,87 @@
+{
+  "about": "Car-state places proven by the position restore's learner on Steam build 25661166 (Sector's own build), with the Alpine A424 and the Ferrari 499P, 24-25 Nov 2026. Offsets in Sector's space: physics = the HDV physics object, wheel = relative to wheel record w (physics + 0x618 + w * stride). 'vehicle_sector_build_only' are not translated (no layout describes the vehicle structure); 'does_not_hold_sector_build_only' are places that matched the telemetry but did not keep a restored value (LMU's display copies, rewritten from the real value every update - Alpine A424, 26 Nov 2026), never used. layout_tool.py seeds translates them to each layout; the app tries them first for every car and proves each one against the car's telemetry before using it.",
+  "physics": [
+    {
+      "id": "fuel",
+      "offset": "0x448",
+      "width": 8,
+      "scale": 1,
+      "bias": 0
+    },
+    {
+      "id": "battery",
+      "offset": "0x4F8",
+      "width": 8,
+      "scale": 4680000,
+      "bias": 0
+    },
+    {
+      "id": "limiter",
+      "offset": "0x45E2",
+      "width": 1,
+      "scale": 1,
+      "bias": 0
+    },
+    {
+      "id": "water",
+      "offset": "0x27F8",
+      "width": 8,
+      "scale": 1,
+      "bias": 273.15
+    },
+    {
+      "id": "oil",
+      "offset": "0x27F0",
+      "width": 8,
+      "scale": 1,
+      "bias": 273.15
+    }
+  ],
+  "wheel": [
+    {
+      "kind": "brake",
+      "offset": "0x5E8",
+      "width": 8,
+      "scale": 1,
+      "bias": 0
+    },
+    {
+      "kind": "wear",
+      "offset": "0x3C8",
+      "width": 8,
+      "scale": 1,
+      "bias": 0
+    },
+    {
+      "kind": "pressure",
+      "offset": "0x648",
+      "width": 8,
+      "scale": 1,
+      "bias": 0
+    },
+    {
+      "kind": "pressure",
+      "offset": "0x638",
+      "width": 8,
+      "scale": 2427,
+      "bias": 0
+    }
+  ],
+  "does_not_hold_sector_build_only": [
+    {
+      "id": "energy",
+      "offset": "0x5A74",
+      "width": 4,
+      "scale": 1,
+      "bias": 0
+    },
+    {
+      "id": "energy",
+      "offset": "0x6CCC",
+      "width": 4,
+      "scale": 1,
+      "bias": 0
+    }
+  ],
+  "vehicle_sector_build_only": []
+}
