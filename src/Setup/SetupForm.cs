@@ -30,7 +30,22 @@ namespace LmuActiveReset.Setup
         private readonly CheckBox _desktop, _launch, _removeSettings;
         private readonly ProgressBar _progress;
         private readonly Panel _options;
-        private bool _busy, _done;
+        private readonly PictureBox _logo;
+        private readonly Label _folderLabel, _keep;
+        private bool _busy, _done, _noOptions;
+        private int _lineY;
+
+        /// <summary>Screen scale (1 = 96 dpi). Measured from the screen itself: on .NET Framework DeviceDpi stays 96
+        /// unless per-monitor awareness is on, which made the window and its text disagree on scaled screens.</summary>
+        internal static readonly float Scale1 = ScreenScale();
+
+        private static float ScreenScale()
+        {
+            try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) return Math.Max(1f, g.DpiX / 96f); }
+            catch (Exception) { return 1f; }
+        }
+
+        private static int S(int v) => (int)Math.Round(v * Scale1);
 
         public SetupForm(bool uninstall, string uninstallFolder, bool quiet)
         {
@@ -40,8 +55,8 @@ namespace LmuActiveReset.Setup
             _existing = uninstall ? null : Installer.FindExisting();
 
             SuspendLayout();
-            AutoScaleDimensions = new SizeF(96F, 96F);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // no automatic scaling: Relayout() places everything from the screen scale and the measured text
+            AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 9.75F);
             Text = uninstall ? "Remove " + Installer.AppName : Installer.AppName + " Setup";
             ClientSize = new Size(620, 430);
@@ -53,7 +68,7 @@ namespace LmuActiveReset.Setup
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { /* default icon */ }
 
             // header: logo + title
-            var logo = new PictureBox { Location = new Point(28, 26), Size = new Size(64, 64), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
+            var logo = _logo = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent };
             try
             {
                 using (var s = Installer.Resource("logo.png"))
@@ -63,34 +78,34 @@ namespace LmuActiveReset.Setup
             catch (Exception) { /* no logo */ }
             _title = new Label
             {
-                Location = new Point(108, 28), Size = new Size(484, 34), Font = new Font("Segoe UI Semibold", 17F), ForeColor = Text1, AutoEllipsis = true,
+                Font = new Font("Segoe UI Semibold", 17F), ForeColor = Text1, AutoEllipsis = true,
                 Text = uninstall ? "Remove " + Installer.AppName : Installer.AppName,
             };
-            _subtitle = new Label { Location = new Point(110, 64), Size = new Size(482, 22), ForeColor = Text2, AutoEllipsis = true };
+            _subtitle = new Label { ForeColor = Text2, AutoEllipsis = true };
             Controls.Add(logo);
             Controls.Add(_title);
             Controls.Add(_subtitle);
 
-            _info = new Label { Location = new Point(28, 114), Size = new Size(564, 62), ForeColor = Text1 };
+            _info = new Label { ForeColor = Text1 };
             Controls.Add(_info);
 
             // options
-            _options = new Panel { Location = new Point(28, 182), Size = new Size(564, 132), BackColor = Bg };
+            _options = new Panel { BackColor = Bg };
             _folder = new TextBox
             {
-                Location = new Point(0, 24), Size = new Size(450, 26), BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle,
             };
-            var folderLabel = new Label { Location = new Point(0, 0), Size = new Size(400, 20), ForeColor = Text2, Text = "Install to" };
-            _browse = new FlatButton("Browse…", false) { Location = new Point(462, 22), Size = new Size(102, 30) };
+            var folderLabel = _folderLabel = new Label { ForeColor = Text2, Text = "Install to" };
+            _browse = new FlatButton("Browse…", false);
             _browse.Click += (s, e) => Browse();
-            _desktop = Check("Create a desktop shortcut", new Point(0, 64), true);
-            _launch = Check("Start " + Installer.AppName + " when setup is done", new Point(0, 92), true);
-            _removeSettings = Check("Also delete my settings, custom sounds and saved checkpoints", new Point(0, 8), false);
+            _desktop = Check("Create a desktop shortcut", true);
+            _launch = Check("Start " + Installer.AppName + " when setup is done", true);
+            _removeSettings = Check("Also delete my settings, custom sounds and saved checkpoints", false);
             if (uninstall)
             {
-                var keep = new Label
+                var keep = _keep = new Label
                 {
-                    Location = new Point(22, 36), Size = new Size(540, 60), ForeColor = Text2,
+                    ForeColor = Text2,
                     Text = "Leave this off to keep them for a later install. Your practice logs in Documents are never removed.",
                 };
                 _options.Controls.Add(_removeSettings);
@@ -106,29 +121,86 @@ namespace LmuActiveReset.Setup
             }
             Controls.Add(_options);
 
-            _progress = new ProgressBar { Location = new Point(28, 324), Size = new Size(564, 8), Visible = false, Style = ProgressBarStyle.Continuous };
-            _status = new Label { Location = new Point(28, 338), Size = new Size(564, 22), ForeColor = Text2, AutoEllipsis = true };
+            _progress = new ProgressBar { Visible = false, Style = ProgressBarStyle.Continuous };
+            _status = new Label { ForeColor = Text2, AutoEllipsis = true };
             Controls.Add(_progress);
             Controls.Add(_status);
 
-            _secondary = new FlatButton("Cancel", false) { Location = new Point(372, 376), Size = new Size(104, 36) };
-            _primary = new FlatButton("Install", true) { Location = new Point(486, 376), Size = new Size(106, 36) };
+            _secondary = new FlatButton("Cancel", false);
+            _primary = new FlatButton("Install", true);
             _secondary.Click += (s, e) => Close();
             _primary.Click += async (s, e) => await PrimaryAsync();
             Controls.Add(_secondary);
             Controls.Add(_primary);
             AcceptButton = _primary;
-            ResumeLayout(false);
-
             Setup();
+            Relayout();
+            ResumeLayout(false);
             FormClosing += (s, e) => { if (_busy) e.Cancel = true; };
             if (_quiet) Shown += async (s, e) => await PrimaryAsync();
         }
 
-        private CheckBox Check(string text, Point at, bool on) => new CheckBox
+        private CheckBox Check(string text, bool on) => new CheckBox
         {
-            Text = text, Location = at, AutoSize = false, Size = new Size(564, 26), AutoEllipsis = true, Checked = on, ForeColor = Text1, FlatStyle = FlatStyle.Standard, BackColor = Bg,
+            Text = text, AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, CheckAlign = ContentAlignment.MiddleLeft, Checked = on, ForeColor = Text1, FlatStyle = FlatStyle.Standard, BackColor = Bg,
         };
+
+        private static int TextHeight(Label l, int width) =>
+            TextRenderer.MeasureText(l.Text.Length > 0 ? l.Text : " ", l.Font, new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
+
+        // a check box wraps a long text onto more lines instead of cutting it off
+        private static int CheckHeight(CheckBox c, int width) =>
+            Math.Max(S(24), TextRenderer.MeasureText(c.Text, c.Font, new Size(width - S(24), int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height + S(6));
+
+        private static int ButtonWidth(Button b, int min) => Math.Max(min, TextRenderer.MeasureText(b.Text, b.Font).Width + S(36));
+
+        /// <summary>Places every control from top to bottom: sizes come from the screen scale, heights of text from
+        /// measuring it, so long texts wrap inside the window and nothing overlaps at any scale or font size.</summary>
+        private void Relayout()
+        {
+            int m = S(28), w = S(620) - 2 * m, gap = S(14);
+
+            _logo.SetBounds(m, S(24), S(64), S(64));
+            int tx = _logo.Right + S(16);
+            _title.SetBounds(tx, S(22), S(620) - m - tx, _title.Font.Height + S(4));
+            _subtitle.SetBounds(tx + S(2), _title.Bottom, S(620) - m - tx - S(2), _subtitle.Font.Height + S(4));
+            _lineY = Math.Max(_logo.Bottom, _subtitle.Bottom) + S(12);
+
+            _info.SetBounds(m, _lineY + S(12), w, TextHeight(_info, w) + S(2));
+
+            int bh = Math.Max(S(30), _browse.Font.Height + S(12));
+            if (_uninstall)
+            {
+                _removeSettings.SetBounds(0, 0, w, CheckHeight(_removeSettings, w));
+                if (_keep != null) _keep.SetBounds(S(22), _removeSettings.Bottom + S(2), w - S(22), TextHeight(_keep, w - S(22)) + S(2));
+                _options.SetBounds(m, _info.Bottom + gap, w, (_keep?.Bottom ?? _removeSettings.Bottom) + S(2));
+            }
+            else
+            {
+                _folderLabel.SetBounds(0, 0, w, _folderLabel.Font.Height + S(4));
+                int bw = ButtonWidth(_browse, S(104));
+                _browse.SetBounds(w - bw, _folderLabel.Bottom + S(2), bw, bh);
+                _folder.SetBounds(0, 0, w - bw - S(12), 0, BoundsSpecified.X | BoundsSpecified.Width);
+                _folder.Top = _browse.Top + (bh - _folder.Height) / 2;
+                _desktop.SetBounds(0, _browse.Bottom + gap, w, CheckHeight(_desktop, w));
+                _launch.SetBounds(0, _desktop.Bottom + S(4), w, CheckHeight(_launch, w));
+                _options.SetBounds(m, _info.Bottom + gap, w, _launch.Bottom + S(2));
+            }
+
+            int below = !_done && !_noOptions ? _options.Bottom : _info.Bottom;
+            _progress.SetBounds(m, below + gap, w, S(8));
+            _status.SetBounds(m, _progress.Bottom + S(6), w, _status.Font.Height + S(6));
+
+            int pbh = Math.Max(S(36), _primary.Font.Height + S(16));
+            int pw = ButtonWidth(_primary, S(106)), sw = ButtonWidth(_secondary, S(104));
+            int by = _status.Bottom + gap;
+            _primary.SetBounds(S(620) - m - pw, by, pw, pbh);
+            _secondary.SetBounds(_primary.Left - S(10) - sw, by, sw, pbh);
+            ClientSize = new Size(S(620), _primary.Bottom + S(20));
+            Invalidate();
+        }
 
         private void Setup()
         {
@@ -149,6 +221,7 @@ namespace LmuActiveReset.Setup
                 _info.ForeColor = Bad;
                 _primary.Enabled = false;
                 _options.Visible = false;
+                _noOptions = true;
                 return;
             }
             if (_existing != null)
@@ -224,6 +297,7 @@ namespace LmuActiveReset.Setup
                 _title.Text = Installer.AppName + " was removed";
                 _info.Text = removeSettings ? "The program and your settings were removed." : "The program was removed. Your settings were kept for a later install.";
                 _status.Text = "";
+                Relayout();
             }
             else
             {
@@ -231,6 +305,7 @@ namespace LmuActiveReset.Setup
                 _info.Text = Installer.AppName + " is in your Start menu" + (desktop ? " and on your desktop." : ".") +
                              " Remove it any time under Windows Settings → Apps.";
                 _status.Text = folder;
+                Relayout();
                 if (_launch.Checked)
                 {
                     try
@@ -256,9 +331,8 @@ namespace LmuActiveReset.Setup
         {
             base.OnPaint(e);
             // thin brand stripe at the top, like the report pages
-            float k = DeviceDpi / 96f;
-            using (var b = new SolidBrush(Brand)) e.Graphics.FillRectangle(b, 0, 0, ClientSize.Width, 4 * k);
-            using (var p = new Pen(Line)) e.Graphics.DrawLine(p, 0, 102 * k, ClientSize.Width, 102 * k);
+            using (var b = new SolidBrush(Brand)) e.Graphics.FillRectangle(b, 0, 0, ClientSize.Width, S(4));
+            using (var p = new Pen(Line)) e.Graphics.DrawLine(p, 0, _lineY, ClientSize.Width, _lineY);
         }
     }
 
@@ -293,7 +367,7 @@ namespace LmuActiveReset.Setup
             else if (_hover) fill = _primary ? Color.FromArgb(0, 200, 245) : Color.FromArgb(38, 52, 67);
             Color text = _primary ? Color.FromArgb(3, 23, 28) : Color.FromArgb(230, 237, 245);
             if (!Enabled) text = Color.FromArgb(130, text);
-            float r = 8 * DeviceDpi / 96f;
+            float r = 8 * SetupForm.Scale1;
             var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             using (var path = Round(rect, r))
             using (var b = new SolidBrush(fill))
