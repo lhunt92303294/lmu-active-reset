@@ -26,30 +26,6 @@ Windows 10/11 PC; nothing else has to be installed.
 How to use it is explained step by step in [`TUTORIAL.md`](TUTORIAL.md); what changed per version is in
 [`CHANGELOG.md`](CHANGELOG.md).
 
-## Building it yourself (only for changing the code)
-
-Releases are built automatically by GitHub (see *Releases* below), so this is only needed to work on the code.
-
-You need **Visual Studio 2026** with the **.NET desktop development** workload (it includes the .NET 10 SDK).
-The first build downloads a few packages from NuGet (WebView2 for the window, NAudio for reading custom sound files).
-
-**In Visual Studio:** open `LmuActiveReset.sln` and press **F5** (Debug) or **Ctrl+F5** (run without debugger).
-
-**Installer and program folder:** double-click `build.bat`. It creates, in the `dist` folder:
-
-- `LMU Active Reset Setup 0.11.4.exe` – one click installs the app for the current Windows user in
-  `%LOCALAPPDATA%\Programs\LMU Active Reset` (no administrator rights), with a Start menu shortcut, an optional
-  desktop shortcut and an entry under *Windows Settings → Apps* (with an uninstaller). Running a newer setup updates the
-  installed version in place; settings are kept.
-- `LMU Active Reset\` – the same program without installing (keep the whole folder together).
-
-It runs on any 64-bit Windows 10/11 PC without installing .NET. If the build fails, the details are in `build-log.txt`.
-When you release a new version, change `VERSION` at the top of `build.bat` together with `<Version>` in both `.csproj`
-files and `AppInfo.Version`.
-
-When **Zig 0.16** is found (`%ZIG%` or `C:\zig\zig.exe`), `build.bat` first rebuilds Sector's build packs for other LMU
-builds (`third_party\sector-native`); without Zig the packs already in `third_party\sector-runtime\builds` are used.
-
 The setup is not code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time:
 **More info → Run anyway**.
 
@@ -62,12 +38,12 @@ For whoever publishes new versions.
 
 `.github/workflows/release.yml` builds the installer on a Windows machine at GitHub and publishes it as a release:
 
-1. Change the version in `build.bat` (`VERSION`), both `.csproj` files (`<Version>`) and `AppInfo.Version`, and add a
+1. Change the version in both `.csproj` files (`<Version>`) and `AppInfo.Version`, and add a
    `## vX.Y.Z` section to `CHANGELOG.md` (it becomes the release notes). Commit and push.
 2. **Actions → Release → Run workflow**, tick **Publish** (and *pre-release* for a test version) and run it. GitHub
    builds `LMU Active Reset Setup X.Y.Z.exe` in a few minutes, creates the tag `vX.Y.Z` and publishes the release with
    the installer. (Creating the release on github.com with a new tag `vX.Y.Z`, or pushing that tag, works too.)
-3. A version that doesn't match `VERSION` in `build.bat`, or a tag that already exists without a release, stops the
+3. Versions that don't match each other, or a tag that already exists without a release, stops the
    build with a clear message.
 
 **Run workflow** without *Publish* builds only; the installer is then under the run's *Artifacts*.

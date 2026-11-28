@@ -217,7 +217,7 @@ namespace LmuActiveReset.Setup
             _subtitle.Text = "Version " + version;
             if (!Installer.HasPayload)
             {
-                _info.Text = "This setup file contains no program. Build it again with build.bat.";
+                _info.Text = "This setup file contains no program.";
                 _info.ForeColor = Bad;
                 _primary.Enabled = false;
                 _options.Visible = false;

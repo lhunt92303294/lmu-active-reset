@@ -1,6 +1,6 @@
 # Builds LMU Active Reset on a Windows machine at GitHub and publishes the installer as a release.
 #
-#   Release: change the version (build.bat VERSION, both .csproj <Version>, AppInfo.Version), add a section
+#   Release: change the version (<Version> in both .csproj files and AppInfo.Version), add a section
 #            "## vX.Y.Z" to CHANGELOG.md and commit. Then either
 #              - Actions -> Release -> Run workflow with "Publish" ticked: creates the tag vX.Y.Z and the release, or
 #              - create the release on github.com with a new tag vX.Y.Z (the tag starts this workflow), or
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish: create the tag vX.Y.Z (version from build.bat) and the release with the installer'
+        description: 'Publish: create the tag vX.Y.Z (version from src/Setup/Setup.csproj) and the release with the installer'
         type: boolean
         default: false
       prerelease:
@@ -41,7 +41,7 @@ jobs:
         with:
           version: 0.16.0
 
-      - name: Tell build.bat where Zig is
+      - name: Find Zig
         shell: pwsh
         run: |
           $zig = (Get-Command zig).Source
@@ -52,17 +52,50 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          $m = Select-String -Path build.bat -Pattern 'set "VERSION=([0-9.]+)"' | Select-Object -First 1
-          if (-not $m) { throw 'VERSION not found in build.bat' }
-          $v = $m.Matches[0].Groups[1].Value
+          $v = ([xml](Get-Content src/Setup/Setup.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if (-not $v) { throw 'Version not found in src/Setup/Setup.csproj' }
+          $app = ([xml](Get-Content src/LmuActiveReset/LmuActiveReset.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ($app -ne $v) { throw "Version differs: Setup.csproj $v, LmuActiveReset.csproj $app" }
+          if (-not (Select-String -Path src/LmuActiveReset/AppInfo.cs -SimpleMatch "Version = `"$v`"")) { throw "AppInfo.Version is not $v" }
           "version=$v" >> $env:GITHUB_OUTPUT
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
-            throw "Tag $env:GITHUB_REF_NAME does not match the version in build.bat ($v). Tag v$v instead, or change the version."
+            throw "Tag $env:GITHUB_REF_NAME does not match the version in the .csproj files ($v). Tag v$v instead, or change the version."
           }
 
+      # Sector build packs for other LMU builds (third_party/sector-native/layouts)
+      - name: Build the Sector build packs
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File third_party/sector-native/Build-SectorPack.ps1 -ZigPath $env:ZIG
+
       - name: Build the program and the installer
-        shell: cmd
-        run: call build.bat
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'LMU Active Reset'
+          $dist = Join-Path $PWD 'dist'; $out = Join-Path $dist $name; $work = Join-Path $PWD 'obj-setup'
+          $zip = Join-Path $work 'payload.zip'; $unexe = Join-Path $work 'uninstall\Setup.exe'
+          if (-not (Test-Path third_party/sector-runtime/bin/lmu-physical-reset-v28-25661166.dll)) { throw 'The reset runtime is missing.' }
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          function Run { param([string[]]$a) & dotnet @a; if ($LASTEXITCODE) { throw "dotnet $($a[0]) failed" } }
+          # the program folder (self-contained, starts from empty so no old files end up in the installer)
+          if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+          Run publish src/LmuActiveReset/LmuActiveReset.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o $out
+          # the .exe stores the name of its .dll, so it can carry the friendly name
+          Rename-Item (Join-Path $out 'LmuActiveReset.exe') "$name.exe"
+          # 1) the uninstaller (same project, no program inside)
+          if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+          Run build src/Setup/Setup.csproj -c Release --no-incremental -o (Join-Path $work 'uninstall')
+          # 2) zip of the program folder + the uninstaller
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($out, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+          $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
+          [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $unexe, "Uninstall $name.exe"); $z.Dispose()
+          # 3) the setup with the zip inside
+          Run build src/Setup/Setup.csproj -c Release --no-incremental "-p:Payload=$zip" -o (Join-Path $work 'setup')
+          Copy-Item (Join-Path $work 'setup\Setup.exe') (Join-Path $dist "$name Setup $env:VERSION.exe")
+          Get-ChildItem $dist -Filter *.exe | ForEach-Object { "$($_.Name)  $([math]::Round($_.Length / 1MB, 1)) MB" }
 
       - name: Keep the installer as a build artifact
         uses: actions/upload-artifact@v4

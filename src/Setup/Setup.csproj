@@ -2,7 +2,7 @@
 
   <!-- Installer / uninstaller for LMU Active Reset.
        .NET Framework 4.8 is part of every Windows 10 and 11, so this small exe runs without installing anything first.
-       build.bat builds it twice: without a payload (the uninstaller that goes into the program folder) and with
+       The release workflow builds it twice: without a payload (the uninstaller that goes into the program folder) and with
        -p:Payload=<zip of the program folder> (the setup.exe that is handed out). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>

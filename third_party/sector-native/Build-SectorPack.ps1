@@ -1,5 +1,5 @@
 # LMU Active Reset - builds Sector's reset module (MIT, by illandiii) for another LMU build and writes the
-# matching build pack into third_party\sector-runtime\builds\<id>\. Run build.bat afterwards to put it in the app.
+# matching build pack into third_party\sector-runtime\builds\<id>\. The release workflow runs this before it builds the app.
 #
 #   powershell -ExecutionPolicy Bypass -File third_party\sector-native\Build-SectorPack.ps1 -ZigPath C:\zig\zig.exe [-Layout <id>]
 #
@@ -37,7 +37,6 @@ if (-not $Layout) {
         if ($LASTEXITCODE -ne 0) { Fail "the pack for $($item.BaseName) was not built" }
     }
     Write-Host ''; Write-Host "All build packs ready: $($ready.BaseName -join ', ')" -ForegroundColor Green
-    Write-Host 'Now run build.bat.'
     exit 0
 }
 $layoutFile = Join-Path $here "layouts\$Layout.json"
@@ -172,5 +171,5 @@ WriteJson (Join-Path $pack 'build.json') ([ordered]@{
 if ($LASTEXITCODE -ne 0) { Fail 'the car-state seeds could not be written' }
 Write-Host ''
 Write-Host "Build pack ready: $pack" -ForegroundColor Green
-Write-Host 'Now run build.bat to make the app with it. Send the file below to Claude if you want it checked:'
+Write-Host 'Module:'
 Write-Host "  $dll"

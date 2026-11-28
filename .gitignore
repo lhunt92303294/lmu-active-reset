@@ -1,4 +1,4 @@
-# Build output (build.bat and Visual Studio)
+# Build output
 /dist/
 /obj-setup/
 /build-log.txt

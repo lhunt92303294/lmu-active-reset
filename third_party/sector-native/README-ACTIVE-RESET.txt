@@ -10,8 +10,8 @@ What this is
 
 Building a build pack (on Windows)
   1. Download Zig 0.16.0 for Windows (x86_64) from https://ziglang.org/download/ and unzip it, e.g. to C:\zig.
-  2. Run build.bat. With Zig in C:\zig (or set ZIG=...\zig.exe) it first runs Build-SectorPack.ps1, which builds a
-     pack for every verified layout file into third_party\sector-runtime\builds\<id>\, then builds the apps.
+  2. The release workflow runs Build-SectorPack.ps1, which builds a pack for every verified layout file into
+     third_party\sector-runtime\builds\<id>\, then builds the app.
      By hand: powershell -ExecutionPolicy Bypass -File third_party\sector-native\Build-SectorPack.ps1 -ZigPath
      C:\zig\zig.exe [-Layout <id>] [-LmuFolder "D:\...\Le Mans Ultimate"]. If that LMU build is installed on the
      PC, its files are measured and compared with the layout. Nothing in the LMU folder is ever changed.
@@ -29,7 +29,7 @@ Adding another LMU build
      identity values (exe hash, appBuild, the 5 files, the UI bundle) taken from the Copy log.
   2. Claude fills and checks the rest (hooks, addresses, struct shifts) with the lmuport tools against Sector's
      reference build and sets "verified": true. No C code changes are needed unless the game changed a formula.
-  3. build.bat (with Zig) builds the new pack; test in offline Practice and send a Copy log.
+  3. The release workflow builds the new pack; test in offline Practice and send a Copy log.
 
 Car-state seeds (car-seeds/proven-25661166.json)
   Places the position restore proved on Sector's build, translated per layout by layout_tool.py seeds into each pack's
