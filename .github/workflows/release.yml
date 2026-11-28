@@ -78,7 +78,7 @@ jobs:
           $zip = Join-Path $work 'payload.zip'; $unexe = Join-Path $work 'uninstall\Setup.exe'
           if (-not (Test-Path third_party/sector-runtime/bin/lmu-physical-reset-v28-25661166.dll)) { throw 'The reset runtime is missing.' }
           New-Item -ItemType Directory -Force $dist | Out-Null
-          function Run { param([string[]]$a) & dotnet @a; if ($LASTEXITCODE) { throw "dotnet $($a[0]) failed" } }
+          function Run { & dotnet @args; if ($LASTEXITCODE) { throw "dotnet $($args[0]) failed" } }
           # the program folder (self-contained, starts from empty so no old files end up in the installer)
           if (Test-Path $out) { Remove-Item -Recurse -Force $out }
           Run publish src/LmuActiveReset/LmuActiveReset.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o $out
