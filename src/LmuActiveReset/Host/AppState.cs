@@ -13,6 +13,12 @@ public sealed class AppState
     private readonly object _lock = new();
     private readonly JsonObject _cfg;
     private string _theme;
+    private string _accent;
+
+    /// <summary>Accent colours for Settings -> Appearance (the web page has the matching CSS) and the overlay's save colour.</summary>
+    public static readonly string[] Accents = ["cyan", "red", "orange", "green", "pink"];
+
+    private static string Accent(string? s) => Accents.Contains(s) ? s! : "cyan";
 
     private static string ConfigPath => Path.Combine(AppInfo.ConfigDir, "config.json");
 
@@ -21,6 +27,8 @@ public sealed class AppState
         // keys this app does not know are kept as they are
         _cfg = J.LoadFile(ConfigPath);
         _theme = J.Str(J.Get(_cfg, "theme"), "dark") == "light" ? "light" : "dark";
+        _accent = Accent(J.Str(J.Get(_cfg, "accent"), "cyan"));
+        StatusOverlay.SetAccent(_accent);
     }
 
     public Dictionary<string, object?> View()
@@ -29,7 +37,7 @@ public sealed class AppState
             return new Dictionary<string, object?>
             {
                 ["app"] = AppInfo.Name, ["short_name"] = AppInfo.ShortName, ["version"] = AppInfo.Version, ["author"] = AppInfo.Author,
-                ["settings"] = new Dictionary<string, object?> { ["theme"] = _theme },
+                ["settings"] = new Dictionary<string, object?> { ["theme"] = _theme, ["accent"] = _accent },
             };
     }
 
@@ -38,8 +46,13 @@ public sealed class AppState
         lock (_lock)
         {
             foreach (var (k, node) in data)
+            {
                 if (k == "theme") _theme = J.Str(node) == "light" ? "light" : "dark";
+                if (k == "accent") _accent = Accent(J.Str(node));
+            }
             _cfg["theme"] = _theme;
+            _cfg["accent"] = _accent;
+            StatusOverlay.SetAccent(_accent);
             J.SaveFile(ConfigPath, _cfg);
         }
     }

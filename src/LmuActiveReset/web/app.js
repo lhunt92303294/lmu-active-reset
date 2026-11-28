@@ -115,10 +115,22 @@ function toast(msg, kind = '') {
 }
 
 /* ------------------------------------------------------------------ window chrome: theme, version, title */
+/* accent colours: [dark, light, name] - the full sets are in style.css (data-accent) */
+const ACCENTS = {
+  cyan: ['#2ee6ff', '#00aef0', 'Cyan'], red: ['#ff3b4a', '#e11d2e', 'Red'], orange: ['#ff9a1f', '#f07800', 'Orange'],
+  green: ['#2ef08a', '#10b860', 'Green'], pink: ['#ff4fb8', '#e6249a', 'Pink'],
+};
+async function setAccent(name) {
+  S.settings.accent = name;
+  renderChrome();
+  try { await api('settings', { accent: name }); } catch (e) { /* ignore */ }
+}
 function renderChrome() {
   if (!S) return;
   document.documentElement.dataset.theme = S.settings.theme === 'light' ? 'light' : 'dark';
-  try { localStorage.setItem('ar.theme', document.documentElement.dataset.theme); } catch (e) { /* ignore */ }
+  const accent = ACCENTS[S.settings.accent] ? S.settings.accent : 'cyan';
+  if (accent === 'cyan') delete document.documentElement.dataset.accent; else document.documentElement.dataset.accent = accent;
+  try { localStorage.setItem('ar.theme', document.documentElement.dataset.theme); localStorage.setItem('ar.accent', accent); } catch (e) { /* ignore */ }
   $('#themeBtn').replaceChildren(ic(S.settings.theme === 'light' ? 'moon' : 'sun'));
   $('#versionChip').textContent = 'v' + S.version;
   document.title = S.app || 'LMU Active Reset';
@@ -180,6 +192,13 @@ function renderSettingsGeneral() {
       h('section', { class: 'card' },
         h('div', { class: 'card-title' }, h('span', null, 'Appearance')),
         h('div', { class: 'seg-row' }, seg('dark', 'Dark', 'moon'), seg('light', 'Light', 'sun')),
+        h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Accent colour' },
+          Object.entries(ACCENTS).map(([k, [dark, light, label]]) => {
+            const on = (S.settings.accent || 'cyan') === k;
+            return h('button', { class: 'swatch' + (on ? ' active' : ''), role: 'radio', 'aria-checked': String(on),
+              style: '--sw: ' + (theme === 'light' ? light : dark), title: label + ' accent',
+              onclick: () => { if (!on) setAccent(k).then(renderSettingsGeneral); } }, h('i'), label);
+          })),
         h('label', { class: 'switch-row' },
           h('input', { type: 'checkbox', checked: splashOn, onchange: e => { try { localStorage.setItem('ar.splash', e.target.checked ? 'on' : 'off'); } catch (er) { /* ignore */ } } }),
           h('i', { class: 'switch' }), h('span', null, 'Show the start animation'))),

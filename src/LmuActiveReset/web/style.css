@@ -514,3 +514,23 @@ body { font-variant-numeric: tabular-nums; }
 .rs-launch { border-color: rgba(var(--accent-rgb), .35); background: linear-gradient(90deg, rgba(var(--accent-rgb), .10), transparent 70%), var(--panel); }
 .toast { border-left-color: var(--accent); }
 .rs-attempt-now.live { border-color: rgba(var(--accent-rgb), .55); background: linear-gradient(90deg, rgba(var(--accent-rgb), .08), transparent 80%), var(--panel2); }
+
+/* accent colours (Settings -> Appearance); cyan is the default above */
+:root[data-accent="red"] { --accent: #ff3b4a; --accent-2: #e8222f; --accent-ink: #210306; --accent-rgb: 255, 59, 74; --accent-text: #ff8f97; }
+:root[data-accent="red"][data-theme="light"] { --accent: #e11d2e; --accent-2: #c0101f; --accent-ink: #ffffff; --accent-rgb: 225, 29, 46; --accent-text: #bd1220; }
+:root[data-accent="red"] img.brand-logo, :root[data-accent="red"] img.sp-logo, :root[data-accent="red"] img.about-logo { content: url(/logo-red.png); }
+:root[data-accent="orange"] { --accent: #ff9a1f; --accent-2: #f58200; --accent-ink: #241200; --accent-rgb: 255, 154, 31; --accent-text: #ffc170; }
+:root[data-accent="orange"][data-theme="light"] { --accent: #f07800; --accent-2: #d66600; --accent-ink: #ffffff; --accent-rgb: 240, 120, 0; --accent-text: #b35300; }
+:root[data-accent="orange"] img.brand-logo, :root[data-accent="orange"] img.sp-logo, :root[data-accent="orange"] img.about-logo { content: url(/logo-orange.png); }
+:root[data-accent="green"] { --accent: #2ef08a; --accent-2: #12d672; --accent-ink: #02200f; --accent-rgb: 46, 240, 138; --accent-text: #88f7bb; }
+:root[data-accent="green"][data-theme="light"] { --accent: #10b860; --accent-2: #0a9a4f; --accent-ink: #ffffff; --accent-rgb: 16, 184, 96; --accent-text: #067a3d; }
+:root[data-accent="green"] img.brand-logo, :root[data-accent="green"] img.sp-logo, :root[data-accent="green"] img.about-logo { content: url(/logo-green.png); }
+:root[data-accent="pink"] { --accent: #ff4fb8; --accent-2: #f02a9f; --accent-ink: #260015; --accent-rgb: 255, 79, 184; --accent-text: #ff9bd6; }
+:root[data-accent="pink"][data-theme="light"] { --accent: #e6249a; --accent-2: #c81682; --accent-ink: #ffffff; --accent-rgb: 230, 36, 154; --accent-text: #ad1278; }
+:root[data-accent="pink"] img.brand-logo, :root[data-accent="pink"] img.sp-logo, :root[data-accent="pink"] img.about-logo { content: url(/logo-pink.png); }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 4px; }
+.swatch { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 7px; border-radius: 99px; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--line); color: var(--muted); font: inherit; font-weight: 650; transition: .12s; }
+.swatch i { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 2px var(--panel2), 0 0 0 3px color-mix(in srgb, var(--sw) 60%, transparent); }
+.swatch:hover { color: var(--text); border-color: var(--line2); }
+.swatch.active { color: var(--text); border-color: var(--sw); background: color-mix(in srgb, var(--sw) 14%, var(--panel2)); }

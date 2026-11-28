@@ -42,7 +42,17 @@ public sealed class StatusOverlay : Window
     private static readonly Color Amber = Color.FromRgb(0xf5, 0x9e, 0x0b);
     private static readonly Color Red = Color.FromRgb(0xef, 0x44, 0x44);
     private static readonly Color Grey = Color.FromRgb(0x8b, 0x93, 0xa1);
-    private static readonly Color Brand = Color.FromRgb(0x2e, 0xe6, 0xff);   // save: accent cyan
+    private static Color Brand = Color.FromRgb(0x2e, 0xe6, 0xff);            // save: the app's accent colour (cyan by default)
+
+    /// <summary>The save colour follows the accent chosen under Settings -> Appearance (same values as style.css, dark).</summary>
+    public static void SetAccent(string accent) => Brand = accent switch
+    {
+        "red" => Color.FromRgb(0xff, 0x3b, 0x4a),
+        "orange" => Color.FromRgb(0xff, 0x9a, 0x1f),
+        "green" => Color.FromRgb(0x2e, 0xf0, 0x8a),
+        "pink" => Color.FromRgb(0xff, 0x4f, 0xb8),
+        _ => Color.FromRgb(0x2e, 0xe6, 0xff),
+    };
     private static readonly Color Blue = Color.FromRgb(0xa7, 0x8b, 0xfa);    // restore: violet
 
     public StatusOverlay(ResetController reset, Action openApp)

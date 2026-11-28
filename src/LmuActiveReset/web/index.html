@@ -8,7 +8,7 @@
 <meta name="token" content="__TOKEN__">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
-<script>try { if (localStorage.getItem('ar.theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) { /* ignore */ }</script>
+<script>try { if (localStorage.getItem('ar.theme') === 'light') document.documentElement.dataset.theme = 'light'; const a = localStorage.getItem('ar.accent'); if (a && a !== 'cyan') document.documentElement.dataset.accent = a; } catch (e) { /* ignore */ }</script>
 </head>
 <body data-section="reset" data-edition="reset">
 <!-- ===================================================== start animation (plain HTML, so it shows before the script runs) -->

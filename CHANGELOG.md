@@ -2,6 +2,11 @@
 
 Newest first.
 
+## v0.11.5
+
+- **Accent colours.** Settings → Appearance has a colour picker next to Dark / Light: Cyan (default), Red, Orange,
+  Green or Pink. The whole app, its logo and the overlay's "Checkpoint saved" colour follow it; restores stay violet.
+
 ## v0.11.4
 
 - **Setup window fixed on scaled screens.** Long texts wrap inside the window instead of running off the right edge,

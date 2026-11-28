@@ -1,4 +1,4 @@
-# LMU Active Reset v0.11.4 – Tutorial
+# LMU Active Reset v0.11.5 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -27,10 +27,11 @@ code is only for changing the app; see `README.md`.)
 
 The window has a menu on the left with the Active Reset pages. The button under the logo opens **Settings** (theme,
 Le Mans Ultimate folder, help & support, About) and goes back again. The **sun / moon** button at the bottom switches
-between the dark and the light theme.
+between the dark and the light theme. Under **Settings → Appearance** you can also pick the accent colour: Cyan,
+Red, Orange, Green or Pink.
 
 Your settings are kept in `%APPDATA%\LMU Active Reset\` (`reset.json` for Active Reset, `config.json` for the
-theme).
+theme and accent colour).
 
 ---
 
