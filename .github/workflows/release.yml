@@ -78,22 +78,22 @@ jobs:
           $zip = Join-Path $work 'payload.zip'; $unexe = Join-Path $work 'uninstall\Setup.exe'
           if (-not (Test-Path third_party/sector-runtime/bin/lmu-physical-reset-v28-25661166.dll)) { throw 'The reset runtime is missing.' }
           New-Item -ItemType Directory -Force $dist | Out-Null
-          function Run { & dotnet @args; if ($LASTEXITCODE) { throw "dotnet $($args[0]) failed" } }
+          function Check($what) { if ($LASTEXITCODE) { throw "$what failed" } }
           # the program folder (self-contained, starts from empty so no old files end up in the installer)
           if (Test-Path $out) { Remove-Item -Recurse -Force $out }
-          Run publish src/LmuActiveReset/LmuActiveReset.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o $out
+          dotnet publish src/LmuActiveReset/LmuActiveReset.csproj -c Release -r win-x64 --self-contained true '-p:PublishSingleFile=false' '-p:DebugType=none' -o "$out"; Check 'program'
           # the .exe stores the name of its .dll, so it can carry the friendly name
           Rename-Item (Join-Path $out 'LmuActiveReset.exe') "$name.exe"
           # 1) the uninstaller (same project, no program inside)
           if (Test-Path $work) { Remove-Item -Recurse -Force $work }
-          Run build src/Setup/Setup.csproj -c Release --no-incremental -o (Join-Path $work 'uninstall')
+          dotnet build src/Setup/Setup.csproj -c Release --no-incremental -o "$work\uninstall"; Check 'uninstaller'
           # 2) zip of the program folder + the uninstaller
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [IO.Compression.ZipFile]::CreateFromDirectory($out, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
           $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
           [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $unexe, "Uninstall $name.exe"); $z.Dispose()
           # 3) the setup with the zip inside
-          Run build src/Setup/Setup.csproj -c Release --no-incremental "-p:Payload=$zip" -o (Join-Path $work 'setup')
+          dotnet build src/Setup/Setup.csproj -c Release --no-incremental "-p:Payload=$zip" -o "$work\setup"; Check 'installer'
           Copy-Item (Join-Path $work 'setup\Setup.exe') (Join-Path $dist "$name Setup $env:VERSION.exe")
           Get-ChildItem $dist -Filter *.exe | ForEach-Object { "$($_.Name)  $([math]::Round($_.Length / 1MB, 1)) MB" }
 
