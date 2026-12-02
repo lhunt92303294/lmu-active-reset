@@ -971,6 +971,13 @@ static DWORD WINAPI worker(void *) {
                 break;
             Sleep(100);
         }
+        // another module (Sector's reset host) may have hooked the same function since: never hook over it
+        if (memcmp(targets[0], originals[0], 32)) {
+            ipc->error = 107;
+            ipc->status = 4;
+            Sleep(1000);
+            continue;
+        }
         status = MH_EnableHook(MH_ALL_HOOKS);
         if (status != MH_OK) {
             ipc->error = 400 + status;

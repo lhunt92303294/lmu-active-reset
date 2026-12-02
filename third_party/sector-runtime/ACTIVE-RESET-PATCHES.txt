@@ -1,5 +1,5 @@
 LMU Active Reset changes to the Sector 1.0.0 runtime (MIT licence, see LICENSE-Sector.txt)
-patch-level: 4
+patch-level: 5
 
 1. src/python/sector/ar_sessions.py (new): which offline sessions Active Reset may run in. Practice only (as in
    Sector), or - when LMU Active Reset sets AR_RESET_ALL_SESSIONS=1 - also Qualifying, Warm-up and Race.
@@ -30,3 +30,11 @@ patch-level: 4
 
 All other checks are unchanged: offline / single-player only, no Easy Anti-Cheat, exact game build and module hash,
 player in control, writes only on command. Only the player's car is saved and restored.
+
+9. src/python/sector/research/ar_pit_probe.py (new, v0.12.0 test): the app's pit test. Runs Sector's snapshot observer
+   (observers/snapshot_observer_v28_25661166.cpp, built from source by the release workflow into
+   bin/lmu-snapshot-observer-25661166-v28.dll with compatibility/pit-probe-v28.json) for the whole drive and compares
+   the car's full physics state at a save, after LMU rebuilt the car and after a restore, part by part, into the app's
+   pit-test.log. Read-only. The observer source was changed to allow repeated sessions without a time limit, and it
+   never enables its hook over another module's (Sector's reset host must not run at the same time; the app switches
+   the exact restore off while the pit test is on).

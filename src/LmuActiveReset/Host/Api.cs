@@ -61,6 +61,7 @@ public sealed class Api
             case "reset/basic-car": _reset.SetBasicCarState(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/basic-released": _reset.SetBasicReleased(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/lap-fix": _reset.SetLapFix(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/pit-test": _reset.SetPitTest(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/through-pits": _reset.SetThroughPits(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/all-sessions": _reset.SetAllSessions(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/finish":

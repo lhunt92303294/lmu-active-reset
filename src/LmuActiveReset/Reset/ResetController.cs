@@ -41,6 +41,7 @@ public sealed class ResetController : IDisposable
 
     // Basic reset (Inactive Reset's engine) on LMU builds that Sector's module does not support
     private readonly BasicReset _basic = new();
+    private readonly PitProbe _pitProbe = new();          // v0.12.0-test: the read-only pit test
 
     /// <summary>Read-only scan of an LMU build Basic reset could not recognise (for Copy log), or null.</summary>
     public string? BasicBuildScan => _basic.BuildScanText;
@@ -397,15 +398,20 @@ public sealed class ResetController : IDisposable
                 : all.Count > 0 ? "LMU is running from another folder than the one chosen under Setup."
                 : "Start LMU with Open LMU without EAC.";
             SetEngine(null, 0);
+            _pitProbe.Stop();
             Publish("idle", msg, true);
             return;
         }
         var game = games[0];
         // the exact build Sector's module was made for gets the full reset; every other build gets Basic reset
-        string engine = ResetRuntime.IsSectorBuild(game.Executable) ? "sector" : "basic";
+        // the pit test (read-only) needs Sector's build and its hook spot: Sector's own exact restore is off meanwhile
+        bool sectorBuild = ResetRuntime.IsSectorBuild(game.Executable);
+        string engine = sectorBuild && !_settings.PitTest ? "sector" : "basic";
+        if (engine == "sector") _pitProbe.Stop();               // its hook off before Sector's own goes on
         SetEngine(engine, game.Pid);
         if (engine == "basic")
         {
+            if (_settings.PitTest && sectorBuild && !_eacBlocked) _pitProbe.Ensure(game.Pid); else _pitProbe.Stop();
             TickBasic(game);
             return;
         }
@@ -590,11 +596,13 @@ public sealed class ResetController : IDisposable
         }
         if (_basic.Busy) return Fail("A reset is already in progress.");
         if (action == "restore") await WaitForCountdown();
+        bool pitTest = _settings.PitTest;
         if (action == "restore") Publish(new JsonObject { ["readiness"] = ReleasedHint("Restoring") });
         var r = action == "save"
             ? await _basic.SaveAsync()
             : await _basic.RestoreAsync(speed, m => { lock (_lock) _state["readiness"] = m; });
         var now = DateTime.UtcNow;
+        if (r.Ok && pitTest) _pitProbe.Send(action);        // the pit test compares the car's full state now
         if (!r.Ok)
         {
             lock (_lock) _state["readiness"] = null;
@@ -922,6 +930,17 @@ public sealed class ResetController : IDisposable
     private string ReleasedHint(string text)
     {
         lock (_lock) return _settings.BasicRequireReleased ? text + " - keep the pedals released and the wheel centred." : text + "…";
+    }
+
+    /// <summary>The read-only pit test (Sector's exact restore is off while it is on).</summary>
+    public void SetPitTest(bool on)
+    {
+        lock (_lock)
+        {
+            _settings.PitTest = on;
+            SaveSettings();
+        }
+        if (!on) _pitProbe.Stop();
     }
 
     /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap.</summary>
@@ -1324,6 +1343,7 @@ public sealed class ResetController : IDisposable
 
     public void Dispose()
     {
+        try { _pitProbe.Stop(); } catch (Exception e) when (e is not OutOfMemoryException) { }
         _timer?.Dispose();
         _keyTimer?.Dispose();
         _telemetry.Dispose();
@@ -1681,7 +1701,7 @@ public sealed class ResetController : IDisposable
                     ["save_key"] = _settings.SaveKey, ["restore_key"] = _settings.RestoreKey, ["sound"] = _settings.Sound,
                     ["custom_sounds"] = Sounds.View(), ["sound_volume"] = Sounds.Volumes(),
                     ["basic_restore_speed"] = _settings.BasicRestoreSpeed, ["basic_car_state"] = _settings.BasicCarState,
-                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
+                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
                     ["overlay"] = new Dictionary<string, object?>
                     {
                         ["show"] = _settings.Overlay, ["auto_hide"] = _settings.OverlayAutoHide, ["lock"] = _settings.OverlayLock,

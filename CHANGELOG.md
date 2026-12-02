@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.12.0
+
+- **Pit test (test version, diagnostics).** First step towards Sector's exact restore after the pits. Restore →
+  Options → *Pit test (diagnostics)* runs Sector's read-only observer in LMU and records the car's full physics state
+  (tyre temperature model, tread, brakes, engine, gearbox, drivetrain, suspension joints, the car's structure and setup
+  identity) at every save, after LMU rebuilt the car in the pits / garage, and 1 s and 6 s after every restore. The
+  Copy log gets a part-by-part comparison: what matches the checkpoint and what changed. It only reads. While it is on,
+  saves and restores use the position restore (Sector's exact restore is off); turn it off for normal driving.
+- The comparison after a restore also shows which part of the tyre state still differs - for the tyre pressures that
+  come back and then drop by about 5 kPa.
+
 ## v0.11.8
 
 - **Tyre pressures are part of the car state.** After going into the pits and restoring the checkpoint, the tyre
