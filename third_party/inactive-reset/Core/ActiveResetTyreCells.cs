@@ -73,6 +73,17 @@ internal sealed class TyreCells
         return (safe, touching);
     }
 
+    private const ulong PoolOffset = 0x318, InnerOffset = 0xA10, OuterOffset = 0xA18, TableOffset = 0xA28, DescriptorOffset = 0x10;
+    private const int DescriptorStride = 0x60, NodeStride = 0x110, Block = 7 * NodeStride, CellStride = 0x60, Rows = 72;
+    private const int Layers = 40, Coefficients = 32;                 // 5 layers; 4 coefficients (LMU_THERMAL_COEFFICIENTS)
+    private const int NodeBytes = Layers + 16 + Coefficients + 8;     // layers | tread history +0x28 (16) | coefficients | +0x100 (8)
+    private const int CellBytes = Layers + Coefficients;
+    public const int RowBytes = 7 * NodeBytes + 2 * CellBytes;
+    public const int Size = Rows * RowBytes;
+
+    /// <summary>72 rows of RowBytes, in Sector's canonical row order (sector * 9 + descriptor).</summary>
+    public required byte[] Data { get; init; }
+
     private sealed record Map(ulong Pool, ulong Inner, ulong Outer, int[] Index);
 
     private static Map? Locate(ProcessMemory m, ulong tyre, out string why)
