@@ -178,3 +178,12 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
   CarStateRestore.CheckTelemetry also checks mSoC when it agreed with the battery fraction at the save.
   Capture / PrepareCore: a learned copy in the vehicle that does not match no longer blocks a value whose place in the
     car's physics matches (the physics place never is skipped); the fuel weight uses only matching places.
+
+26. Virtual energy allowance (v0.11.6)
+  CarStateLearner.TryRescale: virtual energy is kept in Joules and the Joules per 100 % (the stint's energy allowance)
+    differ per track and session, so learned places stopped matching after a track change and the value was learned
+    again from scratch (no virtual energy in checkpoints meanwhile). When the place in the physics and at least one more
+    learned place all moved by the same factor against the telemetry (within 0.2 %, at 5 % or more), the scales are
+    multiplied by that factor and the value is saved; places that do not agree are dropped.
+  CarStateService.LogMiss: every learned value that does not match at a save goes to car-state.log (in the Copy log)
+    with what each learned place held.

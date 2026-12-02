@@ -326,6 +326,37 @@ public sealed class CarStateLearner
 
     public void Matched(string id) { lock (_lock) _misses.Remove(id); }
 
+    /// <summary>Active Reset patch 26 (v0.11.6): virtual energy is kept in Joules, and how many Joules make 100 % differs
+    /// per track and session (the stint's energy allowance). The places stay the same; only the scale changes. When every
+    /// learned place of the value moved by the same factor against the telemetry (the place in the physics and at least
+    /// one more, within 0.2 %), that factor is the new allowance: the scales are adjusted and the value is kept instead
+    /// of being learned again from scratch. Places that do not agree are dropped. Null when it does not fit.</summary>
+    internal IReadOnlyList<CarSlot>? TryRescale(CarQuantity q, CarMemory memory, double lo, double hi, out double factor)
+    {
+        factor = double.NaN;
+        lock (_lock)
+        {
+            if (_progress[q.Id].Learned is not { } learned) return null;
+            double f = (lo + hi) / 2;
+            if (!(f >= 0.05)) return null;                                  // near empty the factor is not reliable
+            var ratio = learned.Select(s => memory.TryValue(s, out var v) ? (v - s.Bias) / s.Scale / f : double.NaN).ToList();
+            var phys = Enumerable.Range(0, learned.Count).Where(i => learned[i].Region == 1).ToList();
+            if (phys.Count == 0 || !double.IsFinite(ratio[phys[0]])) return null;
+            double k = ratio[phys[0]];
+            if (!(k > 0.5 && k < 2)) return null;
+            var agree = Enumerable.Range(0, learned.Count).Where(i => double.IsFinite(ratio[i]) && Math.Abs(ratio[i] - k) <= 2e-3 * k).ToList();
+            if (agree.Count < 2 || !phys.All(agree.Contains)) return null;
+            var slots = agree.Select(i => learned[i] with { Scale = learned[i].Scale * ratio[i] }).ToList();
+            if (!slots.All(s => memory.TryValue(s, out var v) && Fits(q, s, v, lo, hi))) return null;
+            _progress[q.Id].Learned = slots;
+            _progress[q.Id].Status = "learned";
+            _misses.Remove(q.Id);
+            Save();
+            factor = k;
+            return slots;
+        }
+    }
+
     public void Forget(string id)
     {
         lock (_lock) { _progress[id] = new Progress { Status = "learning again (no longer matched)" }; Save(); }
@@ -861,6 +892,15 @@ public sealed partial class CarStateService : IDisposable
                 if (values is { Count: 0 }) values = null;
                 if (values == null)
                 {
+                    LogMiss(q, slots, memory, lo, hi, t.VehicleName);
+                    if (q.Id == "energy" && learner.TryRescale(q, memory, lo, hi, out var factor) is { } rescaled)
+                    {
+                        File.AppendAllText(CarLogFile, $"    same places, new scale x{factor:0.00000} (energy allowance changed) - kept: " +
+                            string.Join(", ", rescaled.Select(x => x.Describe())) + "\n");
+                        learner.Matched(q.Id);
+                        snapshot.Values.Add(new(q, (lo + hi) / 2, rescaled.Select(s => (s, Bytes(memory, s))).ToList()));
+                        continue;
+                    }
                     if (learner.Missed(q.Id)) { learner.Forget(q.Id); snapshot.Skipped.Add(q.Label + " (no longer matched, learning again)"); }
                     else snapshot.Skipped.Add(q.Label + " (did not match LMU's value at this moment - saved again next time)");
                     continue;
@@ -875,6 +915,23 @@ public sealed partial class CarStateService : IDisposable
             { snapshot.Tyres.Clear(); snapshot.Skipped.Add("tyre temperatures (" + e.Message + ")"); }
             return snapshot;
         }
+    }
+
+    /// <summary>Car state notes for the Copy log: a learned value that did not match LMU's telemetry at a save, with what
+    /// every learned place held (as the value it stands for).</summary>
+    public string CarLogFile => Path.Combine(_directory, "car-state.log");
+
+    private void LogMiss(CarQuantity q, IReadOnlyList<CarSlot> slots, CarMemory memory, double lo, double hi, string vehicle)
+    {
+        try
+        {
+            Directory.CreateDirectory(_directory);
+            if (File.Exists(CarLogFile) && new FileInfo(CarLogFile).Length > 200_000) File.Delete(CarLogFile);
+            var held = slots.Select(s => memory.TryValue(s, out var v) ? $"{s.Describe()} = {(v - s.Bias) / s.Scale:0.00000}" : $"{s.Describe()} = unreadable");
+            File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {vehicle}: {q.Label} did not match at the save - " +
+                $"LMU reports {lo:0.00000}..{hi:0.00000}\n    {string.Join("\n    ", held)}\n");
+        }
+        catch (Exception) { /* diagnostics only */ }
     }
 
     private static byte[] Bytes(CarMemory memory, CarSlot s)

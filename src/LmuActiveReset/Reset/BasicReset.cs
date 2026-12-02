@@ -59,6 +59,9 @@ public sealed class BasicReset
     /// <summary>The lap count corrections (CarStateService.LapLogFile), for the Copy log.</summary>
     public static string LapLogFile => Path.Combine(CarDirectory, "lap-count.log");
 
+    /// <summary>Car state values that did not match at a save (CarStateService.CarLogFile), for the Copy log.</summary>
+    public static string CarLogFile => Path.Combine(CarDirectory, "car-state.log");
+
     /// <summary>A checkpoint was saved (either engine): keep the game's lap of this moment with it.</summary>
     public void MarkLap()
     {

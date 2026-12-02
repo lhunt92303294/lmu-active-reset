@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.11.6
+
+- **Virtual energy kept after a track change.** LMU stores virtual energy in Joules, and how many Joules make 100 %
+  differs per track and session. The learned places then stopped matching, so checkpoints left the virtual energy out
+  until it was learned again. The app now spots that every place moved by the same factor and adjusts to it straight
+  away.
+- Copy log: a new car-state section shows car values that did not match at a save, with what LMU held.
+
 ## v0.11.5
 
 - **Accent colours.** Settings → Appearance has a colour picker next to Dark / Light: Cyan (default), Red, Orange,
