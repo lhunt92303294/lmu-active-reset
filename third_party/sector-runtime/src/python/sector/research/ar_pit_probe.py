@@ -22,7 +22,18 @@ from datetime import datetime
 from pathlib import Path
 
 from sector.paths import PROJECT_ROOT
-from sector.observers.run_physics_observer import k, modules, load_observer
+from sector.observers.run_physics_observer import k, modules as _modules, load_observer
+
+
+def modules(pid):
+    # Windows refuses a module list now and then (error 24) while LMU loads or unloads a module: try again
+    for attempt in range(20):
+        try:
+            return _modules(pid)
+        except OSError:
+            if attempt == 19:
+                raise
+            time.sleep(0.25)
 
 KERNEL = ctypes.WinDLL("kernel32", use_last_error=True)
 KERNEL.CreateFileMappingW.restype = W.HANDLE
@@ -94,7 +105,10 @@ class Probe:
                 f.write(line)
         except OSError:
             pass
-        print(text, flush=True)
+        try:
+            print(text, flush=True)
+        except (OSError, ValueError):
+            pass  # the app stopped reading (it is closing this runner)
 
     # ------------------------------------------------------------------ ipc
     def _i32(self, name):
@@ -137,6 +151,10 @@ class Probe:
                         self.beat()
             try:
                 load_observer(handle, self.pid, self.dll, Beat())
+            except OSError:
+                # load_observer checks the module list once more after loading; that list can be refused (error 24)
+                if not any(m["name"].lower() == DLL_NAME for m in modules(self.pid)):
+                    raise
             finally:
                 k.CloseHandle(handle)
         deadline = time.monotonic() + 8

@@ -160,7 +160,7 @@ public static class GameProcesses
         {
             try
             {
-                if (found != null || p.Id == Environment.ProcessId || p.Id == ownListenerPid) continue;
+                if (found != null || p.Id == Environment.ProcessId || p.Id == ownListenerPid || p.Id == PitProbe.CurrentPid) continue;
                 string name = p.ProcessName;
                 if (string.Equals(name, "Sector", StringComparison.OrdinalIgnoreCase))
                     found = "The Sector app is running. Close Sector completely (also from the system tray) - two reset tools on one LMU break each other.";

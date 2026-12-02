@@ -7,7 +7,7 @@ namespace LmuActiveReset;
 public static class AppInfo
 {
     public const string Name = "LMU Active Reset", ShortName = "Active Reset", Id = "LmuActiveReset";
-    public const string Version = "0.12.0";
+    public const string Version = "0.12.1";
 
     /// <summary>Only one copy runs at a time (two copies would each start a reset listener).</summary>
     public const string MutexName = @"Local\" + Id + ".SingleInstance";

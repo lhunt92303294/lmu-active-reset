@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.12.1
+
+- **Pit test fixed (test version).** With the pit test on, Active Reset refused to start ("Another Active Reset
+  listener is running"): the app mistook its own pit test for a second copy of itself. The pit test also no longer
+  gives up when Windows briefly refuses its module list while LMU starts.
+
 ## v0.12.0
 
 - **Pit test (test version, diagnostics).** First step towards Sector's exact restore after the pits. Restore →

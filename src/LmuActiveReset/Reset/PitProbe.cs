@@ -21,6 +21,10 @@ public sealed class PitProbe
 
     public bool Running { get { lock (_lock) return _process is { HasExited: false }; } }
 
+    /// <summary>The runner's process id (0 = none): it runs from the reset runtime too, and must not count as a second
+    /// listener (GameProcesses.OtherResetTool).</summary>
+    public static volatile int CurrentPid;
+
     /// <summary>Runs the probe for this LMU process (does nothing while it already runs for it).</summary>
     public void Ensure(int pid)
     {
@@ -59,6 +63,7 @@ public sealed class PitProbe
                 _process = p;
                 _pid = pid;
                 _startedAt = DateTime.UtcNow;
+                CurrentPid = p.Id;
             }
             catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Pit test: " + e.Message); p.Dispose(); }
         }
@@ -83,6 +88,7 @@ public sealed class PitProbe
         var p = _process;
         _process = null;
         if (p == null) return;
+        CurrentPid = 0;
         try
         {
             if (!p.HasExited)
