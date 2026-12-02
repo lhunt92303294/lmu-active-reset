@@ -548,4 +548,4 @@ body { font-variant-numeric: tabular-nums; }
 .update-progress { height: 6px; border-radius: 99px; background: var(--panel2); margin-top: 10px; overflow: hidden; }
 .update-progress i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .3s; }
 .update-error { color: var(--bad) !important; }
-.update-notes { white-space: pre-wrap; max-height: 50vh; overflow: auto; line-height: 1.5; }
+.update-notes { white-space: pre-wrap; max-height: 50vh; overflow: auto; line-height: 1.5; padding: 14px 18px; }
