@@ -221,3 +221,7 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
   (v0.12.4 discarded the checkpoint after new tyres; v0.12.5 restores the tyres instead.)
   v0.12.6: switched off (TyreCells.Enabled = false) - the whole-block writes of v0.12.5 undid the position restore's
     contact reset flags. Plan() now lists Sector's exact fields only; it stays off until those are proven separate.
+  v0.12.7: TyreCells.ContactRanges / Separate - at every save and every restore the app logs, per tyre, how many of
+    the model's values share memory with the position restore's tyre contact data (contact object, record list + one
+    record, cache end). Writing is back as an opt-in test switch (Restore -> Options), exact fields only, without any
+    value that touches the contact data, and not at all when more than 10 would.

@@ -1058,10 +1058,20 @@ public sealed partial class CarStateService : IDisposable
             var wear = nodes.Select(n => m.ReadBytes(n + NodeWearOffset, 8)).ToArray();
             var gas = ReadGas(m, physics, i, tyre);
             string cellsWhy = "";
-            var cells = gas != null && TyreCells.Enabled ? TyreCells.Read(m, tyre, out cellsWhy) : null;
-            if (gas != null && cells == null && TyreCells.Enabled)
-                try { File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} tyre thermal model not taken ({new[] { "FL", "FR", "RL", "RR" }[i]}): {cellsWhy}\n"); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            var cells = gas != null ? TyreCells.Read(m, tyre, out cellsWhy) : null;
+            // v0.12.7 (read-only): does the thermal model share memory with the position restore's tyre contact data?
+            string check;
+            if (cells == null) check = "model not taken: " + (gas == null ? "no tyre gas here" : cellsWhy);
+            else
+            {
+                var plan = cells.Plan(m, tyre, out var planWhy);
+                var (ranges, text) = TyreCells.ContactRanges(_session, physics, i, tyre);
+                if (plan is not { } pl) check = "model fields not found: " + planWhy;
+                else if (ranges == null) check = $"{pl.Fields.Count} model values; {text}";
+                else check = $"{pl.Fields.Count} model values, {TyreCells.Separate(pl.Fields, ranges).Touching} touch the contact data; {text}";
+            }
+            try { File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} save, tyre model check ({new[] { "FL", "FR", "RL", "RR" }[i]}): {check}\n"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             snapshot.Tyres.Add(new(i, tyre, table, nodes, nodes.Select(n => m.ReadBytes(n, 40)).ToArray(),
                 m.ReadBytes(tyre + offsets["tyreBulkTemperatureOffset"], 8),
                 channels.Select(c => m.ReadBytes(wheel + c, 8)).ToArray(), t.SurfaceCelsius[i], t.CarcassCelsius[i])
@@ -1201,6 +1211,12 @@ public sealed class CarStateRestore : IDirectResetExtension
 
     // v0.12.5/6: the tyre's whole thermal model (TyreCells): exact fields, written fast and read back afterwards
     private const string ModelLabel = "tyre thermal model";
+
+    /// <summary>Restore -> Options -> "Restore the full tyre temperature model (test)" (off by default).</summary>
+    public bool TyreModel { get; init; }
+
+    /// <summary>The contact check of every tyre at this restore (for the car-state log).</summary>
+    public List<string> ModelReport { get; } = [];
     private readonly List<(ulong Address, byte[] Bytes)> _model = [];
 
     // v0.12.3: the tyre gas is its own step (and watched after the restore, see GuardGas)
@@ -1215,7 +1231,9 @@ public sealed class CarStateRestore : IDirectResetExtension
         _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
         _model.Clear();
         var ranges = new List<(ulong Address, int Length)>();
-        string? modelIssue = !TyreCells.Enabled ? "off" : _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
+        string? modelIssue = _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
+        int touching = 0;
+        ModelReport.Clear();
         foreach (var t in _snapshot.Tyres)
         {
             var wheel = physics + (ulong)t.Wheel * o["wheelStride"];
@@ -1261,8 +1279,18 @@ public sealed class CarStateRestore : IDirectResetExtension
             if (t.Cells != null && modelIssue == null)
             {
                 var planned = new TyreCells { Data = t.Cells }.Plan(m, tyre, out var why);
-                if (planned is not { } pl) modelIssue = why;
-                else { _model.AddRange(pl.Fields); ranges.AddRange(pl.Ranges); }
+                var (contact, text) = TyreCells.ContactRanges(_game, physics, t.Wheel, tyre);
+                string w = new[] { "FL", "FR", "RL", "RR" }[t.Wheel];
+                if (planned is not { } pl) { modelIssue = why; ModelReport.Add($"{w}: model fields not found - {why}"); }
+                else if (contact == null) { modelIssue = text; ModelReport.Add($"{w}: {text}"); }
+                else
+                {
+                    var (safe, touch) = TyreCells.Separate(pl.Fields, contact);
+                    touching += touch;
+                    ModelReport.Add($"{w}: {pl.Fields.Count} model values, {touch} touch the contact data; {text}");
+                    _model.AddRange(safe);
+                    ranges.AddRange(pl.Ranges);
+                }
             }
             if (t.Gas != null)
             {
@@ -1275,12 +1303,14 @@ public sealed class CarStateRestore : IDirectResetExtension
         catch (MemoryAccessException) { Skipped.Add("tyre temperatures (memory not writable)"); return; }
         _plan.Add(("tyre temperatures", writes));
         // the whole thermal model (tread nodes, inner and outer cells) before the gas, so the gas sits in a hot tyre
-        if (modelIssue == null && ranges.Count == 12)
+        if (modelIssue == null && touching > 10) modelIssue = $"{touching} values share memory with the tyre contact data";
+        if (!TyreModel) { _model.Clear(); }
+        else if (modelIssue == null && ranges.Count == 12)
         {
             try { foreach (var (address, length) in ranges) _game.Memory.RequireWritableDataPage(address, length); _plan.Add((ModelLabel, [])); }
             catch (MemoryAccessException) { Skipped.Add("tyre thermal model (memory not writable)"); _model.Clear(); }
         }
-        else { if (TyreCells.Enabled) Skipped.Add("tyre thermal model (" + (modelIssue ?? "incomplete") + ")"); _model.Clear(); }
+        else { Skipped.Add("tyre thermal model (" + (modelIssue ?? "incomplete") + ")"); _model.Clear(); }
         if (_gas.Count == 4 && _gasIssue == null) _plan.Add(("tyre gas", _gas.Select(g => (g.Address, g.Bytes, true)).ToList()));
         else { Skipped.Add("tyre gas (" + (_gasIssue ?? "incomplete") + ")"); _gas.Clear(); }
     }
@@ -1292,6 +1322,8 @@ public sealed class CarStateRestore : IDirectResetExtension
     public List<string> GuardGas(TimeSpan duration, CancellationToken token)
     {
         var lines = new List<string>();
+        lines.Add("tyre model check (" + (TyreModel ? (Restored.Contains(ModelLabel) ? "written" : "on, not written") : "switch off, check only") + "): " +
+                  (ModelReport.Count > 0 ? string.Join("; ", ModelReport) : "no model saved with this checkpoint"));
         if (_gas.Count != 4 || !Restored.Contains("tyre gas"))
         {
             lines.Add("tyre gas not restored" + (Skipped.FirstOrDefault(s => s.StartsWith("tyre gas")) is string why ? ": " + why : ""));

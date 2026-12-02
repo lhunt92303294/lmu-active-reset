@@ -11,12 +11,47 @@ namespace InactiveReset.Core;
 
 internal sealed class TyreCells
 {
-    /// <summary>OFF since v0.12.6. v0.12.5 wrote whole blocks of the tread node pool inside the position restore's physics
-    /// pause and put back contact flags the position restore had just cleared ("contact reset flag changed"): the reset
-    /// failed, physics stayed paused and the force feedback went wild after unpausing. Writing only Sector's exact fields
-    /// (Plan below) still needs proof that none of them shares memory with the contact records the position restore
-    /// writes, before this is switched on again.</summary>
-    public const bool Enabled = false;
+    // v0.12.5 wrote whole blocks of the tread node pool inside the position restore's physics pause and put back contact
+    // flags the restore had just cleared ("contact reset flag changed"): the reset failed and the force feedback went wild.
+    // Since v0.12.7 only Sector's exact fields are written (Plan), only with the switch on (Restore -> Options), and only
+    // the fields that share no memory with the position restore's tyre contact records (ContactCheck, every time).
+
+    /// <summary>v0.12.7: where the position restore's tyre contact data is for this wheel (DirectPosePlan: the contact
+    /// object at physics + wheel * WheelStride + WheelTyre, its record list and its cache end), as address ranges, with a
+    /// line for the log. Null ranges = the layout is not known here (then nothing may be written).</summary>
+    public static (List<(ulong Start, ulong End)>? Ranges, string Text) ContactRanges(GameSession game, ulong physics, int wheel, ulong thermalTyre)
+    {
+        try
+        {
+            var l = game.Offsets.Motion;
+            if (l == null) return (null, "contact layout unknown on this LMU build");
+            var m = game.Memory;
+            ulong contact = m.ReadUInt64(physics + (ulong)wheel * l.WheelStride + l.WheelTyre);
+            if (contact == 0) return (null, "no tyre contact object");
+            int count = m.ReadInt32(contact + l.TyreCount);
+            ulong records = m.ReadUInt64(contact + l.TyreRecords);
+            if (count is < 0 or > 4096) return (null, $"contact record count {count}");
+            ulong stride = l.TyreRecordStride;
+            // one record more than now as a margin (LMU may add a record during the pause)
+            var ranges = new List<(ulong, ulong)> { (contact + l.TyreCacheEnd, contact + l.TyreCacheEnd + 8) };
+            if (records != 0) ranges.Add((records, records + (ulong)(count + 1) * stride));
+            return (ranges, $"contact object 0x{contact:X}{(contact == thermalTyre ? " (= the thermal tyre)" : "")}, {count} records at 0x{records:X} (stride 0x{stride:X}, flags +0x{l.TyreFlag0:X} / +0x{l.TyreFlag1:X})");
+        }
+        catch (Exception e) when (e is MemoryAccessException or GateException or KeyNotFoundException) { return (null, "contact layout not readable: " + e.Message); }
+    }
+
+    /// <summary>The fields that touch none of the ranges, and how many were left out.</summary>
+    public static (List<(ulong Address, byte[] Bytes)> Safe, int Touching) Separate(List<(ulong Address, byte[] Bytes)> fields, List<(ulong Start, ulong End)> ranges)
+    {
+        var safe = new List<(ulong, byte[])>(fields.Count);
+        int touching = 0;
+        foreach (var f in fields)
+        {
+            ulong a = f.Address, z = f.Address + (ulong)f.Bytes.Length;
+            if (ranges.Any(r => a < r.End && r.Start < z)) touching++; else safe.Add(f);
+        }
+        return (safe, touching);
+    }
 
     private const ulong PoolOffset = 0x318, InnerOffset = 0xA10, OuterOffset = 0xA18, TableOffset = 0xA28, DescriptorOffset = 0x10;
     private const int DescriptorStride = 0x60, NodeStride = 0x110, Block = 7 * NodeStride, CellStride = 0x60, Rows = 72;

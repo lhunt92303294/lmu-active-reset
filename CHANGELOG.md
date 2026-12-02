@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.12.7
+
+- **Tyre model check (read-only, always on).** At every save and every restore the Copy log's car-state section shows,
+  per tyre, whether the full tyre temperature model shares memory with the tyre contact data the position restore
+  resets (what broke 0.12.5).
+- **Restore → Options → Restore the full tyre temperature model (test), off by default.** Puts back every tyre's whole
+  temperature model after the pits (for cooled or new tyres), writing only Sector's exact values and none that touch
+  the contact data. Leave it off until a Copy log shows the check is clean.
+
 ## v0.12.6
 
 - **0.12.5's tyre thermal model restore is switched off - do not use 0.12.5.** It wrote whole blocks of the tyres'

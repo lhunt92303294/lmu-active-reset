@@ -32,6 +32,10 @@ public sealed class BasicReset
 
     /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap (setting, on by default).</summary>
     public bool LapFixEnabled { get; set; } = true;
+
+    /// <summary>v0.12.7 (test, off by default): restore each tyre's full temperature model (TyreCells), only the values
+    /// that share no memory with the position restore's tyre contact data.</summary>
+    public bool FullTyreModel { get; set; }
     private string? _savedName;             // the checkpoint was loaded from the saved checkpoints (its name), null = saved now
     private string? _rollingIssue;          // why this checkpoint can only be restored standing (null = rolling possible)
     // "through the pits" (v0.9.5): with the full reset, a copy of each checkpoint is taken here at the same moment and
@@ -592,7 +596,7 @@ public sealed class BasicReset
                 }
             }
             carTelemetry = car != null ? new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json"))) : null;
-            var carRestore = car != null ? new CarStateRestore(session, car, carTelemetry!, newTyres: true) : null;
+            var carRestore = car != null ? new CarStateRestore(session, car, carTelemetry!, newTyres: true) { TyreModel = FullTyreModel } : null;
             LapEvent("restore starts (position restore)", now: true);
             var reset = DirectReset.Restore(session, cp, Offsets, menu, rolling, m => progress?.Invoke(m), CancellationToken.None, carRestore,
                 requireReleasedControls: RequireReleasedControls);
