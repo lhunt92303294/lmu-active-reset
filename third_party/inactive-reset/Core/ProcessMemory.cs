@@ -152,17 +152,6 @@ public sealed partial class ProcessMemory : IDisposable
         => WriteVerifiedCore(address, payload, null);
 
     /// <summary>Verify evolving double-valued physics data with a bounded numeric tolerance.</summary>
-    /// <summary>Active Reset patch 30: many small fields at once (the tyre thermal model). The caller checked the pages
-    /// before (RequireWritableDataPage) and reads the fields back afterwards.</summary>
-    internal void WriteUnchecked(ulong address, ReadOnlySpan<byte> payload)
-    {
-        if (!CanWrite) throw new MemoryAccessException("this handle was opened read-only");
-        var ok = WriteProcessMemory(_handle, (nint)address, in MemoryMarshal.GetReference(payload), (nuint)payload.Length, out var written);
-        if (!ok || (int)written != payload.Length)
-            throw new MemoryAccessException($"write of {payload.Length} bytes at 0x{address:X} failed: " +
-                                            new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()).Message);
-    }
-
     internal void WriteThermalValues(ulong address, ReadOnlySpan<byte> payload)
         => WriteVerifiedCore(address, payload, 2);
 

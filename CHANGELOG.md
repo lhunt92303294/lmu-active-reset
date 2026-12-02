@@ -2,6 +2,22 @@
 
 Newest first.
 
+## v0.13.0
+
+Full release - everything since 0.11.8:
+
+- **Tyre pressures after the pits, fixed.** After going back to the pits (with new tyres, or with worn tyres that cooled
+  down) a restore left the tyre pressures 4-5 kPa low. Two things were missing: the air inside each tyre (its temperature
+  and pressure) and the rim temperature. The rims cool while the car stands in the pits, and the restored hot tyre air
+  lost its heat into them within a second. Both are now saved with every checkpoint and restored, so the pressures hold
+  after the pits with any tyres. Save a new checkpoint after updating - older ones don't have the rim temperatures.
+- The test switch "Restore the full tyre temperature model" is gone: the tyre model already comes back, it was never the
+  cause.
+- The extra tyre diagnostics of the test versions are gone; the Copy log keeps one short line per restore after the pits
+  (pressures and rims restored, and the pressures 4 s later).
+- **Pit test (diagnostics)** under Restore → Options stays for troubleshooting. Leave it off for normal driving;
+  switching it on or off drops the current checkpoint.
+
 ## v0.12.11
 
 - **Tyre pressure after the pits: the rims.** The 0.12.10 scan found it: each wheel's rim temperature was ~346-359 K at

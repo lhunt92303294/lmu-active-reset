@@ -85,7 +85,6 @@ public sealed class ResetController : IDisposable
         _basic.CarStateEnabled = _settings.BasicCarState;
         _basic.RequireReleasedControls = _settings.BasicRequireReleased;
         _basic.LapFixEnabled = _settings.LapFix;
-        _basic.FullTyreModel = _settings.FullTyreModel;
         _basic.Notice = m => Note(m, "info");
         try { _settings.Save(); } catch (Exception e) { AppInfo.Log("reset settings: " + e.Message); }
         ResetState();
@@ -933,17 +932,6 @@ public sealed class ResetController : IDisposable
         lock (_lock) return _settings.BasicRequireReleased ? text + " - keep the pedals released and the wheel centred." : text + "…";
     }
 
-    /// <summary>v0.12.7 (test): restore the full tyre temperature model.</summary>
-    public void SetFullTyreModel(bool on)
-    {
-        lock (_lock)
-        {
-            _settings.FullTyreModel = on;
-            _basic.FullTyreModel = on;
-            SaveSettings();
-        }
-    }
-
     /// <summary>The read-only pit test (Sector's exact restore is off while it is on).</summary>
     public void SetPitTest(bool on)
     {
@@ -1713,7 +1701,7 @@ public sealed class ResetController : IDisposable
                     ["save_key"] = _settings.SaveKey, ["restore_key"] = _settings.RestoreKey, ["sound"] = _settings.Sound,
                     ["custom_sounds"] = Sounds.View(), ["sound_volume"] = Sounds.Volumes(),
                     ["basic_restore_speed"] = _settings.BasicRestoreSpeed, ["basic_car_state"] = _settings.BasicCarState,
-                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["full_tyre_model"] = _settings.FullTyreModel, ["pit_test_running"] = _pitProbe.Running, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
+                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
                     ["overlay"] = new Dictionary<string, object?>
                     {
                         ["show"] = _settings.Overlay, ["auto_hide"] = _settings.OverlayAutoHide, ["lock"] = _settings.OverlayLock,

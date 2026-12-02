@@ -643,18 +643,10 @@ public sealed class CarStateSnapshot
         /// other tyre temperature came back. Sector's exact restore writes the same three fields.</summary>
         public byte[]? Gas { get; init; }
 
-        /// <summary>Active Reset patch 30 (v0.12.5): the tyre's full thermal model (TyreCells.Data), null = not found.</summary>
-        public byte[]? Cells { get; init; }
-
-        /// <summary>v0.12.10 (diagnostics): the tyre object (ScanTyreBytes) and Sector's wheel block (ScanWheelBytes) at
-        /// the save, compared after a restore through the pits to find the temperatures that stay cold.</summary>
-        public byte[]? ScanTyre { get; init; }
-
         /// <summary>v0.12.11: the wheel's rim temperature (K) at Sector's wheel block + 0x3F0 (physics + 0xA08 + w * 0x6B0),
         /// null = not a plausible temperature. The 0.12.10 scan: after the pits it stays ~315 K (it cooled in the pits) while
         /// the restored tyre gas (~350 K) loses its heat into it - the pressure drop.</summary>
         public byte[]? Rim { get; init; }
-        public byte[]? ScanWheel { get; init; }
     }
 
     internal List<Value> Values { get; } = [];
@@ -695,10 +687,7 @@ public sealed class CarStateSnapshot
                 ["wheel"] = t.Wheel, ["nodes"] = new JsonArray(t.NodeBytes.Select(n => (JsonNode)B(n)).ToArray()),
                 ["wear"] = t.NodeWear == null ? null : new JsonArray(t.NodeWear.Select(n => (JsonNode)B(n)).ToArray()),
                 ["gas"] = t.Gas == null ? null : B(t.Gas),
-                ["cells"] = t.Cells == null ? null : B(t.Cells),
-                ["scanTyre"] = t.ScanTyre == null ? null : B(t.ScanTyre),
                 ["rim"] = t.Rim == null ? null : B(t.Rim),
-                ["scanWheel"] = t.ScanWheel == null ? null : B(t.ScanWheel),
                 ["bulk"] = B(t.Bulk), ["channels"] = new JsonArray(t.Channels.Select(c => (JsonNode)B(c)).ToArray()),
                 ["surface"] = t.Surface, ["carcass"] = t.Carcass,
             }).ToArray()),
@@ -746,8 +735,6 @@ public sealed class CarStateSnapshot
                 snapshot.Tyres.Add(new(t["wheel"]!.GetValue<int>(), 0, 0, new ulong[nodes.Length], nodes, B(t["bulk"]),
                     t["channels"]!.AsArray().Select(B).ToArray(), t["surface"]!.GetValue<double>(), t["carcass"]!.GetValue<double>())
                 { NodeWear = t["wear"] is JsonArray w ? w.Select(B).ToArray() : null, Gas = t["gas"] is JsonNode g ? B(g) : null,
-                  Cells = t["cells"] is JsonNode c ? B(c) : null,
-                  ScanTyre = t["scanTyre"] is JsonNode st ? B(st) : null, ScanWheel = t["scanWheel"] is JsonNode sw ? B(sw) : null,
                   Rim = t["rim"] is JsonNode rm ? B(rm) : null });
             }
             if (snapshot.Tyres.Count != 4 || snapshot.TyreChannels.Length == 0) snapshot.Tyres.Clear();
@@ -1018,7 +1005,6 @@ public sealed partial class CarStateService : IDisposable
     // path leads to the very tyre model the engine found itself and the values are physical, so other builds skip it.
     internal const ulong GasOffset = 0xFB0;
     internal const ulong SectorWheelBase = 0x618, SectorWheelStride = 0x6B0, SectorTyrePointer = 0x3E8;
-    internal const int ScanTyreBytes = 0x1400, ScanWheelBytes = 0x6B0;
     internal const ulong RimOffset = 0x3F0;
 
     internal static ulong RimAddress(ulong physics, int wheel) => physics + SectorWheelBase + (ulong)wheel * SectorWheelStride + RimOffset;
@@ -1084,27 +1070,11 @@ public sealed partial class CarStateService : IDisposable
             var nodes = Enumerable.Range(0, count).Select(n => BitConverter.ToUInt64(raw, n * 8)).ToArray();
             var wear = nodes.Select(n => m.ReadBytes(n + NodeWearOffset, 8)).ToArray();
             var gas = ReadGas(m, physics, i, tyre);
-            string cellsWhy = "";
-            var cells = gas != null ? TyreCells.Read(m, tyre, out cellsWhy) : null;
-            // v0.12.7 (read-only): does the thermal model share memory with the position restore's tyre contact data?
-            string check;
-            if (cells == null) check = "model not taken: " + (gas == null ? "no tyre gas here" : cellsWhy);
-            else
-            {
-                var plan = cells.Plan(m, tyre, out var planWhy);
-                var (ranges, text) = TyreCells.ContactRanges(_session, physics, i, tyre);
-                if (plan is not { } pl) check = "model fields not found: " + planWhy;
-                else if (ranges == null) check = $"{pl.Fields.Count} model values; {text}";
-                else check = $"{pl.Fields.Count} model values, {TyreCells.Separate(pl.Fields, ranges).Touching} touch the contact data; {text}";
-            }
-            try { File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} save, tyre model check ({new[] { "FL", "FR", "RL", "RR" }[i]}): {check}\n"); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             snapshot.Tyres.Add(new(i, tyre, table, nodes, nodes.Select(n => m.ReadBytes(n, 40)).ToArray(),
                 m.ReadBytes(tyre + offsets["tyreBulkTemperatureOffset"], 8),
                 channels.Select(c => m.ReadBytes(wheel + c, 8)).ToArray(), t.SurfaceCelsius[i], t.CarcassCelsius[i])
-            { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = gas, Cells = cells?.Data,
-              Rim = TryRead(m, RimAddress(physics, i), 8) is { } rim && RimValid(rim) ? rim : null,
-              ScanTyre = TryRead(m, tyre, ScanTyreBytes), ScanWheel = TryRead(m, physics + SectorWheelBase + (ulong)i * SectorWheelStride, ScanWheelBytes) });
+            { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = gas,
+              Rim = TryRead(m, RimAddress(physics, i), 8) is { } rim && RimValid(rim) ? rim : null });
             if (snapshot.Tyres[^1].Gas == null)
                 try
                 {
@@ -1238,20 +1208,6 @@ public sealed class CarStateRestore : IDirectResetExtension
         _plan.Add(("brake thermal state", writes));
     }
 
-    // v0.12.5/6: the tyre's whole thermal model (TyreCells): exact fields, written fast and read back afterwards
-    private const string ModelLabel = "tyre thermal model";
-
-    /// <summary>Restore -> Options -> "Restore the full tyre temperature model (test)" (off by default).</summary>
-    public bool TyreModel { get; init; }
-
-    /// <summary>The contact check of every tyre at this restore (for the car-state log).</summary>
-    public List<string> ModelReport { get; } = [];
-    private readonly List<(ulong Address, byte[] Bytes)> _model = [];
-    // v0.12.9: the saved model's fields also with the switch off (GuardGas compares the tyres' model with them)
-    private readonly List<(ulong Address, byte[] Bytes)> _modelSaved = [];
-    // v0.12.10: where each tyre's scan is compared after the restore (tyre object, Sector's wheel block)
-    private readonly List<(int Wheel, ulong Tyre, ulong WheelBlock, byte[]? SavedTyre, byte[]? SavedWheel)> _scan = [];
-
     // v0.12.3: the tyre gas is its own step (and watched after the restore, see GuardGas)
     private readonly List<(ulong Address, byte[] Bytes)> _gas = [];
     // v0.12.11: the rims' temperature (written before the gas, put back with it)
@@ -1265,13 +1221,6 @@ public sealed class CarStateRestore : IDirectResetExtension
         _gas.Clear();
         _rim.Clear();
         _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
-        _model.Clear();
-        _modelSaved.Clear();
-        _scan.Clear();
-        var ranges = new List<(ulong Address, int Length)>();
-        string? modelIssue = _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
-        int touching = 0;
-        ModelReport.Clear();
         foreach (var t in _snapshot.Tyres)
         {
             var wheel = physics + (ulong)t.Wheel * o["wheelStride"];
@@ -1313,26 +1262,6 @@ public sealed class CarStateRestore : IDirectResetExtension
                 else Skipped.Add("tyre tread wear (the tyre model looks different now)");
             }
             writes.Add((tyre + o["tyreBulkTemperatureOffset"], t.Bulk, true));
-            if (t.ScanTyre != null || t.ScanWheel != null)
-                _scan.Add((t.Wheel, tyre, physics + CarStateService.SectorWheelBase + (ulong)t.Wheel * CarStateService.SectorWheelStride, t.ScanTyre, t.ScanWheel));
-            // the gas in the tyre (temperature and pressure), when this tyre model has it at the same place as at the save
-            if (t.Cells != null && modelIssue == null)
-            {
-                var planned = new TyreCells { Data = t.Cells }.Plan(m, tyre, out var why);
-                var (contact, text) = TyreCells.ContactRanges(_game, physics, t.Wheel, tyre);
-                string w = new[] { "FL", "FR", "RL", "RR" }[t.Wheel];
-                if (planned is not { } pl) { modelIssue = why; ModelReport.Add($"{w}: model fields not found - {why}"); }
-                else if (contact == null) { modelIssue = text; ModelReport.Add($"{w}: {text}"); }
-                else
-                {
-                    var (safe, touch) = TyreCells.Separate(pl.Fields, contact);
-                    touching += touch;
-                    ModelReport.Add($"{w}: {pl.Fields.Count} model values, {touch} touch the contact data; {text}");
-                    _model.AddRange(safe);
-                    _modelSaved.AddRange(safe);
-                    ranges.AddRange(pl.Ranges);
-                }
-            }
             if (t.Rim != null)
             {
                 ulong at = CarStateService.RimAddress(physics, t.Wheel);
@@ -1350,127 +1279,55 @@ public sealed class CarStateRestore : IDirectResetExtension
         try { foreach (var (address, bytes, _) in writes) _game.Memory.RequireWritableDataPage(address, bytes.Length); }
         catch (MemoryAccessException) { Skipped.Add("tyre temperatures (memory not writable)"); return; }
         _plan.Add(("tyre temperatures", writes));
-        // the whole thermal model (tread nodes, inner and outer cells) before the gas, so the gas sits in a hot tyre
-        if (modelIssue == null && touching > 10) modelIssue = $"{touching} values share memory with the tyre contact data";
-        if (!TyreModel) { _model.Clear(); }
-        else if (modelIssue == null && ranges.Count == 12)
-        {
-            try { foreach (var (address, length) in ranges) _game.Memory.RequireWritableDataPage(address, length); _plan.Add((ModelLabel, [])); }
-            catch (MemoryAccessException) { Skipped.Add("tyre thermal model (memory not writable)"); _model.Clear(); }
-        }
-        else { Skipped.Add("tyre thermal model (" + (modelIssue ?? "incomplete") + ")"); _model.Clear(); }
+        // the rims before the gas (a cold rim draws the restored gas's heat: the pressure drop after the pits)
         if (_rim.Count == 4) _plan.Add(("rim temperature", _rim.Select(r => (r.Address, r.Bytes, true)).ToList()));
         else { Skipped.Add("rim temperature (" + (_snapshot.Tyres.Any(x => x.Rim == null) ? "not found at the save" : "not where expected now") + ")"); _rim.Clear(); }
         if (_gas.Count == 4 && _gasIssue == null) _plan.Add(("tyre gas", _gas.Select(g => (g.Address, g.Bytes, true)).ToList()));
         else { Skipped.Add("tyre gas (" + (_gasIssue ?? "incomplete") + ")"); _gas.Clear(); }
     }
 
-    /// <summary>v0.12.3: right after the pits LMU may set the tyre gas (temperature and pressure) again just after the
-    /// restore. Watches the four tyres for a few seconds; when the gas temperature of a tyre falls clearly away from the
-    /// restored value (more than 1.5 K - driving changes it by tenths), all four are put back, at most twice. Returns
-    /// lines for the car-state log (what the gas did after the restore).</summary>
+    /// <summary>v0.12.3: watches the four tyres' gas for a few seconds after a restore through the pits; when the gas
+    /// temperature of a tyre falls clearly away from the restored value (more than 1.5 K - driving changes it by tenths),
+    /// the rims and the gas are put back, at most twice. Since the rims are restored too (v0.12.11) this no longer happens
+    /// in the logs. Returns lines for the car-state log.</summary>
     public List<string> GuardGas(TimeSpan duration, CancellationToken token)
     {
         var lines = new List<string>();
-        lines.Add("tyre model check (" + (TyreModel ? (Restored.Contains(ModelLabel) ? "written" : "on, not written") : "switch off, check only") + "): " +
-                  (ModelReport.Count > 0 ? string.Join("; ", ModelReport) : "no model saved with this checkpoint"));
         if (_gas.Count != 4 || !Restored.Contains("tyre gas"))
         {
             lines.Add("tyre gas not restored" + (Skipped.FirstOrDefault(s => s.StartsWith("tyre gas")) is string why ? ": " + why : ""));
             return lines;
         }
-        static string Fmt(byte[] b) => $"{BitConverter.ToDouble(b, 0):0.0} K {BitConverter.ToDouble(b, 8) / 1000:0.0} kPa";
-        lines.Add("tyre gas restored: " + string.Join(", ", _gas.Select((g, i) => new[] { "FL", "FR", "RL", "RR" }[i] + " " + Fmt(g.Bytes))));
+        static string Kpa(byte[] b) => $"{BitConverter.ToDouble(b, 8) / 1000:0.0}";
         bool rimWritten = _rim.Count == 4 && Restored.Contains("rim temperature");
-        string Rims() { try { return string.Join(", ", _rim.Select(r => $"{BitConverter.ToDouble(_game.Memory.ReadBytes(r.Address, 8), 0):0.0}")); } catch (MemoryAccessException) { return "?"; } }
-        lines.Add(rimWritten ? "  rims restored: " + string.Join(", ", _rim.Select(r => $"{BitConverter.ToDouble(r.Bytes, 0):0.0} K")) + " - now " + Rims()
-                             : "  rims not restored" + (Skipped.FirstOrDefault(x => x.StartsWith("rim")) is string rw ? ": " + rw : ""));
-        bool modelWritten = TyreModel && Restored.Contains(ModelLabel) && _model.Count > 0;
-        if (_modelSaved.Count > 0)
-            try { lines.Add("  0.0 s: " + ModelTemps()); } catch (MemoryAccessException) { _modelSaved.Clear(); }
-        if (_scan.Count == 0) lines.Add("  scan: none saved with this checkpoint (save again on 0.12.10)");
-        else lines.AddRange(ScanLines("0.0 s"));
+        lines.Add("tyre pressures restored (kPa): " + string.Join(", ", _gas.Select(g => Kpa(g.Bytes))) +
+                  (rimWritten ? "; rims " + string.Join(", ", _rim.Select(r => $"{BitConverter.ToDouble(r.Bytes, 0):0} K"))
+                              : "; rims not restored" + (Skipped.FirstOrDefault(x => x.StartsWith("rim")) is string rw ? " - " + rw[15..].Trim(' ', '(', ')') : "")));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        double[] marks = [0.2, 0.5, 1, 2, 4];
-        int mark = 0, putBack = 0;
+        int putBack = 0;
+        byte[][]? last = null;
         while (clock.Elapsed < duration && !token.IsCancellationRequested && !_game.Process.HasExited)
         {
             byte[][] now;
             try { now = _gas.Select(g => _game.Memory.ReadBytes(g.Address, 24)).ToArray(); }
-            catch (MemoryAccessException) { lines.Add("tyre gas: the tyres can't be read any more (car rebuilt?)"); break; }
-            if (now.Any(b => !CarStateService.GasValid(b))) { lines.Add("tyre gas: the tyres hold something else now - stopped watching"); break; }
-            double s = clock.Elapsed.TotalSeconds;
-            if (mark < marks.Length && s >= marks[mark])
-            {
-                string model = "";
-                if (_modelSaved.Count > 0)
-                    try { model = " | " + ModelTemps(); } catch (MemoryAccessException) { _modelSaved.Clear(); }
-                lines.Add($"  {s:0.0} s: " + string.Join(", ", now.Select(Fmt)) + model + (rimWritten ? " | rims " + Rims() : ""));
-                if (marks[mark] is 1 or 4) lines.AddRange(ScanLines($"{s:0.0} s"));
-                mark++;
-            }
+            catch (MemoryAccessException) { lines.Add("  the tyres can't be read any more (car rebuilt?)"); break; }
+            if (now.Any(b => !CarStateService.GasValid(b))) { lines.Add("  the tyres hold something else now - stopped watching"); break; }
+            last = now;
             bool off = now.Where((b, i) => BitConverter.ToDouble(_gas[i].Bytes, 0) - BitConverter.ToDouble(b, 0) > 1.5).Any();
             if (off && putBack < 2)
             {
                 try
                 {
-                    string before = "";
-                    if (_modelSaved.Count > 0)
-                        try { before = " - " + ModelTemps(); } catch (MemoryAccessException) { _modelSaved.Clear(); }
-                    // v0.12.9: LMU sets the tyres again just after the restore; with the switch on, the model goes back too
-                    if (modelWritten) foreach (var (address, bytes) in _model) _game.Memory.WriteUnchecked(address, bytes);
                     if (rimWritten) foreach (var (address, bytes) in _rim) _game.Memory.WriteThermalValues(address, bytes);
                     foreach (var (address, bytes) in _gas) _game.Memory.WriteThermalValues(address, bytes);
                     putBack++;
-                    lines.Add($"  {s:0.0} s: LMU set the tyre gas again - put back ({putBack}){(modelWritten ? ", with the tyre model" : "")}{before}");
+                    lines.Add($"  {clock.Elapsed.TotalSeconds:0.0} s: the tyres cooled - put back ({putBack})");
                 }
-                catch (MemoryAccessException e) { lines.Add("tyre gas: put back failed - " + e.Message); break; }
+                catch (MemoryAccessException e) { lines.Add("  put back failed - " + e.Message); break; }
             }
             Thread.Sleep(50);
         }
-        return lines;
-    }
-
-    /// <summary>v0.12.9: the mean layer temperature (K) of the tread nodes and of the inner / outer cells, saved vs now.
-    /// Layer fields are the 56-byte (tread node: layers + tread history) and 40-byte (cell) entries.</summary>
-    private string ModelTemps()
-    {
-        double sn = 0, sc = 0, nn = 0, nc = 0; int cn = 0, cc = 0;
-        foreach (var (address, bytes) in _modelSaved)
-        {
-            if (bytes.Length != 56 && bytes.Length != 40) continue;
-            var now = _game.Memory.ReadBytes(address, 40);
-            double a = 0, b = 0;
-            for (int i = 0; i < 5; i++) { a += BitConverter.ToDouble(bytes, i * 8); b += BitConverter.ToDouble(now, i * 8); }
-            if (bytes.Length == 56) { sn += a / 5; nn += b / 5; cn++; } else { sc += a / 5; nc += b / 5; cc++; }
-        }
-        if (cn == 0 || cc == 0) return "model: nothing to compare";
-        return $"model tread {nn / cn:0.0} K (saved {sn / cn:0.0}), cells {nc / cc:0.0} K (saved {sc / cc:0.0})";
-    }
-
-    /// <summary>v0.12.10 (diagnostics): per tyre the temperatures (doubles 200-800 K at the save) of the tyre object and
-    /// of Sector's wheel block that are now more than 3 K away from the save - what the restore did not bring back.</summary>
-    private List<string> ScanLines(string when)
-    {
-        var lines = new List<string>();
-        foreach (var (wheel, tyre, block, savedTyre, savedWheel) in _scan)
-        {
-            var diffs = new List<string>();
-            foreach (var (name, at, saved) in new[] { ("tyre", tyre, savedTyre), ("wheel", block, savedWheel) })
-            {
-                if (saved == null) continue;
-                byte[] now;
-                try { now = _game.Memory.ReadBytes(at, saved.Length); } catch (MemoryAccessException) { diffs.Add(name + " not readable"); continue; }
-                for (int i = 0; i + 8 <= saved.Length; i += 8)
-                {
-                    double a = BitConverter.ToDouble(saved, i), b = BitConverter.ToDouble(now, i);
-                    if (!(a > 200 && a < 800) || !double.IsFinite(b) || Math.Abs(a - b) <= 3) continue;
-                    diffs.Add($"{name}+0x{i:X} {a:0.0}->{b:0.0}");
-                }
-            }
-            lines.Add($"  {when} scan {new[] { "FL", "FR", "RL", "RR" }[wheel]}: " +
-                      (diffs.Count == 0 ? "all temperatures as saved" : string.Join(", ", diffs.Take(20)) + (diffs.Count > 20 ? $" (+{diffs.Count - 20})" : "")));
-        }
+        if (last != null) lines.Add($"  after {clock.Elapsed.TotalSeconds:0} s (kPa): " + string.Join(", ", last.Select(Kpa)));
         return lines;
     }
 
@@ -1492,15 +1349,7 @@ public sealed class CarStateRestore : IDirectResetExtension
             boundary();
             try
             {
-                if (label == ModelLabel)
-                {
-                    foreach (var (address, bytes) in _model) _game.Memory.WriteUnchecked(address, bytes);
-                    foreach (var (address, bytes) in _model)
-                        if (!_game.Memory.ReadBytes(address, bytes.Length).AsSpan().SequenceEqual(bytes))
-                            throw new MemoryAccessException($"the tyre thermal model did not keep its value at 0x{address:X}");
-                }
-                else
-                    foreach (var (address, bytes, thermal) in writes)
+                foreach (var (address, bytes, thermal) in writes)
                         if (thermal) _game.Memory.WriteThermalValues(address, bytes); else _game.Memory.WriteVerified(address, bytes);
                 Restored.Add(label);
             }

@@ -233,3 +233,5 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     wheel block (physics+0x618+w*0x6B0, 0x6B0 bytes); GuardGas lists temperatures there >3 K off the save (diagnostics).
   v0.12.11: the scan showed wheel block +0x3F0 (physics+0xA08+w*0x6B0) ~315 K after the pits vs ~350 K saved and nearly
     constant: the rim. Saved as TyreThermal.Rim, restored before the gas ("rim temperature") and put back with it.
+  v0.13.0: the rims fixed the pressure drop (they hold within 0.5 kPa for 4 s). ActiveResetTyreCells.cs (the thermal
+    model writer, the contact check), the test switch, ProcessMemory.WriteUnchecked and the 0.12.10 scan are removed.
