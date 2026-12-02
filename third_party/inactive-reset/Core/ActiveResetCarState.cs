@@ -32,6 +32,13 @@ public sealed record CarQuantity(string Id, string Label, CarQuantityKind Kind, 
             CarQuantityKind.Temperature, 15, 3, 80, t => t.BrakeCelsius[i])),
         .. Enumerable.Range(0, 4).Select(i => new CarQuantity("wear" + i, Wheels[i] + " tyre wear",
             CarQuantityKind.Proportional, 0.002, 0.00002, 0.003, t => t.Wear[i])),
+        // Active Reset patch 28 (v0.11.8): tyre pressure (kPa). After a restore through the pits the pressures stayed at
+        // what LMU had set in the garage (about 8 kPa low on a GT3 at Silverstone) even though the tyre temperatures came
+        // back. Learned like the battery: memory = k * pressure + b (Pa / kPa / psi / bar, gauge or absolute) from three
+        // samples at clearly different pressures; places that follow it (also an air temperature, if LMU keeps one) are
+        // all written back.
+        .. Enumerable.Range(0, 4).Select(i => new CarQuantity("tyrepress" + i, Wheels[i] + " tyre pressure",
+            CarQuantityKind.Proportional, 1.0, 0.25, 2.5, t => t.TyrePressure?[i] ?? double.NaN)),
     ];
 
     /// <summary>Active Reset patch 19 (v0.10.1): values that hold by themselves once written (unlike the brake and tyre values,
@@ -408,7 +415,7 @@ public sealed class CarStateLearner
                         continue;
                     }
                     if (Math.Abs(now - p.BaseValue) < q.MinChange) continue;
-                    if (q.Id is "battery" or "energy")
+                    if (q.Id is "battery" or "energy" || q.Id.StartsWith("tyrepress", StringComparison.Ordinal))
                     {
                         // the battery may be kept as energy with an offset: memory = k * fraction + b, found from three
                         // samples at three different charge levels (a straight line through all three). Active Reset patch
@@ -483,7 +490,7 @@ public sealed class CarStateLearner
     {
         if (WheelStride <= 0) return false;
         var changed = false;
-        foreach (var kind in new[] { "brake", "wear", "pressure" })
+        foreach (var kind in new[] { "brake", "wear", "pressure", "tyrepress" })
             for (var a = 0; a < 4; a++)
                 for (var b = a + 1; b < 4; b++)
                 {
@@ -508,7 +515,7 @@ public sealed class CarStateLearner
     private List<CarSlot> Predict(CarQuantity q)
     {
         var result = new List<CarSlot>();
-        var m = System.Text.RegularExpressions.Regex.Match(q.Id, @"^(brake|wear|pressure)([0-3])$");
+        var m = System.Text.RegularExpressions.Regex.Match(q.Id, @"^(brake|wear|pressure|tyrepress)([0-3])$");
         if (!m.Success) return result;
         string kind = m.Groups[1].Value;
         int wheel = int.Parse(m.Groups[2].Value);

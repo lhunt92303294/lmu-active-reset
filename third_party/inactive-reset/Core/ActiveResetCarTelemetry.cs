@@ -9,7 +9,8 @@ public sealed record CarTelemetry(
     double Fuel, double FuelCapacity, double BatteryFraction, double StateOfCharge, double VirtualEnergy,
     double WaterCelsius, double OilCelsius,
     double[] BrakeCelsius, double[] Wear, double[] SurfaceCelsius, double[] CarcassCelsius,
-    byte[] Dents, bool Detached, bool[] Flat, bool[] WheelDetached, double SpeedLimiter = 0, double[]? BrakePressure = null)
+    byte[] Dents, bool Detached, bool[] Flat, bool[] WheelDetached, double SpeedLimiter = 0, double[]? BrakePressure = null,
+    double[]? TyrePressure = null)
 {
     /// <summary>Bodywork damage, a detached part, a flat or a lost wheel (null = undamaged).</summary>
     public string? DamageIssue =>
@@ -65,7 +66,9 @@ public sealed partial class SharedMemoryReader
                 // mSpeedLimiter (unsigned char) sits right before mFuelCapacity in TelemInfoV01 (604 / 608)
                 SpeedLimiter: ReadByte(t + I(info, "mFuelCapacity") - 4) != 0 ? 1 : 0,
                 // TelemWheelV01.mBrakePressure (0-1), right after mBrakeTemp
-                BrakePressure: PerWheel(w => ReadDouble(w + WheelBrakePressure)));
+                BrakePressure: PerWheel(w => ReadDouble(w + WheelBrakePressure)),
+                // Active Reset patch 28 (v0.11.8): TelemWheelV01.mPressure (kPa), right before mTemperature[3]
+                TyrePressure: PerWheel(w => ReadDouble(w + I(wheelLayout, "mTemperature") - 8)));
         }
     }
 

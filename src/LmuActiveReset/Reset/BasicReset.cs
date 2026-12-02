@@ -384,7 +384,7 @@ public sealed class BasicReset
             return rows;
         }
         foreach (var group in status.GroupBy(s => s.Key.EndsWith("brake temperature") ? "Brake temperatures"
-                     : s.Key.EndsWith("brake pressure") ? "Brake pressure" : s.Key.EndsWith("tyre wear") ? "Tyre wear" : char.ToUpper(s.Key[0]) + s.Key[1..]))
+                     : s.Key.EndsWith("brake pressure") ? "Brake pressure" : s.Key.EndsWith("tyre pressure") ? "Tyre pressures" : s.Key.EndsWith("tyre wear") ? "Tyre wear" : char.ToUpper(s.Key[0]) + s.Key[1..]))
         {
             int learned = group.Count(g => g.Value == "learned"), total = group.Count();
             string text = learned == total ? "learned"
@@ -445,7 +445,7 @@ public sealed class BasicReset
 
     private static string Summarise(IEnumerable<string> labels)
     {
-        var list = labels.Select(l => l.Contains("brake temperature") ? "brake temperatures" : l.Contains("brake pressure") ? "brake pressure" : l.Contains("tyre wear") ? "tyre wear"
+        var list = labels.Select(l => l.Contains("brake temperature") ? "brake temperatures" : l.Contains("brake pressure") ? "brake pressure" : l.Contains("tyre pressure") ? "tyre pressures" : l.Contains("tyre wear") ? "tyre wear"
                                     : l.Split(" (")[0]).Distinct().ToList();
         return string.Join(", ", list);
     }

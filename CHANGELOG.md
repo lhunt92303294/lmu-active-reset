@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.11.8
+
+- **Tyre pressures are part of the car state.** After going into the pits and restoring the checkpoint, the tyre
+  pressures stayed at what LMU had set in the garage (about 8 kPa / 1.2 psi low on a GT3) while the tyre temperatures
+  came back. The app now learns where each car keeps its tyre pressures (a few minutes of driving, as the tyres warm up)
+  and saves and restores them with the other car values.
+
 ## v0.11.7
 
 - **Lap probe (diagnostics).** LMU's fuel / virtual-energy laps-left estimate is still off sometimes after restores. The

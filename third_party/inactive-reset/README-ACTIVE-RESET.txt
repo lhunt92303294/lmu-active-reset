@@ -195,3 +195,10 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     started with and the last lap used, and around saves and restores what those places hold.
   BasicReset: the lap count fix notes when it does not run (switched off, or no lap kept with the checkpoint) and the lap
     kept at every save.
+
+28. Tyre pressures (v0.11.8)
+  CarTelemetry.TyrePressure (TelemWheelV01.mPressure, kPa) and four learned values "tyrepress0..3": after a restore through
+    the pits the pressures stayed at what LMU had set in the garage (about 8 kPa low on a GT3) while the tyre temperatures
+    came back. Learned like the battery (memory = k * pressure + b, from three samples at clearly different pressures, so
+    Pa / kPa / psi / bar and gauge / absolute all fit); the other wheels are predicted from the wheel stride; saved with
+    the checkpoint and written back like the other car values.
