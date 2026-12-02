@@ -56,6 +56,12 @@ public static class SupportLog
             sb.AppendLine(Tail(BasicReset.CarLogFile, 60) ?? "(empty)");
             sb.AppendLine();
         }
+        if (File.Exists(BasicReset.LapProbeFile))
+        {
+            sb.AppendLine("=== lap-probe.log (last 400 lines: LMU's lap bookkeeping around saves, restores and laps) ===");
+            sb.AppendLine(Tail(BasicReset.LapProbeFile, 400) ?? "(empty)");
+            sb.AppendLine();
+        }
         if (File.Exists(BasicReset.LapLogFile))
         {
             sb.AppendLine("=== lap-count.log (last 40 lines: LMU's lap count put back after restores) ===");

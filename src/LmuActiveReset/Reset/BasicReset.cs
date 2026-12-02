@@ -59,6 +59,24 @@ public sealed class BasicReset
     /// <summary>The lap count corrections (CarStateService.LapLogFile), for the Copy log.</summary>
     public static string LapLogFile => Path.Combine(CarDirectory, "lap-count.log");
 
+    /// <summary>The lap probe's log (CarStateService.LapProbeFile), for the Copy log.</summary>
+    public static string LapProbeFile => Path.Combine(CarDirectory, "lap-probe.log");
+
+    /// <summary>A save or restore (of either engine): the lap probe logs the game's lap state around it.</summary>
+    /// <param name="now">Read before returning (inside a restore); otherwise in the background.</param>
+    public void LapEvent(string what, bool now = false)
+    {
+        CarStateService? service;
+        lock (_lock) service = _car;
+        if (service == null) return;
+        void Log()
+        {
+            try { service.LapEvent(what); }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Lap probe: " + e.Message); }
+        }
+        if (now) Log(); else Task.Run(Log);
+    }
+
     /// <summary>Car state values that did not match at a save (CarStateService.CarLogFile), for the Copy log.</summary>
     public static string CarLogFile => Path.Combine(CarDirectory, "car-state.log");
 
@@ -69,6 +87,7 @@ public sealed class BasicReset
         lock (_lock) service = _car;
         var mark = service?.ReadLapMark();
         lock (_lock) _lapMark = mark;
+        service?.LapNote(mark == null ? "lap at the save: not readable (no lap count fix for this checkpoint)" : $"lap at the save: lap {mark.LapNumber}");
     }
 
     /// <summary>After a restore: LMU's lap number back to the checkpoint's lap (see LapFix). Never fails the restore.</summary>
@@ -77,7 +96,11 @@ public sealed class BasicReset
         LapMark? mark;
         CarStateService? service;
         lock (_lock) { mark = _lapMark; service = _car; }
-        if (!LapFixEnabled || mark == null) return;
+        if (!LapFixEnabled || mark == null)
+        {
+            service?.LapNote(!LapFixEnabled ? "lap count not put back (switched off)" : "lap count not put back (no lap kept with this checkpoint)");
+            return;
+        }
         try
         {
             using var sdk = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
@@ -95,8 +118,13 @@ public sealed class BasicReset
     public void FixLapsAfterExact()
     {
         LapMark? mark;
-        lock (_lock) mark = _lapMark;
-        if (!LapFixEnabled || mark == null) return;
+        CarStateService? service;
+        lock (_lock) { mark = _lapMark; service = _car; }
+        if (!LapFixEnabled || mark == null)
+        {
+            service?.LapNote(!LapFixEnabled ? "lap count not put back (switched off)" : "lap count not put back (no lap kept with this checkpoint)");
+            return;
+        }
         Task.Run(() =>
         {
             try
@@ -478,6 +506,7 @@ public sealed class BasicReset
                 _carSnapshot = car;
             }
         }
+        LapEvent(candidate ? "save (copy for the position restore)" : "save (position restore)");
         if (!candidate) MarkLap();
         return new(true, issue == null ? "Checkpoint saved." : "Checkpoint saved - restores standing still here (" + issue + ").",
             cp.SpeedKmh, issue == null, carText.Length > 0 ? carText : null);
@@ -564,8 +593,10 @@ public sealed class BasicReset
             }
             carTelemetry = car != null ? new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json"))) : null;
             var carRestore = car != null ? new CarStateRestore(session, car, carTelemetry!, newTyres: true) : null;
+            LapEvent("restore starts (position restore)", now: true);
             var reset = DirectReset.Restore(session, cp, Offsets, menu, rolling, m => progress?.Invoke(m), CancellationToken.None, carRestore,
                 requireReleasedControls: RequireReleasedControls);
+            LapEvent("restore done (position restore)", now: true);
             if (!fromDisk) FixLaps(session);
             double? kmh = reset.Motion?.ObservedSpeedKmh;
             string head = rolling ? "Restored with speed and gear." : "Restored (standing still).";

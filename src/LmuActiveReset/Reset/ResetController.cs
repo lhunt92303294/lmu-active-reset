@@ -1182,6 +1182,7 @@ public sealed class ResetController : IDisposable
             double? speed = value["saved_speed_kmh"] is JsonValue sv && sv.TryGetValue(out double kmh) ? kmh : null;
             _attempts.Saved(written, speed);
             Flash("save");
+            _basic.LapEvent("save (exact restore)");
             _basic.MarkLap();
             PitSectorSaved();
         }
@@ -1189,6 +1190,7 @@ public sealed class ResetController : IDisposable
         {
             _attempts.Restored(written);
             Flash("restore");
+            _basic.LapEvent("restore done (exact restore)");
             _basic.FixLapsAfterExact();
         }
         else if (fresh && ev != null && (ev.Contains("reject", StringComparison.OrdinalIgnoreCase) || ev.Contains("refus", StringComparison.OrdinalIgnoreCase)))

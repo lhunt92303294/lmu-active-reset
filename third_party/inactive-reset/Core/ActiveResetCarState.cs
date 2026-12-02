@@ -793,6 +793,8 @@ public sealed partial class CarStateService : IDisposable
             learner.Step(memory, before, after);
             try { ProbeBattery(learner, memory, after, physics); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* diagnostics only */ }
+            try { ProbeLaps(learner, memory, after); }
+            catch (Exception e) when (e is not OutOfMemoryException) { ProbeWrite($"{DateTime.Now:HH:mm:ss} lap probe: {e.Message}\n"); }
         }
     }
 

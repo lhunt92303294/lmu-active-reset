@@ -70,7 +70,14 @@ public sealed partial class CarStateService
     }
 
     /// <summary>A line for the lap count log.</summary>
-    public void LapNote(string text) { lock (_lock) LapWrite($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}\n"); }
+    public void LapNote(string text)
+    {
+        lock (_lock)
+        {
+            LapWrite($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}\n");
+            ProbeWrite($"{DateTime.Now:HH:mm:ss.f} >> {text}\n");          // v0.11.7: also in the lap probe, in order
+        }
+    }
 
     /// <summary>The game's lap now (for the checkpoint), or null.</summary>
     public LapMark? ReadLapMark()

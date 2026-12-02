@@ -187,3 +187,11 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     multiplied by that factor and the value is saved; places that do not agree are dropped.
   CarStateService.LogMiss: every learned value that does not match at a save goes to car-state.log (in the Copy log)
     with what each learned place held.
+
+27. Lap probe again (v0.11.7)
+  ActiveResetLapProbe.cs (read-only): the laps-left estimate was still off sometimes. lap-probe.log (in the Copy log) gets
+    LMU's lap state whenever it changes and around every save and restore, every completed lap with what it used (fuel,
+    virtual energy, seconds, LMU's last lap time), the places where LMU keeps the fuel / virtual energy a lap or sector
+    started with and the last lap used, and around saves and restores what those places hold.
+  BasicReset: the lap count fix notes when it does not run (switched off, or no lap kept with the checkpoint) and the lap
+    kept at every save.

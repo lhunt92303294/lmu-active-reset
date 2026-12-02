@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.11.7
+
+- **Lap probe (diagnostics).** LMU's fuel / virtual-energy laps-left estimate is still off sometimes after restores. The
+  app now logs LMU's lap bookkeeping - read-only - to `lap-probe.log` (included in **Copy log for help**): the lap state
+  around every save and restore, what each completed lap used, and the values LMU keeps for the laps-left estimate.
+  Nothing changes in how restores work.
+- The lap counter log now also says when the lap count was not put back after a restore, and why.
+
 ## v0.11.6
 
 - **Updates inside the app.** The app checks GitHub for a new version (at the start and every few hours; Settings →
