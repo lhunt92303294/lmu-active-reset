@@ -205,6 +205,13 @@
    }
   ]
  },
+ "tyre": {
+  "wheel_base": "0x618",
+  "wheel_stride": "0x6b0",
+  "tyre_pointer": "0x3e8",
+  "rim": "0x3f0",
+  "gas": "0xfb0"
+ },
  "rejected": {
   "energy": [
    {

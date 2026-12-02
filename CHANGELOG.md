@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.13.1
+
+- **Ready for the next LMU update.** The tyre pressure fix after the pits (tyre air and rims) uses places in LMU's memory
+  that can move with a game update. They are now known per LMU build: on Sector's build, or from the build pack made for
+  a new build. On an LMU build the app doesn't know yet, the tyre air and rims are simply not restored (instead of being
+  written to a place that may have moved), and Restore → Car state shows "Tyre pressures and rims: not known for this
+  LMU build yet". Everything else works as before.
+
 ## v0.13.0
 
 Full release - everything since 0.11.8:

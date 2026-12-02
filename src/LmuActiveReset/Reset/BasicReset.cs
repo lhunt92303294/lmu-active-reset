@@ -396,6 +396,8 @@ public sealed class BasicReset
             rows.Add(new() { ["label"] = group.Key, ["status"] = text, ["learned"] = learned == total });
         }
         rows.Add(new() { ["label"] = "Tyre temperatures", ["status"] = "from the engine's tyre layout (checked at every save)", ["learned"] = true });
+        bool gasKnown = car!.TyreGasKnown;
+        rows.Add(new() { ["label"] = "Tyre pressures and rims", ["status"] = gasKnown ? "known for this LMU build" : "not known for this LMU build yet (not restored)", ["learned"] = gasKnown });
         return rows;
     }
 

@@ -235,3 +235,6 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     constant: the rim. Saved as TyreThermal.Rim, restored before the gas ("rim temperature") and put back with it.
   v0.13.0: the rims fixed the pressure drop (they hold within 0.5 kPa for 4 s). ActiveResetTyreCells.cs (the thermal
     model writer, the contact check), the test switch, ProcessMemory.WriteUnchecked and the 0.12.10 scan are removed.
+  v0.13.1: CarStateService.GasLayout - the gas / rim places per exe: car-seeds.json "tyre" block (layout_tool.py seeds
+    moves 0x3E8 / 0x3F0 with the wheel shifts and 0xFB0 with the tire shifts), else Sector's build, else none (skipped).
+    The rim is only taken / written on a wheel whose gas path proved the layout. Stored with the checkpoint (tyre_offsets).

@@ -775,6 +775,8 @@ public sealed partial class CarStateService : IDisposable
 
     public int ProcessId => _session.Process.Id;
     public string ExecutableSha256 => _session.ExecutableSha256;
+    /// <summary>v0.13.1: where the tyre gas and rims are on this LMU build is known (Sector's build or its build pack).</summary>
+    public bool TyreGasKnown => GasLayout.For(_seedFile, _session.ExecutableSha256) != null;
     public CarStateLearner? Learner { get { lock (_lock) return _learner; } }
 
     private (ulong Vehicle, ulong Physics) Car()
@@ -1002,12 +1004,41 @@ public sealed partial class CarStateService : IDisposable
 
     // Active Reset patch 29 (v0.12.2): the tyre's gas state (see TyreThermal.Gas). Sector's offsets on its LMU build
     // (vehicle_restore_plan.c: tire+0xFB0 / 0xFB8 / 0xFC0; tyre = physics+0x618+wheel*0x6B0 -> +0x3E8). Used only when that
-    // path leads to the very tyre model the engine found itself and the values are physical, so other builds skip it.
-    internal const ulong GasOffset = 0xFB0;
-    internal const ulong SectorWheelBase = 0x618, SectorWheelStride = 0x6B0, SectorTyrePointer = 0x3E8;
-    internal const ulong RimOffset = 0x3F0;
+    // path leads to the very tyre model the engine found itself and the values are physical.
+    // v0.13.1: these places (and the rim, v0.12.11) are known per LMU build: Sector's own build, or the "tyre" block of a
+    // build pack's car-seeds.json (layout_tool.py seeds moves them with the layout). On any other build both are skipped -
+    // the rim has no proof of its own, so a guessed place is never written.
+    internal sealed record GasLayout(ulong Base, ulong Stride, ulong Pointer, ulong Gas, ulong Rim)
+    {
+        public static readonly GasLayout Sector = new(0x618, 0x6B0, 0x3E8, 0xFB0, 0x3F0);
+        private static readonly string[] Keys = ["gasWheelBase", "gasWheelStride", "gasTyrePointer", "gasOffset", "rimOffset"];
 
-    internal static ulong RimAddress(ulong physics, int wheel) => physics + SectorWheelBase + (ulong)wheel * SectorWheelStride + RimOffset;
+        public ulong Wheel(ulong physics, int wheel) => physics + Base + (ulong)wheel * Stride;
+        public ulong RimAddress(ulong physics, int wheel) => Wheel(physics, wheel) + Rim;
+
+        /// <summary>The places for this exact exe: car-seeds.json's "tyre" block, else Sector's build, else null.</summary>
+        public static GasLayout? For(string? seedFile, string hash)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(seedFile) && File.Exists(seedFile) && JsonNode.Parse(File.ReadAllText(seedFile)) is JsonObject root &&
+                    string.Equals(root["exe_sha256"]?.GetValue<string>(), hash, StringComparison.OrdinalIgnoreCase) && root["tyre"] is JsonObject t)
+                {
+                    ulong H(string k) => Convert.ToUInt64(t[k]!.GetValue<string>()[2..], 16);
+                    return new(H("wheel_base"), H("wheel_stride"), H("tyre_pointer"), H("gas"), H("rim"));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or NullReferenceException or InvalidOperationException) { }
+            return string.Equals(hash, PhysicsPause.SupportedBuild, StringComparison.OrdinalIgnoreCase) ? Sector : null;
+        }
+
+        public void Store(Dictionary<string, ulong> o) { o[Keys[0]] = Base; o[Keys[1]] = Stride; o[Keys[2]] = Pointer; o[Keys[3]] = Gas; o[Keys[4]] = Rim; }
+
+        /// <summary>The places stored with a checkpoint; a checkpoint saved before v0.13.1 only ever took them on Sector's build.</summary>
+        public static GasLayout? From(Dictionary<string, ulong> o, string hash) =>
+            Keys.All(o.ContainsKey) ? new(o[Keys[0]], o[Keys[1]], o[Keys[2]], o[Keys[3]], o[Keys[4]])
+            : string.Equals(hash, PhysicsPause.SupportedBuild, StringComparison.OrdinalIgnoreCase) ? Sector : null;
+    }
 
     /// <summary>A plausible rim temperature (K).</summary>
     internal static bool RimValid(byte[]? b) => b is { Length: 8 } && BitConverter.ToDouble(b, 0) is > 230 and < 700;
@@ -1025,12 +1056,12 @@ public sealed partial class CarStateService : IDisposable
     }
 
     /// <summary>The tyre's gas state, or null when Sector's path does not lead to this tyre model (another LMU build).</summary>
-    internal static byte[]? ReadGas(ProcessMemory m, ulong physics, int wheel, ulong tyre)
+    internal static byte[]? ReadGas(ProcessMemory m, ulong physics, int wheel, ulong tyre, GasLayout l)
     {
         try
         {
-            if (m.ReadUInt64(physics + SectorWheelBase + (ulong)wheel * SectorWheelStride + SectorTyrePointer) != tyre) return null;
-            var gas = m.ReadBytes(tyre + GasOffset, 24);
+            if (m.ReadUInt64(l.Wheel(physics, wheel) + l.Pointer) != tyre) return null;
+            var gas = m.ReadBytes(tyre + l.Gas, 24);
             return GasValid(gas) ? gas : null;
         }
         catch (Exception e) when (e is MemoryAccessException or GateException) { return null; }
@@ -1050,6 +1081,9 @@ public sealed partial class CarStateService : IDisposable
             .ToDictionary(n => n, n => H(reset[n]));
         var channels = reset["temperatureOffsets"]!.AsArray().Select(H).ToArray();
         foreach (var (k, v) in offsets) snapshot.TyreOffsets[k] = v;
+        var gasLayout = GasLayout.For(_seedFile, _session.ExecutableSha256);
+        if (gasLayout != null) gasLayout.Store(snapshot.TyreOffsets);
+        else snapshot.Skipped.Add("tyre gas and rims (not known for this LMU build yet)");
         snapshot.TyreChannels = channels;
         var m = _session.Memory;
         for (var i = 0; i < 4; i++)
@@ -1069,18 +1103,19 @@ public sealed partial class CarStateService : IDisposable
             var raw = m.ReadBytes(table, count * 8);
             var nodes = Enumerable.Range(0, count).Select(n => BitConverter.ToUInt64(raw, n * 8)).ToArray();
             var wear = nodes.Select(n => m.ReadBytes(n + NodeWearOffset, 8)).ToArray();
-            var gas = ReadGas(m, physics, i, tyre);
+            var gas = gasLayout != null ? ReadGas(m, physics, i, tyre, gasLayout) : null;
             snapshot.Tyres.Add(new(i, tyre, table, nodes, nodes.Select(n => m.ReadBytes(n, 40)).ToArray(),
                 m.ReadBytes(tyre + offsets["tyreBulkTemperatureOffset"], 8),
                 channels.Select(c => m.ReadBytes(wheel + c, 8)).ToArray(), t.SurfaceCelsius[i], t.CarcassCelsius[i])
             { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = gas,
-              Rim = TryRead(m, RimAddress(physics, i), 8) is { } rim && RimValid(rim) ? rim : null });
-            if (snapshot.Tyres[^1].Gas == null)
+              // the rim only where the gas path proved this layout on this wheel
+              Rim = gas != null && TryRead(m, gasLayout!.RimAddress(physics, i), 8) is { } rim && RimValid(rim) ? rim : null });
+            if (snapshot.Tyres[^1].Gas == null && gasLayout != null)
                 try
                 {
                     // diagnostics (v0.12.3): why the tyre gas was not taken
-                    ulong path = m.ReadUInt64(physics + SectorWheelBase + (ulong)i * SectorWheelStride + SectorTyrePointer);
-                    var gasNow = path == tyre ? m.ReadBytes(tyre + GasOffset, 24) : null;
+                    ulong path = m.ReadUInt64(gasLayout.Wheel(physics, i) + gasLayout.Pointer);
+                    var gasNow = path == tyre ? m.ReadBytes(tyre + gasLayout.Gas, 24) : null;
                     File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} tyre gas not taken ({new[] { "FL", "FR", "RL", "RR" }[i]}): " +
                         (path != tyre ? $"Sector's path leads to 0x{path:X}, the tyre model is 0x{tyre:X} (wheel stride 0x{offsets["wheelStride"]:X}, tyre pointer 0x{offsets["tyrePointerOffset"]:X})"
                                       : $"values {BitConverter.ToDouble(gasNow!, 0):G6} / {BitConverter.ToDouble(gasNow!, 8):G6} / {BitConverter.ToDouble(gasNow!, 16):G6}") + "\n");
@@ -1220,7 +1255,8 @@ public sealed class CarStateRestore : IDirectResetExtension
         var writes = new List<(ulong, byte[], bool)>();
         _gas.Clear();
         _rim.Clear();
-        _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
+        var gasLayout = CarStateService.GasLayout.From(_snapshot.TyreOffsets, _game.ExecutableSha256);
+        _gasIssue = gasLayout == null ? "not known for this LMU build" : _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
         foreach (var t in _snapshot.Tyres)
         {
             var wheel = physics + (ulong)t.Wheel * o["wheelStride"];
@@ -1262,16 +1298,16 @@ public sealed class CarStateRestore : IDirectResetExtension
                 else Skipped.Add("tyre tread wear (the tyre model looks different now)");
             }
             writes.Add((tyre + o["tyreBulkTemperatureOffset"], t.Bulk, true));
-            if (t.Rim != null)
+            if (t.Rim != null && gasLayout != null && CarStateService.ReadGas(m, physics, t.Wheel, tyre, gasLayout) != null)
             {
-                ulong at = CarStateService.RimAddress(physics, t.Wheel);
+                ulong at = gasLayout.RimAddress(physics, t.Wheel);
                 byte[]? now = null;
                 try { now = m.ReadBytes(at, 8); } catch (MemoryAccessException) { }
                 if (CarStateService.RimValid(now)) _rim.Add((at, t.Rim));
             }
-            if (t.Gas != null)
+            if (t.Gas != null && gasLayout != null)
             {
-                if (CarStateService.ReadGas(m, physics, t.Wheel, tyre) != null) _gas.Add((tyre + CarStateService.GasOffset, t.Gas));
+                if (CarStateService.ReadGas(m, physics, t.Wheel, tyre, gasLayout) != null) _gas.Add((tyre + gasLayout.Gas, t.Gas));
                 else _gasIssue ??= "the tyre model has it elsewhere now";
             }
             for (var c = 0; c < t.Channels.Length; c++) writes.Add((wheel + _snapshot.TyreChannels[c], t.Channels[c], true));

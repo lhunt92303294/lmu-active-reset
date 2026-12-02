@@ -221,11 +221,13 @@ def seeds(spec, proven):
     spec None = Sector's own build. Output: CarSlot records per value id, as the app saves learned places."""
     if spec is None:
         phys_shifts, base, stride, wheel_shifts, exe, vehicle_ok = [], 0x618, 0x6b0, [], SECTOR_EXE, True
+        tire_shifts = []
     else:
         lay = spec["layout"]
         phys_shifts = shifts(lay["physics_shifts"], "")
         base, stride = num(lay["wheel"]["base"], ""), num(lay["wheel"]["stride"], "")
         wheel_shifts = shifts(lay["wheel"]["shifts"], "")
+        tire_shifts = shifts(lay["tire_shifts"], "")
         exe, vehicle_ok = spec["exe_sha256"].lower(), False      # the vehicle structure is not described by a layout
 
     def shift(entries, o):
@@ -256,7 +258,12 @@ def seeds(spec, proven):
         # places that matched the telemetry but did not hold a restored value: the app never learns them
         for item in proven.get("does_not_hold_sector_build_only", []):
             rejected.setdefault(item["id"], []).append(slot(0, num(item["offset"], "vehicle offset"), item))
-    result = {"exe_sha256": exe, "layout": spec["id"] if spec else "sector-25661166", "quantities": out}
+    # v0.13.1: the tyre gas and rim places of the position restore (Sector's build: wheel record + 0x3E8 -> tyre,
+    # tyre + 0xFB0 gas, wheel record + 0x3F0 rim), moved with this layout. The app uses them only for this exact exe.
+    tyre = {"wheel_base": hex(base), "wheel_stride": hex(stride),
+            "tyre_pointer": hex(shift(wheel_shifts, 0x3E8)), "rim": hex(shift(wheel_shifts, 0x3F0)),
+            "gas": hex(shift(tire_shifts, 0xFB0))}
+    result = {"exe_sha256": exe, "layout": spec["id"] if spec else "sector-25661166", "quantities": out, "tyre": tyre}
     if rejected:
         result["rejected"] = rejected
     return result
