@@ -677,7 +677,7 @@ function renderResetRestore() {
         rsSwitch(!!s.pit_test, on => resetApi('reset/pit-test', { on }), 'Pit test (diagnostics)' + (s.pit_test_running ? ' - running' : '')),
         h('p', { class: 'hint' }, 'Test version: records the car\'s full physics state at every save, after the pits and after every restore, ',
           'and writes what matches and what changed to the Copy log. It only reads. While it is on, saves and restores use the ',
-          'position restore (Sector\'s exact restore is off). Turn it off for normal driving.')),
+          'position restore (Sector\'s exact restore is off). Switching it on or off drops the current checkpoint. Turn it off for normal driving.')),
       h('section', { class: 'card rs-carstate-card' },
         h('div', { class: 'card-title' }, h('span', null, 'Car values'),
           s.basic_car_state !== false && rows.length > 1 ? h('span', { class: 'rs-pill ' + (learned === rows.length ? 'ok' : 'wait') }, learned + ' of ' + rows.length + ' learned') : null),

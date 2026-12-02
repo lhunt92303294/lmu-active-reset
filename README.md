@@ -1,4 +1,4 @@
-# LMU Active Reset  v0.12.7
+# LMU Active Reset  v0.12.8
 
 A Windows app for **Le Mans Ultimate**: save the state of your car in an **offline** session and jump back to it with
 one key or wheel button, so you can practise the same corner or sector again and again. With sounds, an attempt timer

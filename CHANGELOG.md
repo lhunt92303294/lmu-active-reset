@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.12.8
+
+- **Tyre model check refined.** The 0.12.7 check showed the tyre contact records the position restore resets are the
+  tread nodes themselves, with the two contact flags at +0x60 and +0x67 of each node. The check counted every value inside
+  that list; it now counts only values that cover one of those flags (or the contact cache end). The temperature model's
+  values sit at +0x00-0x38, +0x40-0x60 and +0x100 of a node, so none should - the restore message and the Copy log show it.
+- The Pit test switch now says that switching it drops the current checkpoint (it changes the restore engine).
+
 ## v0.12.7
 
 - **Tyre model check (read-only, always on).** At every save and every restore the Copy log's car-state section shows,

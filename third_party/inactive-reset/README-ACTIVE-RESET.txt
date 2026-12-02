@@ -225,3 +225,5 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     the model's values share memory with the position restore's tyre contact data (contact object, record list + one
     record, cache end). Writing is back as an opt-in test switch (Restore -> Options), exact fields only, without any
     value that touches the contact data, and not at all when more than 10 would.
+  v0.12.8: the contact records are the tread nodes (504 per tyre, stride 0x110, flags +0x60 / +0x67); Contact.Touches
+    now tests the flag bytes and the cache end only, not the whole record list.

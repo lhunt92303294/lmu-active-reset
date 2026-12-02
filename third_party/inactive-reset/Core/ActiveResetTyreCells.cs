@@ -16,10 +16,35 @@ internal sealed class TyreCells
     // Since v0.12.7 only Sector's exact fields are written (Plan), only with the switch on (Restore -> Options), and only
     // the fields that share no memory with the position restore's tyre contact records (ContactCheck, every time).
 
-    /// <summary>v0.12.7: where the position restore's tyre contact data is for this wheel (DirectPosePlan: the contact
-    /// object at physics + wheel * WheelStride + WheelTyre, its record list and its cache end), as address ranges, with a
-    /// line for the log. Null ranges = the layout is not known here (then nothing may be written).</summary>
-    public static (List<(ulong Start, ulong End)>? Ranges, string Text) ContactRanges(GameSession game, ulong physics, int wheel, ulong thermalTyre)
+    /// <summary>The position restore's tyre contact data for one wheel (DirectPosePlan): the contact object's cache end
+    /// (8 bytes) and, in each of its records, the two contact flags (1 byte each) it resets.</summary>
+    public sealed record Contact(ulong CacheEnd, ulong Records, int Count, ulong Stride, ulong Flag0, ulong Flag1)
+    {
+        /// <summary>True when [address, address + length) covers a contact flag or the cache end. One record more than
+        /// now counts as well (LMU may add one during the pause).</summary>
+        public bool Touches(ulong address, int length)
+        {
+            ulong end = address + (ulong)length;
+            if (address < CacheEnd + 8 && CacheEnd < end) return true;
+            if (Records == 0 || Stride == 0) return false;
+            ulong listEnd = Records + (ulong)(Count + 1) * Stride;
+            if (end <= Records || address >= listEnd) return false;
+            ulong first = address <= Records ? 0 : (address - Records) / Stride;
+            ulong last = (Math.Min(end, listEnd) - 1 - Records) / Stride;
+            for (ulong i = first; i <= last; i++)
+                foreach (var f in new[] { Flag0, Flag1 })
+                {
+                    ulong flag = Records + i * Stride + f;
+                    if (flag >= address && flag < end) return true;
+                }
+            return false;
+        }
+    }
+
+    /// <summary>v0.12.7: where the position restore's tyre contact data is for this wheel (contact object at physics +
+    /// wheel * WheelStride + WheelTyre), with a line for the log. Null = the layout is not known here (nothing may be
+    /// written then).</summary>
+    public static (Contact? Contact, string Text) ContactRanges(GameSession game, ulong physics, int wheel, ulong thermalTyre)
     {
         try
         {
@@ -31,38 +56,22 @@ internal sealed class TyreCells
             int count = m.ReadInt32(contact + l.TyreCount);
             ulong records = m.ReadUInt64(contact + l.TyreRecords);
             if (count is < 0 or > 4096) return (null, $"contact record count {count}");
-            ulong stride = l.TyreRecordStride;
-            // one record more than now as a margin (LMU may add a record during the pause)
-            var ranges = new List<(ulong, ulong)> { (contact + l.TyreCacheEnd, contact + l.TyreCacheEnd + 8) };
-            if (records != 0) ranges.Add((records, records + (ulong)(count + 1) * stride));
-            return (ranges, $"contact object 0x{contact:X}{(contact == thermalTyre ? " (= the thermal tyre)" : "")}, {count} records at 0x{records:X} (stride 0x{stride:X}, flags +0x{l.TyreFlag0:X} / +0x{l.TyreFlag1:X})");
+            if (l.TyreRecordStride == 0 || l.TyreFlag0 >= l.TyreRecordStride || l.TyreFlag1 >= l.TyreRecordStride) return (null, "contact layout not plausible");
+            return (new Contact(contact + l.TyreCacheEnd, records, count, l.TyreRecordStride, l.TyreFlag0, l.TyreFlag1),
+                $"contact object 0x{contact:X}{(contact == thermalTyre ? " (= the thermal tyre)" : "")}, {count} records at 0x{records:X} (stride 0x{l.TyreRecordStride:X}, flags +0x{l.TyreFlag0:X} / +0x{l.TyreFlag1:X})");
         }
         catch (Exception e) when (e is MemoryAccessException or GateException or KeyNotFoundException) { return (null, "contact layout not readable: " + e.Message); }
     }
 
-    /// <summary>The fields that touch none of the ranges, and how many were left out.</summary>
-    public static (List<(ulong Address, byte[] Bytes)> Safe, int Touching) Separate(List<(ulong Address, byte[] Bytes)> fields, List<(ulong Start, ulong End)> ranges)
+    /// <summary>The fields that touch no contact flag and not the cache end, and how many were left out.</summary>
+    public static (List<(ulong Address, byte[] Bytes)> Safe, int Touching) Separate(List<(ulong Address, byte[] Bytes)> fields, Contact contact)
     {
         var safe = new List<(ulong, byte[])>(fields.Count);
         int touching = 0;
         foreach (var f in fields)
-        {
-            ulong a = f.Address, z = f.Address + (ulong)f.Bytes.Length;
-            if (ranges.Any(r => a < r.End && r.Start < z)) touching++; else safe.Add(f);
-        }
+            if (contact.Touches(f.Address, f.Bytes.Length)) touching++; else safe.Add(f);
         return (safe, touching);
     }
-
-    private const ulong PoolOffset = 0x318, InnerOffset = 0xA10, OuterOffset = 0xA18, TableOffset = 0xA28, DescriptorOffset = 0x10;
-    private const int DescriptorStride = 0x60, NodeStride = 0x110, Block = 7 * NodeStride, CellStride = 0x60, Rows = 72;
-    private const int Layers = 40, Coefficients = 32;                 // 5 layers; 4 coefficients (LMU_THERMAL_COEFFICIENTS)
-    private const int NodeBytes = Layers + 16 + Coefficients + 8;     // layers | tread history +0x28 (16) | coefficients | +0x100 (8)
-    private const int CellBytes = Layers + Coefficients;
-    public const int RowBytes = 7 * NodeBytes + 2 * CellBytes;
-    public const int Size = Rows * RowBytes;
-
-    /// <summary>72 rows of RowBytes, in Sector's canonical row order (sector * 9 + descriptor).</summary>
-    public required byte[] Data { get; init; }
 
     private sealed record Map(ulong Pool, ulong Inner, ulong Outer, int[] Index);
 
