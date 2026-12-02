@@ -807,6 +807,16 @@ public sealed class BasicReset
         var stop = new CancellationTokenSource();
         CarStateService? service;
         lock (_lock) service = _car;
+        // v0.12.3: the tyre gas is watched on its own (LMU may set it again right after the pits)
+        var gasTask = Task.Run(() =>
+        {
+            try
+            {
+                var lines = restore.GuardGas(TimeSpan.FromSeconds(4.5), stop.Token);
+                File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} restore{(afterPits ? " after the pits" : "")}: " + string.Join("\n", lines) + "\n");
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Basic reset tyre gas: " + e.Message); }
+        });
         var task = Task.Run(() =>
         {
             try
@@ -829,6 +839,7 @@ public sealed class BasicReset
             catch (Exception e) { AppInfo.Log("Basic reset car state guard: " + Clean(e.Message)); }
             finally
             {
+                try { gasTask.Wait(6000); } catch (AggregateException) { }      // it reads the same session
                 telemetry.Dispose();
                 session.Dispose();
                 stop.Dispose();

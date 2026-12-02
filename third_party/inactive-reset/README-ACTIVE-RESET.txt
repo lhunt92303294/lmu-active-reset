@@ -209,3 +209,5 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     4 kPa low after a restore through the pits. Saved and written back with the tyre temperatures, only when Sector's
     path (physics+0x618+wheel*0x6B0 -> +0x3E8) leads to the tyre model the engine found and the values are physical.
     The learned tyre pressure values of patch 28 are gone (display copies / derived values, never an exact match).
+  v0.12.3: the tyre gas is its own restore step ("tyre gas") and CarStateRestore.GuardGas watches it for 4.5 s after
+    a restore, putting it back (max. twice) when LMU sets it again right after the pits; both are logged to car-state.log.

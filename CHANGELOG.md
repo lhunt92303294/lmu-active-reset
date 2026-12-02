@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.12.3
+
+- **Tyre pressures after the pits (second try).** The first restore after the pits still left the pressures low.
+  The tyre gas is now its own step of the restore (shown as "tyre gas" in the restore message, or why it was left
+  out), and for 4.5 s after a restore the app watches it: when LMU sets it again right after the pits, it is put
+  back (at most twice). The Copy log's car-state section shows what the tyre gas did after every restore.
+
 ## v0.12.2
 
 - **Tyre pressures after the pits, fixed.** The pit test found it: each tyre keeps its gas temperature and pressure

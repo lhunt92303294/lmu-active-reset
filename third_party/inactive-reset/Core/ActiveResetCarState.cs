@@ -1055,6 +1055,17 @@ public sealed partial class CarStateService : IDisposable
                 m.ReadBytes(tyre + offsets["tyreBulkTemperatureOffset"], 8),
                 channels.Select(c => m.ReadBytes(wheel + c, 8)).ToArray(), t.SurfaceCelsius[i], t.CarcassCelsius[i])
             { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = ReadGas(m, physics, i, tyre) });
+            if (snapshot.Tyres[^1].Gas == null)
+                try
+                {
+                    // diagnostics (v0.12.3): why the tyre gas was not taken
+                    ulong path = m.ReadUInt64(physics + SectorWheelBase + (ulong)i * SectorWheelStride + SectorTyrePointer);
+                    var raw = path == tyre ? m.ReadBytes(tyre + GasOffset, 24) : null;
+                    File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} tyre gas not taken ({new[] { "FL", "FR", "RL", "RR" }[i]}): " +
+                        (path != tyre ? $"Sector's path leads to 0x{path:X}, the tyre model is 0x{tyre:X} (wheel stride 0x{offsets["wheelStride"]:X}, tyre pointer 0x{offsets["tyrePointerOffset"]:X})"
+                                      : $"values {BitConverter.ToDouble(raw!, 0):G6} / {BitConverter.ToDouble(raw!, 8):G6} / {BitConverter.ToDouble(raw!, 16):G6}") + "\n");
+                }
+                catch (Exception e) when (e is MemoryAccessException or IOException or UnauthorizedAccessException) { }
             if (!wear.All(NodeWearValid)) snapshot.Skipped.Add(new[] { "FL", "FR", "RL", "RR" }[i] + " tyre tread wear (unexpected node values)");
         }
     }
@@ -1177,10 +1188,16 @@ public sealed class CarStateRestore : IDirectResetExtension
         _plan.Add(("brake thermal state", writes));
     }
 
+    // v0.12.3: the tyre gas is its own step (and watched after the restore, see GuardGas)
+    private readonly List<(ulong Address, byte[] Bytes)> _gas = [];
+    private string? _gasIssue;
+
     private void PrepareTyres(ulong physics)
     {
         var o = _snapshot.TyreOffsets;
         var writes = new List<(ulong, byte[], bool)>();
+        _gas.Clear();
+        _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
         foreach (var t in _snapshot.Tyres)
         {
             var wheel = physics + (ulong)t.Wheel * o["wheelStride"];
@@ -1223,13 +1240,63 @@ public sealed class CarStateRestore : IDirectResetExtension
             }
             writes.Add((tyre + o["tyreBulkTemperatureOffset"], t.Bulk, true));
             // the gas in the tyre (temperature and pressure), when this tyre model has it at the same place as at the save
-            if (t.Gas != null && CarStateService.ReadGas(m, physics, t.Wheel, tyre) != null)
-                writes.Add((tyre + CarStateService.GasOffset, t.Gas, true));
+            if (t.Gas != null)
+            {
+                if (CarStateService.ReadGas(m, physics, t.Wheel, tyre) != null) _gas.Add((tyre + CarStateService.GasOffset, t.Gas));
+                else _gasIssue ??= "the tyre model has it elsewhere now";
+            }
             for (var c = 0; c < t.Channels.Length; c++) writes.Add((wheel + _snapshot.TyreChannels[c], t.Channels[c], true));
         }
         try { foreach (var (address, bytes, _) in writes) _game.Memory.RequireWritableDataPage(address, bytes.Length); }
         catch (MemoryAccessException) { Skipped.Add("tyre temperatures (memory not writable)"); return; }
         _plan.Add(("tyre temperatures", writes));
+        if (_gas.Count == 4 && _gasIssue == null) _plan.Add(("tyre gas", _gas.Select(g => (g.Address, g.Bytes, true)).ToList()));
+        else { Skipped.Add("tyre gas (" + (_gasIssue ?? "incomplete") + ")"); _gas.Clear(); }
+    }
+
+    /// <summary>v0.12.3: right after the pits LMU may set the tyre gas (temperature and pressure) again just after the
+    /// restore. Watches the four tyres for a few seconds; when the gas temperature of a tyre falls clearly away from the
+    /// restored value (more than 1.5 K - driving changes it by tenths), all four are put back, at most twice. Returns
+    /// lines for the car-state log (what the gas did after the restore).</summary>
+    public List<string> GuardGas(TimeSpan duration, CancellationToken token)
+    {
+        var lines = new List<string>();
+        if (_gas.Count != 4 || !Restored.Contains("tyre gas"))
+        {
+            lines.Add("tyre gas not restored" + (Skipped.FirstOrDefault(s => s.StartsWith("tyre gas")) is string why ? ": " + why : ""));
+            return lines;
+        }
+        static string Fmt(byte[] b) => $"{BitConverter.ToDouble(b, 0):0.0} K {BitConverter.ToDouble(b, 8) / 1000:0.0} kPa";
+        lines.Add("tyre gas restored: " + string.Join(", ", _gas.Select((g, i) => new[] { "FL", "FR", "RL", "RR" }[i] + " " + Fmt(g.Bytes))));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double[] marks = [0.2, 0.5, 1, 2, 4];
+        int mark = 0, putBack = 0;
+        while (clock.Elapsed < duration && !token.IsCancellationRequested && !_game.Process.HasExited)
+        {
+            byte[][] now;
+            try { now = _gas.Select(g => _game.Memory.ReadBytes(g.Address, 24)).ToArray(); }
+            catch (MemoryAccessException) { lines.Add("tyre gas: the tyres can't be read any more (car rebuilt?)"); break; }
+            if (now.Any(b => !CarStateService.GasValid(b))) { lines.Add("tyre gas: the tyres hold something else now - stopped watching"); break; }
+            double s = clock.Elapsed.TotalSeconds;
+            if (mark < marks.Length && s >= marks[mark])
+            {
+                lines.Add($"  {s:0.0} s: " + string.Join(", ", now.Select(Fmt)));
+                mark++;
+            }
+            bool off = now.Where((b, i) => BitConverter.ToDouble(_gas[i].Bytes, 0) - BitConverter.ToDouble(b, 0) > 1.5).Any();
+            if (off && putBack < 2)
+            {
+                try
+                {
+                    foreach (var (address, bytes) in _gas) _game.Memory.WriteThermalValues(address, bytes);
+                    putBack++;
+                    lines.Add($"  {s:0.0} s: LMU set the tyre gas again - put back ({putBack})");
+                }
+                catch (MemoryAccessException e) { lines.Add("tyre gas: put back failed - " + e.Message); break; }
+            }
+            Thread.Sleep(50);
+        }
+        return lines;
     }
 
     /// <summary>Doubles that are 0 or of a physical size: a pointer read as a double is a tiny subnormal number.</summary>
