@@ -958,42 +958,56 @@ static DWORD WINAPI worker(void *) {
             return 0;
         }
     }
-    LONG64 now = GetTickCount64(), hb = ipc->heartbeat_ms;
-    if (ipc->stop || hb > now || now - hb > 2000) {
-        ipc->error = 106;
-        ipc->status = 4;
-        return 0;
-    }
-    status = MH_EnableHook(MH_ALL_HOOKS);
-    if (status != MH_OK) {
-        ipc->error = 400 + status;
-        ipc->status = 4;
-        return 0;
-    }
-    ipc->status = 2;
-    ULONGLONG started = GetTickCount64();
-    while (!ipc->stop) {
-        now = GetTickCount64();
-        hb = InterlockedCompareExchange64(&ipc->heartbeat_ms, 0, 0);
-        if (hb > now || now - hb > 2000 || (ULONGLONG)now - started > 120000)
-            break;
-        Sleep(20);
-    }
-    ipc->allow_observation = 0;
-    status = MH_DisableHook(MH_ALL_HOOKS);
-    if (status != MH_OK) {
-        ipc->error = 500 + status;
-        ipc->status = 5;
-        return 0;
-    }
-    for (int i = 0; i < 1; i++)
-        if (memcmp(targets[i], originals[i], 32)) {
-            ipc->error = 110 + i;
+    // Active Reset (pit test): sessions repeat. The module stays loaded with its hook created; each session of the app's
+    // runner (fresh heartbeat, stop = 0) enables it and the end of a session (stop, or no heartbeat for 2 s) disables
+    // it again. No time limit: the pit test observes a whole drive. The view of the mapping is kept for good, so the
+    // hook never sees it go away; a new runner opens the same mapping (the name stays while this module holds it).
+    LONG64 now, hb;
+    for (;;) {
+        for (;;) {
+            now = GetTickCount64();
+            hb = InterlockedCompareExchange64(&ipc->heartbeat_ms, 0, 0);
+            if (!ipc->stop && hb <= now && now - hb <= 2000)
+                break;
+            Sleep(100);
+        }
+        status = MH_EnableHook(MH_ALL_HOOKS);
+        if (status != MH_OK) {
+            ipc->error = 400 + status;
+            ipc->status = 4;
+            return 0;
+        }
+        ipc->status = 2;
+        while (!ipc->stop) {
+            now = GetTickCount64();
+            hb = InterlockedCompareExchange64(&ipc->heartbeat_ms, 0, 0);
+            if (hb > now || now - hb > 2000)
+                break;
+            Sleep(20);
+        }
+        ipc->allow_observation = 0;
+        status = MH_DisableHook(MH_ALL_HOOKS);
+        if (status != MH_OK) {
+            ipc->error = 500 + status;
             ipc->status = 5;
             return 0;
         }
-    ipc->status = 3;
-    return 0;
+        for (int i = 0; i < 1; i++)
+            if (memcmp(targets[i], originals[i], 32)) {
+                ipc->error = 110 + i;
+                ipc->status = 5;
+                return 0;
+            }
+        ipc->status = 3;
+        // a stopped session waits for the next runner to clear stop; one that lost its heartbeat for a new heartbeat
+        while (!ipc->stop) {
+            now = GetTickCount64();
+            hb = InterlockedCompareExchange64(&ipc->heartbeat_ms, 0, 0);
+            if (hb > now || now - hb > 2000)
+                break;
+            Sleep(100);
+        }
+    }
 }
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {

@@ -26,3 +26,7 @@ reference/
 # Support logs and local notes
 support-log.txt
 error.log
+third_party/sector-native/work-pit-probe/
+# pit test observer: built by the release workflow (Build-PitProbe.ps1)
+third_party/sector-runtime/bin/lmu-snapshot-observer-25661166-v28.dll
+third_party/sector-runtime/compatibility/pit-probe-v28.json

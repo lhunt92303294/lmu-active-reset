@@ -67,6 +67,11 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File third_party/sector-native/Build-SectorPack.ps1 -ZigPath $env:ZIG
 
+      # the read-only snapshot observer for the pit test (Settings -> Restore -> Pit test)
+      - name: Build the pit test observer
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File third_party/sector-native/Build-PitProbe.ps1 -ZigPath $env:ZIG
+
       - name: Build the program and the installer
         shell: pwsh
         env:
