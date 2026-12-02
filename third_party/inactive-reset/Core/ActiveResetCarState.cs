@@ -1218,6 +1218,8 @@ public sealed class CarStateRestore : IDirectResetExtension
     /// <summary>The contact check of every tyre at this restore (for the car-state log).</summary>
     public List<string> ModelReport { get; } = [];
     private readonly List<(ulong Address, byte[] Bytes)> _model = [];
+    // v0.12.9: the saved model's fields also with the switch off (GuardGas compares the tyres' model with them)
+    private readonly List<(ulong Address, byte[] Bytes)> _modelSaved = [];
 
     // v0.12.3: the tyre gas is its own step (and watched after the restore, see GuardGas)
     private readonly List<(ulong Address, byte[] Bytes)> _gas = [];
@@ -1230,6 +1232,7 @@ public sealed class CarStateRestore : IDirectResetExtension
         _gas.Clear();
         _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
         _model.Clear();
+        _modelSaved.Clear();
         var ranges = new List<(ulong Address, int Length)>();
         string? modelIssue = _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
         int touching = 0;
@@ -1289,6 +1292,7 @@ public sealed class CarStateRestore : IDirectResetExtension
                     touching += touch;
                     ModelReport.Add($"{w}: {pl.Fields.Count} model values, {touch} touch the contact data; {text}");
                     _model.AddRange(safe);
+                    _modelSaved.AddRange(safe);
                     ranges.AddRange(pl.Ranges);
                 }
             }
@@ -1331,6 +1335,9 @@ public sealed class CarStateRestore : IDirectResetExtension
         }
         static string Fmt(byte[] b) => $"{BitConverter.ToDouble(b, 0):0.0} K {BitConverter.ToDouble(b, 8) / 1000:0.0} kPa";
         lines.Add("tyre gas restored: " + string.Join(", ", _gas.Select((g, i) => new[] { "FL", "FR", "RL", "RR" }[i] + " " + Fmt(g.Bytes))));
+        bool modelWritten = TyreModel && Restored.Contains(ModelLabel) && _model.Count > 0;
+        if (_modelSaved.Count > 0)
+            try { lines.Add("  0.0 s: " + ModelTemps()); } catch (MemoryAccessException) { _modelSaved.Clear(); }
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double[] marks = [0.2, 0.5, 1, 2, 4];
         int mark = 0, putBack = 0;
@@ -1343,7 +1350,10 @@ public sealed class CarStateRestore : IDirectResetExtension
             double s = clock.Elapsed.TotalSeconds;
             if (mark < marks.Length && s >= marks[mark])
             {
-                lines.Add($"  {s:0.0} s: " + string.Join(", ", now.Select(Fmt)));
+                string model = "";
+                if (_modelSaved.Count > 0)
+                    try { model = " | " + ModelTemps(); } catch (MemoryAccessException) { _modelSaved.Clear(); }
+                lines.Add($"  {s:0.0} s: " + string.Join(", ", now.Select(Fmt)) + model);
                 mark++;
             }
             bool off = now.Where((b, i) => BitConverter.ToDouble(_gas[i].Bytes, 0) - BitConverter.ToDouble(b, 0) > 1.5).Any();
@@ -1351,15 +1361,37 @@ public sealed class CarStateRestore : IDirectResetExtension
             {
                 try
                 {
+                    string before = "";
+                    if (_modelSaved.Count > 0)
+                        try { before = " - " + ModelTemps(); } catch (MemoryAccessException) { _modelSaved.Clear(); }
+                    // v0.12.9: LMU sets the tyres again just after the restore; with the switch on, the model goes back too
+                    if (modelWritten) foreach (var (address, bytes) in _model) _game.Memory.WriteUnchecked(address, bytes);
                     foreach (var (address, bytes) in _gas) _game.Memory.WriteThermalValues(address, bytes);
                     putBack++;
-                    lines.Add($"  {s:0.0} s: LMU set the tyre gas again - put back ({putBack})");
+                    lines.Add($"  {s:0.0} s: LMU set the tyre gas again - put back ({putBack}){(modelWritten ? ", with the tyre model" : "")}{before}");
                 }
                 catch (MemoryAccessException e) { lines.Add("tyre gas: put back failed - " + e.Message); break; }
             }
             Thread.Sleep(50);
         }
         return lines;
+    }
+
+    /// <summary>v0.12.9: the mean layer temperature (K) of the tread nodes and of the inner / outer cells, saved vs now.
+    /// Layer fields are the 56-byte (tread node: layers + tread history) and 40-byte (cell) entries.</summary>
+    private string ModelTemps()
+    {
+        double sn = 0, sc = 0, nn = 0, nc = 0; int cn = 0, cc = 0;
+        foreach (var (address, bytes) in _modelSaved)
+        {
+            if (bytes.Length != 56 && bytes.Length != 40) continue;
+            var now = _game.Memory.ReadBytes(address, 40);
+            double a = 0, b = 0;
+            for (int i = 0; i < 5; i++) { a += BitConverter.ToDouble(bytes, i * 8); b += BitConverter.ToDouble(now, i * 8); }
+            if (bytes.Length == 56) { sn += a / 5; nn += b / 5; cn++; } else { sc += a / 5; nc += b / 5; cc++; }
+        }
+        if (cn == 0 || cc == 0) return "model: nothing to compare";
+        return $"model tread {nn / cn:0.0} K (saved {sn / cn:0.0}), cells {nc / cc:0.0} K (saved {sc / cc:0.0})";
     }
 
     /// <summary>Doubles that are 0 or of a physical size: a pointer read as a double is a tiny subnormal number.</summary>

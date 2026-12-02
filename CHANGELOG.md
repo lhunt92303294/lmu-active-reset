@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.12.9
+
+- **Tyre model after the pits, step 2.** In 0.12.8 the full tyre model was written and read back, yet the pressures fell
+  just as with the switch off. Right after the restore LMU sets the tyres again (the gas is put back twice); with the
+  switch on, the tyre model now goes back together with the gas each time.
+- The car-state log shows the tyre model's mean temperature (tread and inner / outer cells, saved vs now) next to the
+  tyre gas for four seconds after a restore through the pits, so the next log shows whether LMU resets the model.
+
 ## v0.12.8
 
 - **Tyre model check refined.** The 0.12.7 check showed the tyre contact records the position restore resets are the

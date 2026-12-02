@@ -1,4 +1,4 @@
-# LMU Active Reset v0.12.8 – Tutorial
+# LMU Active Reset v0.12.9 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.

@@ -227,3 +227,5 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     value that touches the contact data, and not at all when more than 10 would.
   v0.12.8: the contact records are the tread nodes (504 per tyre, stride 0x110, flags +0x60 / +0x67); Contact.Touches
     now tests the flag bytes and the cache end only, not the whole record list.
+  v0.12.9: GuardGas puts the tyre model back together with the gas (switch on) and logs the model's mean temperatures
+    (saved vs now) at every mark.
