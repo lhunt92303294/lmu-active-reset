@@ -1,4 +1,4 @@
-# LMU Active Reset v0.12.3 – Tutorial
+# LMU Active Reset v0.12.4 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -178,7 +178,8 @@ lap time for it); the next full lap is. To turn this off: **Restore → Restore 
 You can save a checkpoint, drive into the garage, change the setup and go back out to that same checkpoint:
 
 1. Save the checkpoint on track as usual.
-2. Drive to the pits / garage, change the setup (or fuel, tyres) and drive out again.
+2. Drive to the pits / garage, change the setup (or fuel) and drive out again. Fitting **new tyres** discards the
+   checkpoint: new tyres can't take the old ones' state, so save a new checkpoint after a tyre change.
 3. Press **Restore** once you are driving. The Checkpoint card shows *From before the pits*. If you press it during
    LMU's countdown after leaving the garage (when LMU still holds the brakes), the restore waits until the countdown is over.
 

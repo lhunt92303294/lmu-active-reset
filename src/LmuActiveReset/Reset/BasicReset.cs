@@ -564,6 +564,14 @@ public sealed class BasicReset
                 DropCheckpoint();
                 return new(false, "The checkpoint from before the pits belongs to another session, track or car. Save a new checkpoint.");
             }
+            // v0.12.4: new tyres were fitted in the pits (a tyre has more rubber than at the save - driving only ever takes
+            // it away). The new tyres' state can't be made the old ones', so the checkpoint is discarded.
+            if (car != null && check.ReadCar() is { } tyresNow && car.Telemetry.Wear.Length == 4 &&
+                Enumerable.Range(0, 4).Any(i => tyresNow.Wear[i] > car.Telemetry.Wear[i] + 0.00005))
+            {
+                DropCheckpoint();
+                return new(false, "New tyres were fitted in the pits, so the checkpoint from before the pits was discarded. Save a new checkpoint.");
+            }
         }
         var menu = Menu();
         menu.RequirePracticeAsync().GetAwaiter().GetResult();

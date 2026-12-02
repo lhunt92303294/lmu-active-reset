@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.12.4
+
+- **New tyres in the pits discard the checkpoint.** A restore after a pit stop with new tyres left the tyre pressures
+  low: the new tyres are cold inside, and the restored tyre gas lost its heat to them within a second. Kept (worn)
+  tyres restore correctly. So when new tyres were fitted since the save (a tyre has more rubber than at the save), the
+  checkpoint from before the pits is discarded and the app asks for a new one.
+
 ## v0.12.3
 
 - **Tyre pressures after the pits (second try).** The first restore after the pits still left the pressures low.
