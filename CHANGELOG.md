@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.12.5
+
+- **Tyre pressures after the pits (third try): the whole tyre thermal model.** The pressures still dropped after a
+  restore when the tyres had cooled down in the pits or were new: only part of each tyre's temperature model came
+  back, and the restored hot tyre gas lost its heat to the parts that stayed cold. The restore now puts back the whole
+  model the way Sector's exact restore does - for every tyre all 72 slices with their tread, inner and outer cells -
+  before the tyre gas. Works with kept, cooled and new tyres.
+- Fitting new tyres no longer discards the checkpoint (0.12.4).
+
 ## v0.12.4
 
 - **New tyres in the pits discard the checkpoint.** A restore after a pit stop with new tyres left the tyre pressures

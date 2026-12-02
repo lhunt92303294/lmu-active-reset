@@ -211,3 +211,11 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     The learned tyre pressure values of patch 28 are gone (display copies / derived values, never an exact match).
   v0.12.3: the tyre gas is its own restore step ("tyre gas") and CarStateRestore.GuardGas watches it for 4.5 s after
     a restore, putting it back (max. twice) when LMU sets it again right after the pits; both are logged to car-state.log.
+
+30. Tyre thermal model (v0.12.5)
+  ActiveResetTyreCells.cs: the restored tyre gas fell back within a second after the pits when the tyres had cooled
+    there (or were new), because only part of the tyre's thermal model came back. Now all of it, as Sector's exact
+    restore writes it: per tyre 72 rows x (7 tread nodes: layers, tread history, coefficients, +0x100; inner and outer
+    cell: layers, coefficients), saved by row and written by row into the tyre model there is now (also a new one),
+    before the gas. Only where the tyre's cell table is exactly where Sector's reader expects it.
+  (v0.12.4 discarded the checkpoint after new tyres; v0.12.5 restores the tyres instead.)

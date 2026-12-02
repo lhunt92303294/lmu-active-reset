@@ -642,6 +642,9 @@ public sealed class CarStateSnapshot
         /// it to the garage values and the pressure (computed from it) stayed about 4 kPa low after a restore while every
         /// other tyre temperature came back. Sector's exact restore writes the same three fields.</summary>
         public byte[]? Gas { get; init; }
+
+        /// <summary>Active Reset patch 30 (v0.12.5): the tyre's full thermal model (TyreCells.Data), null = not found.</summary>
+        public byte[]? Cells { get; init; }
     }
 
     internal List<Value> Values { get; } = [];
@@ -682,6 +685,7 @@ public sealed class CarStateSnapshot
                 ["wheel"] = t.Wheel, ["nodes"] = new JsonArray(t.NodeBytes.Select(n => (JsonNode)B(n)).ToArray()),
                 ["wear"] = t.NodeWear == null ? null : new JsonArray(t.NodeWear.Select(n => (JsonNode)B(n)).ToArray()),
                 ["gas"] = t.Gas == null ? null : B(t.Gas),
+                ["cells"] = t.Cells == null ? null : B(t.Cells),
                 ["bulk"] = B(t.Bulk), ["channels"] = new JsonArray(t.Channels.Select(c => (JsonNode)B(c)).ToArray()),
                 ["surface"] = t.Surface, ["carcass"] = t.Carcass,
             }).ToArray()),
@@ -728,7 +732,8 @@ public sealed class CarStateSnapshot
                 var nodes = t!["nodes"]!.AsArray().Select(B).ToArray();
                 snapshot.Tyres.Add(new(t["wheel"]!.GetValue<int>(), 0, 0, new ulong[nodes.Length], nodes, B(t["bulk"]),
                     t["channels"]!.AsArray().Select(B).ToArray(), t["surface"]!.GetValue<double>(), t["carcass"]!.GetValue<double>())
-                { NodeWear = t["wear"] is JsonArray w ? w.Select(B).ToArray() : null, Gas = t["gas"] is JsonNode g ? B(g) : null });
+                { NodeWear = t["wear"] is JsonArray w ? w.Select(B).ToArray() : null, Gas = t["gas"] is JsonNode g ? B(g) : null,
+                  Cells = t["cells"] is JsonNode c ? B(c) : null });
             }
             if (snapshot.Tyres.Count != 4 || snapshot.TyreChannels.Length == 0) snapshot.Tyres.Clear();
             foreach (var b in root["brakes"]!.AsArray())
@@ -1051,10 +1056,16 @@ public sealed partial class CarStateService : IDisposable
             var raw = m.ReadBytes(table, count * 8);
             var nodes = Enumerable.Range(0, count).Select(n => BitConverter.ToUInt64(raw, n * 8)).ToArray();
             var wear = nodes.Select(n => m.ReadBytes(n + NodeWearOffset, 8)).ToArray();
+            var gas = ReadGas(m, physics, i, tyre);
+            string cellsWhy = "";
+            var cells = gas != null ? TyreCells.Read(m, tyre, out cellsWhy) : null;
+            if (gas != null && cells == null)
+                try { File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} tyre thermal model not taken ({new[] { "FL", "FR", "RL", "RR" }[i]}): {cellsWhy}\n"); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             snapshot.Tyres.Add(new(i, tyre, table, nodes, nodes.Select(n => m.ReadBytes(n, 40)).ToArray(),
                 m.ReadBytes(tyre + offsets["tyreBulkTemperatureOffset"], 8),
                 channels.Select(c => m.ReadBytes(wheel + c, 8)).ToArray(), t.SurfaceCelsius[i], t.CarcassCelsius[i])
-            { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = ReadGas(m, physics, i, tyre) });
+            { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = gas, Cells = cells?.Data });
             if (snapshot.Tyres[^1].Gas == null)
                 try
                 {
@@ -1198,6 +1209,8 @@ public sealed class CarStateRestore : IDirectResetExtension
         var writes = new List<(ulong, byte[], bool)>();
         _gas.Clear();
         _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
+        var model = new List<(ulong, byte[], bool)>();
+        string? modelIssue = _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
         foreach (var t in _snapshot.Tyres)
         {
             var wheel = physics + (ulong)t.Wheel * o["wheelStride"];
@@ -1240,6 +1253,12 @@ public sealed class CarStateRestore : IDirectResetExtension
             }
             writes.Add((tyre + o["tyreBulkTemperatureOffset"], t.Bulk, true));
             // the gas in the tyre (temperature and pressure), when this tyre model has it at the same place as at the save
+            if (t.Cells != null && modelIssue == null)
+            {
+                var planned = new TyreCells { Data = t.Cells }.Plan(m, tyre, out var why);
+                if (planned == null) modelIssue = why;
+                else model.AddRange(planned.Select(p => (p.Address, p.Bytes, true)));
+            }
             if (t.Gas != null)
             {
                 if (CarStateService.ReadGas(m, physics, t.Wheel, tyre) != null) _gas.Add((tyre + CarStateService.GasOffset, t.Gas));
@@ -1250,6 +1269,13 @@ public sealed class CarStateRestore : IDirectResetExtension
         try { foreach (var (address, bytes, _) in writes) _game.Memory.RequireWritableDataPage(address, bytes.Length); }
         catch (MemoryAccessException) { Skipped.Add("tyre temperatures (memory not writable)"); return; }
         _plan.Add(("tyre temperatures", writes));
+        // the whole thermal model (tread nodes, inner and outer cells) before the gas, so the gas sits in a hot tyre
+        if (modelIssue == null && model.Count == 12)
+        {
+            try { foreach (var (address, bytes, _) in model) _game.Memory.RequireWritableDataPage(address, bytes.Length); _plan.Add(("tyre thermal model", model)); }
+            catch (MemoryAccessException) { Skipped.Add("tyre thermal model (memory not writable)"); }
+        }
+        else Skipped.Add("tyre thermal model (" + (modelIssue ?? "incomplete") + ")");
         if (_gas.Count == 4 && _gasIssue == null) _plan.Add(("tyre gas", _gas.Select(g => (g.Address, g.Bytes, true)).ToList()));
         else { Skipped.Add("tyre gas (" + (_gasIssue ?? "incomplete") + ")"); _gas.Clear(); }
     }
