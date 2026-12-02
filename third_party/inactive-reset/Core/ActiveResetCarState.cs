@@ -1060,10 +1060,10 @@ public sealed partial class CarStateService : IDisposable
                 {
                     // diagnostics (v0.12.3): why the tyre gas was not taken
                     ulong path = m.ReadUInt64(physics + SectorWheelBase + (ulong)i * SectorWheelStride + SectorTyrePointer);
-                    var raw = path == tyre ? m.ReadBytes(tyre + GasOffset, 24) : null;
+                    var gasNow = path == tyre ? m.ReadBytes(tyre + GasOffset, 24) : null;
                     File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} tyre gas not taken ({new[] { "FL", "FR", "RL", "RR" }[i]}): " +
                         (path != tyre ? $"Sector's path leads to 0x{path:X}, the tyre model is 0x{tyre:X} (wheel stride 0x{offsets["wheelStride"]:X}, tyre pointer 0x{offsets["tyrePointerOffset"]:X})"
-                                      : $"values {BitConverter.ToDouble(raw!, 0):G6} / {BitConverter.ToDouble(raw!, 8):G6} / {BitConverter.ToDouble(raw!, 16):G6}") + "\n");
+                                      : $"values {BitConverter.ToDouble(gasNow!, 0):G6} / {BitConverter.ToDouble(gasNow!, 8):G6} / {BitConverter.ToDouble(gasNow!, 16):G6}") + "\n");
                 }
                 catch (Exception e) when (e is MemoryAccessException or IOException or UnauthorizedAccessException) { }
             if (!wear.All(NodeWearValid)) snapshot.Skipped.Add(new[] { "FL", "FR", "RL", "RR" }[i] + " tyre tread wear (unexpected node values)");
