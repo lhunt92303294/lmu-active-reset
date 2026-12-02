@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.12.2
+
+- **Tyre pressures after the pits, fixed.** The pit test found it: each tyre keeps its gas temperature and pressure
+  in its own state, LMU resets them in the pits, and the restore didn't put them back - so the pressure came back
+  about 4 kPa low (and kept settling) while every tyre temperature was right. The app now saves and restores the tyre
+  gas with the tyre temperatures. The learned tyre pressure values of 0.11.8 are gone (they were display copies).
+- The pit test (Restore → Options) is still in this version.
+
 ## v0.12.1
 
 - **Pit test fixed (test version).** With the pit test on, Active Reset refused to start ("Another Active Reset

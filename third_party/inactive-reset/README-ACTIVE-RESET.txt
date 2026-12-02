@@ -202,3 +202,10 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     came back. Learned like the battery (memory = k * pressure + b, from three samples at clearly different pressures, so
     Pa / kPa / psi / bar and gauge / absolute all fit); the other wheels are predicted from the wheel stride; saved with
     the checkpoint and written back like the other car values.
+
+29. Tyre gas state (v0.12.2)
+  TyreThermal.Gas: the pit test showed tyre+0xFB0 (gas temperature, K), +0xFB8 (absolute pressure, Pa) and +0xFC0 (its
+    running temperature) are set to garage values in the pits and were not restored, so the pressure came back about
+    4 kPa low after a restore through the pits. Saved and written back with the tyre temperatures, only when Sector's
+    path (physics+0x618+wheel*0x6B0 -> +0x3E8) leads to the tyre model the engine found and the values are physical.
+    The learned tyre pressure values of patch 28 are gone (display copies / derived values, never an exact match).

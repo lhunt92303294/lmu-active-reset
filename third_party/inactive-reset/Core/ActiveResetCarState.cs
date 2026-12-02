@@ -32,13 +32,9 @@ public sealed record CarQuantity(string Id, string Label, CarQuantityKind Kind, 
             CarQuantityKind.Temperature, 15, 3, 80, t => t.BrakeCelsius[i])),
         .. Enumerable.Range(0, 4).Select(i => new CarQuantity("wear" + i, Wheels[i] + " tyre wear",
             CarQuantityKind.Proportional, 0.002, 0.00002, 0.003, t => t.Wear[i])),
-        // Active Reset patch 28 (v0.11.8): tyre pressure (kPa). After a restore through the pits the pressures stayed at
-        // what LMU had set in the garage (about 8 kPa low on a GT3 at Silverstone) even though the tyre temperatures came
-        // back. Learned like the battery: memory = k * pressure + b (Pa / kPa / psi / bar, gauge or absolute) from three
-        // samples at clearly different pressures; places that follow it (also an air temperature, if LMU keeps one) are
-        // all written back.
-        .. Enumerable.Range(0, 4).Select(i => new CarQuantity("tyrepress" + i, Wheels[i] + " tyre pressure",
-            CarQuantityKind.Proportional, 1.0, 0.25, 2.5, t => t.TyrePressure?[i] ?? double.NaN)),
+        // (v0.11.8 learned the tyre pressures here; v0.12.2 restores the tyre's gas state instead - TyreThermal.Gas - because
+        // LMU computes the pressure from it: the places that followed the reported pressure were display copies or
+        // derived values that never matched exactly.)
     ];
 
     /// <summary>Active Reset patch 19 (v0.10.1): values that hold by themselves once written (unlike the brake and tyre values,
@@ -415,7 +411,7 @@ public sealed class CarStateLearner
                         continue;
                     }
                     if (Math.Abs(now - p.BaseValue) < q.MinChange) continue;
-                    if (q.Id is "battery" or "energy" || q.Id.StartsWith("tyrepress", StringComparison.Ordinal))
+                    if (q.Id is "battery" or "energy")
                     {
                         // the battery may be kept as energy with an offset: memory = k * fraction + b, found from three
                         // samples at three different charge levels (a straight line through all three). Active Reset patch
@@ -490,7 +486,7 @@ public sealed class CarStateLearner
     {
         if (WheelStride <= 0) return false;
         var changed = false;
-        foreach (var kind in new[] { "brake", "wear", "pressure", "tyrepress" })
+        foreach (var kind in new[] { "brake", "wear", "pressure" })
             for (var a = 0; a < 4; a++)
                 for (var b = a + 1; b < 4; b++)
                 {
@@ -515,7 +511,7 @@ public sealed class CarStateLearner
     private List<CarSlot> Predict(CarQuantity q)
     {
         var result = new List<CarSlot>();
-        var m = System.Text.RegularExpressions.Regex.Match(q.Id, @"^(brake|wear|pressure|tyrepress)([0-3])$");
+        var m = System.Text.RegularExpressions.Regex.Match(q.Id, @"^(brake|wear|pressure)([0-3])$");
         if (!m.Success) return result;
         string kind = m.Groups[1].Value;
         int wheel = int.Parse(m.Groups[2].Value);
@@ -640,6 +636,12 @@ public sealed class CarStateSnapshot
         /// from these every update (Steam 25661166 EE4F60: wear = 1 - sum((row+0x68 - node+0x30) * row+0x70)), so writing
         /// the reported wear alone does not hold.</summary>
         public byte[][]? NodeWear { get; init; }
+
+        /// <summary>Active Reset patch 29 (v0.12.2): the tyre's gas state (tyre+0xFB0 gas temperature K, +0xFB8 absolute
+        /// pressure Pa, +0xFC0 its running temperature), null = not found. The pit test showed it: after the pits LMU sets
+        /// it to the garage values and the pressure (computed from it) stayed about 4 kPa low after a restore while every
+        /// other tyre temperature came back. Sector's exact restore writes the same three fields.</summary>
+        public byte[]? Gas { get; init; }
     }
 
     internal List<Value> Values { get; } = [];
@@ -679,6 +681,7 @@ public sealed class CarStateSnapshot
             {
                 ["wheel"] = t.Wheel, ["nodes"] = new JsonArray(t.NodeBytes.Select(n => (JsonNode)B(n)).ToArray()),
                 ["wear"] = t.NodeWear == null ? null : new JsonArray(t.NodeWear.Select(n => (JsonNode)B(n)).ToArray()),
+                ["gas"] = t.Gas == null ? null : B(t.Gas),
                 ["bulk"] = B(t.Bulk), ["channels"] = new JsonArray(t.Channels.Select(c => (JsonNode)B(c)).ToArray()),
                 ["surface"] = t.Surface, ["carcass"] = t.Carcass,
             }).ToArray()),
@@ -725,7 +728,7 @@ public sealed class CarStateSnapshot
                 var nodes = t!["nodes"]!.AsArray().Select(B).ToArray();
                 snapshot.Tyres.Add(new(t["wheel"]!.GetValue<int>(), 0, 0, new ulong[nodes.Length], nodes, B(t["bulk"]),
                     t["channels"]!.AsArray().Select(B).ToArray(), t["surface"]!.GetValue<double>(), t["carcass"]!.GetValue<double>())
-                { NodeWear = t["wear"] is JsonArray w ? w.Select(B).ToArray() : null });
+                { NodeWear = t["wear"] is JsonArray w ? w.Select(B).ToArray() : null, Gas = t["gas"] is JsonNode g ? B(g) : null });
             }
             if (snapshot.Tyres.Count != 4 || snapshot.TyreChannels.Length == 0) snapshot.Tyres.Clear();
             foreach (var b in root["brakes"]!.AsArray())
@@ -989,6 +992,31 @@ public sealed partial class CarStateService : IDisposable
     // Active Reset patch 10 (v0.9.9): tread node + 0x30 = rubber left on that node (the same in build 7f23b14c: node fields below
     // 0x60 did not move). A plain positive value; anything else and tyre wear is left to the reported-value copies.
     internal const int NodeWearOffset = 0x30;
+
+    // Active Reset patch 29 (v0.12.2): the tyre's gas state (see TyreThermal.Gas). Sector's offsets on its LMU build
+    // (vehicle_restore_plan.c: tire+0xFB0 / 0xFB8 / 0xFC0; tyre = physics+0x618+wheel*0x6B0 -> +0x3E8). Used only when that
+    // path leads to the very tyre model the engine found itself and the values are physical, so other builds skip it.
+    internal const ulong GasOffset = 0xFB0;
+    private const ulong SectorWheelBase = 0x618, SectorWheelStride = 0x6B0, SectorTyrePointer = 0x3E8;
+
+    internal static bool GasValid(byte[] b)
+    {
+        if (b.Length != 24) return false;
+        double t = BitConverter.ToDouble(b, 0), p = BitConverter.ToDouble(b, 8), run = BitConverter.ToDouble(b, 16);
+        return t is > 200 and < 600 && p is > 50_000 and < 1_000_000 && run is > 200 and < 600;
+    }
+
+    /// <summary>The tyre's gas state, or null when Sector's path does not lead to this tyre model (another LMU build).</summary>
+    internal static byte[]? ReadGas(ProcessMemory m, ulong physics, int wheel, ulong tyre)
+    {
+        try
+        {
+            if (m.ReadUInt64(physics + SectorWheelBase + (ulong)wheel * SectorWheelStride + SectorTyrePointer) != tyre) return null;
+            var gas = m.ReadBytes(tyre + GasOffset, 24);
+            return GasValid(gas) ? gas : null;
+        }
+        catch (Exception e) when (e is MemoryAccessException or GateException) { return null; }
+    }
     internal static bool NodeWearValid(byte[] bytes)
     {
         var v = BitConverter.ToDouble(bytes, 0);
@@ -1026,7 +1054,7 @@ public sealed partial class CarStateService : IDisposable
             snapshot.Tyres.Add(new(i, tyre, table, nodes, nodes.Select(n => m.ReadBytes(n, 40)).ToArray(),
                 m.ReadBytes(tyre + offsets["tyreBulkTemperatureOffset"], 8),
                 channels.Select(c => m.ReadBytes(wheel + c, 8)).ToArray(), t.SurfaceCelsius[i], t.CarcassCelsius[i])
-            { NodeWear = wear.All(NodeWearValid) ? wear : null });
+            { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = ReadGas(m, physics, i, tyre) });
             if (!wear.All(NodeWearValid)) snapshot.Skipped.Add(new[] { "FL", "FR", "RL", "RR" }[i] + " tyre tread wear (unexpected node values)");
         }
     }
@@ -1194,6 +1222,9 @@ public sealed class CarStateRestore : IDirectResetExtension
                 else Skipped.Add("tyre tread wear (the tyre model looks different now)");
             }
             writes.Add((tyre + o["tyreBulkTemperatureOffset"], t.Bulk, true));
+            // the gas in the tyre (temperature and pressure), when this tyre model has it at the same place as at the save
+            if (t.Gas != null && CarStateService.ReadGas(m, physics, t.Wheel, tyre) != null)
+                writes.Add((tyre + CarStateService.GasOffset, t.Gas, true));
             for (var c = 0; c < t.Channels.Length; c++) writes.Add((wheel + _snapshot.TyreChannels[c], t.Channels[c], true));
         }
         try { foreach (var (address, bytes, _) in writes) _game.Memory.RequireWritableDataPage(address, bytes.Length); }
