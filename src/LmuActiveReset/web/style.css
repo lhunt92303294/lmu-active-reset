@@ -534,3 +534,18 @@ body { font-variant-numeric: tabular-nums; }
 .swatch i { width: 18px; height: 18px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 2px var(--panel2), 0 0 0 3px color-mix(in srgb, var(--sw) 60%, transparent); }
 .swatch:hover { color: var(--text); border-color: var(--line2); }
 .swatch.active { color: var(--text); border-color: var(--sw); background: color-mix(in srgb, var(--sw) 14%, var(--panel2)); }
+
+/* update card (bottom right) */
+#updateBar { position: fixed; right: 20px; bottom: 20px; z-index: 60; width: 340px; max-width: calc(100vw - 40px);
+  background: var(--panel); border: 1px solid var(--line2); border-left: 4px solid var(--accent); border-radius: 14px;
+  padding: 14px 16px; box-shadow: var(--shadow); animation: pop .18s ease-out; }
+#updateBar[hidden] { display: none; }
+#updateBar p { margin: 6px 0 0; color: var(--muted); }
+#updateBar p b { color: var(--text); }
+.update-head { display: flex; align-items: center; gap: 8px; color: var(--accent-text); }
+.update-head b { color: var(--text); }
+.update-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.update-progress { height: 6px; border-radius: 99px; background: var(--panel2); margin-top: 10px; overflow: hidden; }
+.update-progress i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .3s; }
+.update-error { color: var(--bad) !important; }
+.update-notes { white-space: pre-wrap; max-height: 50vh; overflow: auto; line-height: 1.5; }

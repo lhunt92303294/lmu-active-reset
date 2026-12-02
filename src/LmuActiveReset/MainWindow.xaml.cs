@@ -109,6 +109,8 @@ public partial class MainWindow : Window
         core.NewWindowRequested += (_, a) => a.Handled = true;
 
         _host = new WebHost(core, Dispatcher);
+        // the new setup is running: close (Active Reset detaches from LMU first), the setup waits for that
+        _host.Updates.CloseApp = () => Dispatcher.BeginInvoke(() => Close());
         // wheel and button-box buttons for Active Reset (Raw Input, also while LMU is the active window)
         try
         {

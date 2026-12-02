@@ -9,11 +9,13 @@ public sealed class Api
 {
     private readonly AppState _st;
     private readonly ResetController _reset;
+    private readonly Updater _updates;
 
-    public Api(AppState state, ResetController reset)
+    public Api(AppState state, ResetController reset, Updater updates)
     {
         _st = state;
         _reset = reset;
+        _updates = updates;
     }
 
     private static Dictionary<string, object?> Empty() => new();
@@ -27,6 +29,9 @@ public sealed class Api
         {
             case "state": return _st.View();
             case "ping": return new Dictionary<string, object?> { ["ok"] = true };
+            case "update/state": return _updates.View();
+            case "update/check": _updates.CheckSoon(true); return _updates.View();
+            case "update/install": _updates.Install(); return _updates.View();
             case "fs": return _st.ListDir(J.Str(J.Get(b, "path")), J.Bool(J.Get(b, "show_all")), J.Str(J.Get(b, "kind")));
             case "settings": _st.UpdateSettings(b); return Empty();
             case "log": return AppState.OpenLogFolder();

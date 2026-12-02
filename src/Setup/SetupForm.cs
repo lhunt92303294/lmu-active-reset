@@ -33,6 +33,9 @@ namespace LmuActiveReset.Setup
         private readonly PictureBox _logo;
         private readonly Label _folderLabel, _keep;
         private bool _busy, _done, _noOptions;
+
+        /// <summary>Started by the app's "Install update" button (/update): runs the update by itself.</summary>
+        public bool AutoUpdate { get; set; }
         private int _lineY;
 
         /// <summary>Screen scale (1 = 96 dpi). Measured from the screen itself: on .NET Framework DeviceDpi stays 96
@@ -138,6 +141,18 @@ namespace LmuActiveReset.Setup
             ResumeLayout(false);
             FormClosing += (s, e) => { if (_busy) e.Cancel = true; };
             if (_quiet) Shown += async (s, e) => await PrimaryAsync();
+            else Shown += async (s, e) =>
+            {
+                if (!AutoUpdate || _existing == null || !_primary.Enabled) return;
+                // keep the desktop shortcut as it is, wait (max. 60 s) until the app has closed, then update
+                _desktop.Checked = File.Exists(Installer.DesktopShortcut);
+                _primary.Enabled = _secondary.Enabled = false;
+                _status.Text = "Waiting for " + Installer.AppName + " to close…";
+                for (int i = 0; i < 240 && Installer.AppRunning(); i++) await Task.Delay(250);
+                _status.Text = "";
+                _primary.Enabled = _secondary.Enabled = true;
+                await PrimaryAsync();
+            };
         }
 
         private CheckBox Check(string text, bool on) => new CheckBox

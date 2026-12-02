@@ -14,6 +14,9 @@ public sealed class AppState
     private readonly JsonObject _cfg;
     private string _theme;
     private string _accent;
+    private bool _updateCheck;
+    private readonly Updater _updates;
+    private readonly System.Threading.Timer _updateTimer;
 
     /// <summary>Accent colours for Settings -> Appearance (the web page has the matching CSS) and the overlay's save colour.</summary>
     public static readonly string[] Accents = ["cyan", "red", "orange", "green", "pink"];
@@ -22,13 +25,17 @@ public sealed class AppState
 
     private static string ConfigPath => Path.Combine(AppInfo.ConfigDir, "config.json");
 
-    public AppState()
+    public AppState(Updater updates)
     {
+        _updates = updates;
         // keys this app does not know are kept as they are
         _cfg = J.LoadFile(ConfigPath);
         _theme = J.Str(J.Get(_cfg, "theme"), "dark") == "light" ? "light" : "dark";
         _accent = Accent(J.Str(J.Get(_cfg, "accent"), "cyan"));
         StatusOverlay.SetAccent(_accent);
+        _updateCheck = J.Get(_cfg, "update_check") is not { } u || J.Bool(u);
+        // shortly after the start, then every half hour (the updater itself asks GitHub at most every six hours)
+        _updateTimer = new System.Threading.Timer(_ => { if (_updateCheck) _updates.CheckSoon(false); }, null, 4000, 30 * 60 * 1000);
     }
 
     public Dictionary<string, object?> View()
@@ -37,7 +44,8 @@ public sealed class AppState
             return new Dictionary<string, object?>
             {
                 ["app"] = AppInfo.Name, ["short_name"] = AppInfo.ShortName, ["version"] = AppInfo.Version, ["author"] = AppInfo.Author,
-                ["settings"] = new Dictionary<string, object?> { ["theme"] = _theme, ["accent"] = _accent },
+                ["settings"] = new Dictionary<string, object?> { ["theme"] = _theme, ["accent"] = _accent, ["update_check"] = _updateCheck },
+                ["update"] = _updates.View(),
             };
     }
 
@@ -49,7 +57,13 @@ public sealed class AppState
             {
                 if (k == "theme") _theme = J.Str(node) == "light" ? "light" : "dark";
                 if (k == "accent") _accent = Accent(J.Str(node));
+                if (k == "update_check")
+                {
+                    _updateCheck = J.Bool(node);
+                    if (_updateCheck) _updates.CheckSoon(false);
+                }
             }
+            _cfg["update_check"] = _updateCheck;
             _cfg["theme"] = _theme;
             _cfg["accent"] = _accent;
             StatusOverlay.SetAccent(_accent);

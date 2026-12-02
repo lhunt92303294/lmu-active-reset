@@ -20,6 +20,8 @@ namespace LmuActiveReset.Setup
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool quiet = args.Any(a => a.Equals("/quiet", StringComparison.OrdinalIgnoreCase));
+            // /update: started by the app's update button - waits for the app to close, then updates with the same options
+            bool update = args.Any(a => a.Equals("/update", StringComparison.OrdinalIgnoreCase));
             int u = Array.FindIndex(args, a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase));
             try
             {
@@ -36,7 +38,7 @@ namespace LmuActiveReset.Setup
                     Application.Run(new SetupForm(true, dir, quiet));
                     return 0;
                 }
-                Application.Run(new SetupForm(false, null, quiet));
+                Application.Run(new SetupForm(false, null, quiet) { AutoUpdate = update && !quiet });
                 return 0;
             }
             catch (Exception e)

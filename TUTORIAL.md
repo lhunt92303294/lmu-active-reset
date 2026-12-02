@@ -30,6 +30,10 @@ Le Mans Ultimate folder, help & support, About) and goes back again. The **sun /
 between the dark and the light theme. Under **Settings → Appearance** you can also pick the accent colour: Cyan,
 Red, Orange, Green or Pink.
 
+The app looks for a new version by itself. When there is one, a card bottom right offers **Install update**: the app
+closes, the new version is installed and starts again with your settings. **Settings → About → Check for updates**
+checks right away.
+
 Your settings are kept in `%APPDATA%\LMU Active Reset\` (`reset.json` for Active Reset, `config.json` for the
 theme and accent colour).
 
@@ -167,7 +171,7 @@ About the position restore:
 Restoring to a checkpoint before the start/finish line and crossing it again would make LMU count that lap again. The
 app puts LMU's lap counter back to the lap of the checkpoint after every restore, and keeps the time into the lap as it
 was at the save - so the standings show the laps you really drove. The lap after a restore is not timed (LMU shows no
-lap time for it); the next full lap is. To turn this off: **Restore → Keep LMU's lap count right**.
+lap time for it); the next full lap is. To turn this off: **Restore → Restore the lap counter**.
 
 ### Through the pits (setup changes)
 

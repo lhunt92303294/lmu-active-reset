@@ -28,15 +28,18 @@ public sealed class WebHost
     /// <summary>The Active Reset part (started with the window, idle until it is switched on).</summary>
     public ResetController Reset { get; }
 
+    /// <summary>The update checker (GitHub releases).</summary>
+    public Updater Updates { get; } = new();
+
     public WebHost(CoreWebView2 core, Dispatcher ui)
     {
         _core = core;
         _ui = ui;
         _token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         _webDir = Path.Combine(AppInfo.AppDir, "web");
-        _state = new AppState();
+        _state = new AppState(Updates);
         Reset = new ResetController();
-        _api = new Api(_state, Reset);
+        _api = new Api(_state, Reset, Updates);
         core.AddWebResourceRequestedFilter(Origin + "/*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += OnRequest;
     }

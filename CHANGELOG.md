@@ -4,6 +4,11 @@ Newest first.
 
 ## v0.11.6
 
+- **Updates inside the app.** The app checks GitHub for a new version (at the start and every few hours; Settings →
+  Appearance can switch that off, About has *Check for updates*). A card shows the new version with *What's new* and
+  *Install update*: the setup is downloaded and checked, the app closes and the new version is installed and started
+  with your settings and shortcuts as they were.
+- The lap counter option is now called *Restore → Restore the lap counter*.
 - **Virtual energy kept after a track change.** LMU stores virtual energy in Joules, and how many Joules make 100 %
   differs per track and session. The learned places then stopped matching, so checkpoints left the virtual energy out
   until it was learned again. The app now spots that every place moved by the same factor and adjusts to it straight

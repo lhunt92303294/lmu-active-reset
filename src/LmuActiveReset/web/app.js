@@ -105,6 +105,46 @@ const UI = { section: 'reset', tab: 'reset-home', resetTab: 'reset-home', settin
 async function refresh() {
   S = await api('state');
   renderChrome();
+  renderUpdate(S.update);
+}
+
+/* ------------------------------------------------------------------ updates (GitHub releases) */
+let updateHidden = '';                 // "Later" hides the card for that version until the app restarts
+let updatePoll = null;
+const fmtMB = n => (n / 1048576).toFixed(1) + ' MB';
+function showNotes(u) {
+  openModal('What\'s new in ' + u.version, h('div', { class: 'update-notes' }, u.notes || 'No release notes.'),
+    [h('button', { class: 'btn primary', onclick: () => { $('#modal-root').replaceChildren(); installUpdate(); } }, ic('download'), 'Install update')]);
+}
+async function installUpdate() {
+  try { renderUpdate(await api('update/install', {})); }
+  catch (e) { toast(e.message, 'error'); }
+}
+async function pollUpdate() {
+  try { const u = await api('update/state'); if (S) S.update = u; renderUpdate(u); } catch (e) { /* ignore */ }
+}
+function renderUpdate(u) {
+  const bar = $('#updateBar');
+  if (!bar || !u) return;
+  const busy = u.status === 'downloading' || u.status === 'starting' || u.status === 'checking';
+  clearTimeout(updatePoll);
+  updatePoll = setTimeout(pollUpdate, busy ? 400 : 60000);
+  if (UI.tab === 'settings-about' && $('#pane-settings-about').childElementCount) renderSettingsAbout();
+  const show = (u.status === 'available' && updateHidden !== u.version) || u.status === 'downloading' || u.status === 'starting';
+  bar.hidden = !show;
+  if (!show) return;
+  const pct = u.size > 0 ? Math.min(100, Math.round(100 * u.done / u.size)) : 0;
+  put(bar,
+    h('div', { class: 'update-head' }, ic('download'), h('b', null, u.status === 'available' ? 'Update available' : 'Updating')),
+    u.status === 'available' ? h('p', null, 'Version ', h('b', null, u.version), ' is ready to install (you have ', S.version, ').') : null,
+    u.status === 'downloading' ? h('div', null, h('p', null, 'Downloading ' + u.version + '… ' + pct + ' %' + (u.size ? ' of ' + fmtMB(u.size) : '')),
+      h('div', { class: 'update-progress' }, h('i', { style: { width: pct + '%' } }))) : null,
+    u.status === 'starting' ? h('p', null, 'Starting the setup - the app closes and the new version starts by itself.') : null,
+    u.error ? h('p', { class: 'update-error' }, u.error) : null,
+    u.status === 'available' ? h('div', { class: 'update-btns' },
+      h('button', { class: 'btn small', onclick: () => { updateHidden = u.version; renderUpdate(u); } }, 'Later'),
+      h('button', { class: 'btn small', onclick: () => showNotes(u) }, 'What\'s new'),
+      h('button', { class: 'btn small primary', onclick: installUpdate }, 'Install update')) : null);
 }
 
 /* ------------------------------------------------------------------ toasts / status */
@@ -201,7 +241,14 @@ function renderSettingsGeneral() {
           })),
         h('label', { class: 'switch-row' },
           h('input', { type: 'checkbox', checked: splashOn, onchange: e => { try { localStorage.setItem('ar.splash', e.target.checked ? 'on' : 'off'); } catch (er) { /* ignore */ } } }),
-          h('i', { class: 'switch' }), h('span', null, 'Show the start animation'))),
+          h('i', { class: 'switch' }), h('span', null, 'Show the start animation')),
+        h('label', { class: 'switch-row' },
+          h('input', { type: 'checkbox', checked: S.settings.update_check !== false, onchange: async e => {
+            S.settings.update_check = e.target.checked;
+            try { await api('settings', { update_check: e.target.checked }); } catch (er) { /* ignore */ }
+            setTimeout(pollUpdate, 1500);
+          } }),
+          h('i', { class: 'switch' }), h('span', null, 'Check for updates automatically'))),
       h('section', { class: 'card' },
         h('div', { class: 'card-title' }, h('span', null, 'Le Mans Ultimate folder'),
           set ? h('span', { class: 'rs-pill ' + (set.lmu_folder_ok ? 'ok' : 'warn') }, set.lmu_folder_ok ? 'Found' : 'Not found') : null),
@@ -216,6 +263,16 @@ function renderSettingsGeneral() {
           'and Windows version, the Active Reset status and the latest log lines - your Windows user name is left out.'),
         h('div', { class: 'rs-actions' }, supportButton(),
           h('button', { class: 'btn', onclick: () => api('support/reveal', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Show log file')))));
+}
+
+function updateText(u) {
+  if (!u) return '';
+  if (u.status === 'checking') return 'Checking for updates…';
+  if (u.status === 'available') return 'Version ' + u.version + ' is available.';
+  if (u.status === 'current') return 'You have the latest version.';
+  if (u.status === 'downloading' || u.status === 'starting') return 'Installing version ' + u.version + '…';
+  if (u.status === 'error') return u.error;
+  return '';
 }
 
 const DISCLAIMER = () => (S.app || 'LMU Active Reset') + ' is a fan-made tool. It is not affiliated with, endorsed by or sponsored by Motorsport Games, ' +
@@ -233,7 +290,11 @@ function renderSettingsAbout() {
           h('p', { class: 'muted' }, 'Version ' + S.version + ' · Active Reset for Le Mans Ultimate.'),
           h('p', null, CREDITS),
           h('div', { class: 'about-btns' },
-            h('button', { class: 'btn', onclick: () => $('#versionChip').click() }, ic('doc'), 'Licences & error log')),
+            h('button', { class: 'btn', onclick: () => $('#versionChip').click() }, ic('doc'), 'Licences & error log'),
+            h('button', { class: 'btn', disabled: !!(S.update && ['checking', 'downloading', 'starting'].includes(S.update.status)),
+              onclick: async () => { try { const u = await api('update/check', {}); S.update = u; renderUpdate(u); } catch (e) { toast(e.message, 'error'); } } },
+              ic('refresh'), 'Check for updates')),
+          h('p', { class: 'muted small' }, updateText(S.update)),
           h('p', { class: 'disclaimer' }, DISCLAIMER())))));
 }
 
@@ -607,7 +668,7 @@ function renderResetRestore() {
         h('p', { class: 'hint' }, 'Off: the position restore always puts the car back standing still.'),
         rsSwitch(!!s.basic_require_released, on => resetApi('reset/basic-released', { on }), 'Wait for released pedals and a centred wheel'),
         h('p', { class: 'hint' }, 'Off (default): the restore happens at once and your inputs act on the car straight away.'),
-        rsSwitch(s.lap_fix !== false, on => resetApi('reset/lap-fix', { on }), 'Keep LMU\'s lap count right'),
+        rsSwitch(s.lap_fix !== false, on => resetApi('reset/lap-fix', { on }), 'Restore the lap counter'),
         h('p', { class: 'hint' }, 'After a restore LMU\'s lap counter goes back to the lap of the checkpoint, so crossing the line again ',
           'doesn\'t add a lap to the standings. The lap after a restore is never timed.')),
       h('section', { class: 'card rs-carstate-card' },
