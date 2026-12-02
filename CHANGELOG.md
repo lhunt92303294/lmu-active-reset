@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.12.10
+
+- **Tyre pressure after the pits: finding where the heat goes.** The 0.12.9 log showed the full tyre model stays exactly
+  as saved after the restore (tread 343.2 K, cells 322.4 K), yet the tyre gas still cools by about 5 K in a second. So the
+  heat goes to something outside the tyre model. A save now also keeps the tyre object and the wheel's data block, and after
+  a restore through the pits the car-state log lists every temperature there that is more than 3 K away from the save
+  (right after the restore, after 1 s and after 4 s). Diagnostics only - nothing new is written.
+- The Copy log keeps the last 150 lines of the car-state log (was 60).
+
 ## v0.12.9
 
 - **Tyre model after the pits, step 2.** In 0.12.8 the full tyre model was written and read back, yet the pressures fell

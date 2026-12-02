@@ -52,8 +52,8 @@ public static class SupportLog
         }
         if (File.Exists(BasicReset.CarLogFile))
         {
-            sb.AppendLine("=== car-state.log (last 60 lines: car values that did not match at a save) ===");
-            sb.AppendLine(Tail(BasicReset.CarLogFile, 60) ?? "(empty)");
+            sb.AppendLine("=== car-state.log (last 150 lines: car values that did not match at a save) ===");
+            sb.AppendLine(Tail(BasicReset.CarLogFile, 150) ?? "(empty)");
             sb.AppendLine();
         }
         if (File.Exists(PitProbe.LogFile))

@@ -12,7 +12,7 @@
     <RootNamespace>LmuActiveReset</RootNamespace>
     <AssemblyName>LmuActiveReset</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.12.9</Version>
+    <Version>0.12.10</Version>
     <Product>LMU Active Reset</Product>
     <Authors>Anonymous developer</Authors>
     <Copyright>© 2026 anonymous developer</Copyright>

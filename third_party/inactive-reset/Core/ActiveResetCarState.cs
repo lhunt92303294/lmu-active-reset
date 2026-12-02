@@ -645,6 +645,11 @@ public sealed class CarStateSnapshot
 
         /// <summary>Active Reset patch 30 (v0.12.5): the tyre's full thermal model (TyreCells.Data), null = not found.</summary>
         public byte[]? Cells { get; init; }
+
+        /// <summary>v0.12.10 (diagnostics): the tyre object (ScanTyreBytes) and Sector's wheel block (ScanWheelBytes) at
+        /// the save, compared after a restore through the pits to find the temperatures that stay cold.</summary>
+        public byte[]? ScanTyre { get; init; }
+        public byte[]? ScanWheel { get; init; }
     }
 
     internal List<Value> Values { get; } = [];
@@ -686,6 +691,8 @@ public sealed class CarStateSnapshot
                 ["wear"] = t.NodeWear == null ? null : new JsonArray(t.NodeWear.Select(n => (JsonNode)B(n)).ToArray()),
                 ["gas"] = t.Gas == null ? null : B(t.Gas),
                 ["cells"] = t.Cells == null ? null : B(t.Cells),
+                ["scanTyre"] = t.ScanTyre == null ? null : B(t.ScanTyre),
+                ["scanWheel"] = t.ScanWheel == null ? null : B(t.ScanWheel),
                 ["bulk"] = B(t.Bulk), ["channels"] = new JsonArray(t.Channels.Select(c => (JsonNode)B(c)).ToArray()),
                 ["surface"] = t.Surface, ["carcass"] = t.Carcass,
             }).ToArray()),
@@ -733,7 +740,8 @@ public sealed class CarStateSnapshot
                 snapshot.Tyres.Add(new(t["wheel"]!.GetValue<int>(), 0, 0, new ulong[nodes.Length], nodes, B(t["bulk"]),
                     t["channels"]!.AsArray().Select(B).ToArray(), t["surface"]!.GetValue<double>(), t["carcass"]!.GetValue<double>())
                 { NodeWear = t["wear"] is JsonArray w ? w.Select(B).ToArray() : null, Gas = t["gas"] is JsonNode g ? B(g) : null,
-                  Cells = t["cells"] is JsonNode c ? B(c) : null });
+                  Cells = t["cells"] is JsonNode c ? B(c) : null,
+                  ScanTyre = t["scanTyre"] is JsonNode st ? B(st) : null, ScanWheel = t["scanWheel"] is JsonNode sw ? B(sw) : null });
             }
             if (snapshot.Tyres.Count != 4 || snapshot.TyreChannels.Length == 0) snapshot.Tyres.Clear();
             foreach (var b in root["brakes"]!.AsArray())
@@ -1002,7 +1010,13 @@ public sealed partial class CarStateService : IDisposable
     // (vehicle_restore_plan.c: tire+0xFB0 / 0xFB8 / 0xFC0; tyre = physics+0x618+wheel*0x6B0 -> +0x3E8). Used only when that
     // path leads to the very tyre model the engine found itself and the values are physical, so other builds skip it.
     internal const ulong GasOffset = 0xFB0;
-    private const ulong SectorWheelBase = 0x618, SectorWheelStride = 0x6B0, SectorTyrePointer = 0x3E8;
+    internal const ulong SectorWheelBase = 0x618, SectorWheelStride = 0x6B0, SectorTyrePointer = 0x3E8;
+    internal const int ScanTyreBytes = 0x1400, ScanWheelBytes = 0x6B0;
+
+    private static byte[]? TryRead(ProcessMemory m, ulong address, int length)
+    {
+        try { return m.ReadBytes(address, length); } catch (MemoryAccessException) { return null; }
+    }
 
     internal static bool GasValid(byte[] b)
     {
@@ -1075,7 +1089,8 @@ public sealed partial class CarStateService : IDisposable
             snapshot.Tyres.Add(new(i, tyre, table, nodes, nodes.Select(n => m.ReadBytes(n, 40)).ToArray(),
                 m.ReadBytes(tyre + offsets["tyreBulkTemperatureOffset"], 8),
                 channels.Select(c => m.ReadBytes(wheel + c, 8)).ToArray(), t.SurfaceCelsius[i], t.CarcassCelsius[i])
-            { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = gas, Cells = cells?.Data });
+            { NodeWear = wear.All(NodeWearValid) ? wear : null, Gas = gas, Cells = cells?.Data,
+              ScanTyre = TryRead(m, tyre, ScanTyreBytes), ScanWheel = TryRead(m, physics + SectorWheelBase + (ulong)i * SectorWheelStride, ScanWheelBytes) });
             if (snapshot.Tyres[^1].Gas == null)
                 try
                 {
@@ -1220,6 +1235,8 @@ public sealed class CarStateRestore : IDirectResetExtension
     private readonly List<(ulong Address, byte[] Bytes)> _model = [];
     // v0.12.9: the saved model's fields also with the switch off (GuardGas compares the tyres' model with them)
     private readonly List<(ulong Address, byte[] Bytes)> _modelSaved = [];
+    // v0.12.10: where each tyre's scan is compared after the restore (tyre object, Sector's wheel block)
+    private readonly List<(int Wheel, ulong Tyre, ulong WheelBlock, byte[]? SavedTyre, byte[]? SavedWheel)> _scan = [];
 
     // v0.12.3: the tyre gas is its own step (and watched after the restore, see GuardGas)
     private readonly List<(ulong Address, byte[] Bytes)> _gas = [];
@@ -1233,6 +1250,7 @@ public sealed class CarStateRestore : IDirectResetExtension
         _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
         _model.Clear();
         _modelSaved.Clear();
+        _scan.Clear();
         var ranges = new List<(ulong Address, int Length)>();
         string? modelIssue = _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
         int touching = 0;
@@ -1278,6 +1296,8 @@ public sealed class CarStateRestore : IDirectResetExtension
                 else Skipped.Add("tyre tread wear (the tyre model looks different now)");
             }
             writes.Add((tyre + o["tyreBulkTemperatureOffset"], t.Bulk, true));
+            if (t.ScanTyre != null || t.ScanWheel != null)
+                _scan.Add((t.Wheel, tyre, physics + CarStateService.SectorWheelBase + (ulong)t.Wheel * CarStateService.SectorWheelStride, t.ScanTyre, t.ScanWheel));
             // the gas in the tyre (temperature and pressure), when this tyre model has it at the same place as at the save
             if (t.Cells != null && modelIssue == null)
             {
@@ -1338,6 +1358,8 @@ public sealed class CarStateRestore : IDirectResetExtension
         bool modelWritten = TyreModel && Restored.Contains(ModelLabel) && _model.Count > 0;
         if (_modelSaved.Count > 0)
             try { lines.Add("  0.0 s: " + ModelTemps()); } catch (MemoryAccessException) { _modelSaved.Clear(); }
+        if (_scan.Count == 0) lines.Add("  scan: none saved with this checkpoint (save again on 0.12.10)");
+        else lines.AddRange(ScanLines("0.0 s"));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double[] marks = [0.2, 0.5, 1, 2, 4];
         int mark = 0, putBack = 0;
@@ -1354,6 +1376,7 @@ public sealed class CarStateRestore : IDirectResetExtension
                 if (_modelSaved.Count > 0)
                     try { model = " | " + ModelTemps(); } catch (MemoryAccessException) { _modelSaved.Clear(); }
                 lines.Add($"  {s:0.0} s: " + string.Join(", ", now.Select(Fmt)) + model);
+                if (marks[mark] is 1 or 4) lines.AddRange(ScanLines($"{s:0.0} s"));
                 mark++;
             }
             bool off = now.Where((b, i) => BitConverter.ToDouble(_gas[i].Bytes, 0) - BitConverter.ToDouble(b, 0) > 1.5).Any();
@@ -1392,6 +1415,32 @@ public sealed class CarStateRestore : IDirectResetExtension
         }
         if (cn == 0 || cc == 0) return "model: nothing to compare";
         return $"model tread {nn / cn:0.0} K (saved {sn / cn:0.0}), cells {nc / cc:0.0} K (saved {sc / cc:0.0})";
+    }
+
+    /// <summary>v0.12.10 (diagnostics): per tyre the temperatures (doubles 200-800 K at the save) of the tyre object and
+    /// of Sector's wheel block that are now more than 3 K away from the save - what the restore did not bring back.</summary>
+    private List<string> ScanLines(string when)
+    {
+        var lines = new List<string>();
+        foreach (var (wheel, tyre, block, savedTyre, savedWheel) in _scan)
+        {
+            var diffs = new List<string>();
+            foreach (var (name, at, saved) in new[] { ("tyre", tyre, savedTyre), ("wheel", block, savedWheel) })
+            {
+                if (saved == null) continue;
+                byte[] now;
+                try { now = _game.Memory.ReadBytes(at, saved.Length); } catch (MemoryAccessException) { diffs.Add(name + " not readable"); continue; }
+                for (int i = 0; i + 8 <= saved.Length; i += 8)
+                {
+                    double a = BitConverter.ToDouble(saved, i), b = BitConverter.ToDouble(now, i);
+                    if (!(a > 200 && a < 800) || !double.IsFinite(b) || Math.Abs(a - b) <= 3) continue;
+                    diffs.Add($"{name}+0x{i:X} {a:0.0}->{b:0.0}");
+                }
+            }
+            lines.Add($"  {when} scan {new[] { "FL", "FR", "RL", "RR" }[wheel]}: " +
+                      (diffs.Count == 0 ? "all temperatures as saved" : string.Join(", ", diffs.Take(20)) + (diffs.Count > 20 ? $" (+{diffs.Count - 20})" : "")));
+        }
+        return lines;
     }
 
     /// <summary>Doubles that are 0 or of a physical size: a pointer read as a double is a tiny subnormal number.</summary>
