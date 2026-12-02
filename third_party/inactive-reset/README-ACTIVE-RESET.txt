@@ -219,3 +219,5 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     cell: layers, coefficients), saved by row and written by row into the tyre model there is now (also a new one),
     before the gas. Only where the tyre's cell table is exactly where Sector's reader expects it.
   (v0.12.4 discarded the checkpoint after new tyres; v0.12.5 restores the tyres instead.)
+  v0.12.6: switched off (TyreCells.Enabled = false) - the whole-block writes of v0.12.5 undid the position restore's
+    contact reset flags. Plan() now lists Sector's exact fields only; it stays off until those are proven separate.

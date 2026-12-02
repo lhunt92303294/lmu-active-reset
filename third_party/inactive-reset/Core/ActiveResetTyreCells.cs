@@ -11,6 +11,13 @@ namespace InactiveReset.Core;
 
 internal sealed class TyreCells
 {
+    /// <summary>OFF since v0.12.6. v0.12.5 wrote whole blocks of the tread node pool inside the position restore's physics
+    /// pause and put back contact flags the position restore had just cleared ("contact reset flag changed"): the reset
+    /// failed, physics stayed paused and the force feedback went wild after unpausing. Writing only Sector's exact fields
+    /// (Plan below) still needs proof that none of them shares memory with the contact records the position restore
+    /// writes, before this is switched on again.</summary>
+    public const bool Enabled = false;
+
     private const ulong PoolOffset = 0x318, InnerOffset = 0xA10, OuterOffset = 0xA18, TableOffset = 0xA28, DescriptorOffset = 0x10;
     private const int DescriptorStride = 0x60, NodeStride = 0x110, Block = 7 * NodeStride, CellStride = 0x60, Rows = 72;
     private const int Layers = 40, Coefficients = 32;                 // 5 layers; 4 coefficients (LMU_THERMAL_COEFFICIENTS)
@@ -106,10 +113,12 @@ internal sealed class TyreCells
         catch (Exception e) when (e is MemoryAccessException or GateException) { why = "not readable: " + e.Message; return null; }
     }
 
-    /// <summary>Writes that put the saved thermal model into this tyre (also a rebuilt or new one), as three blocks: the
-    /// tread node pool and the inner and outer cells, each read now and overlaid with the saved fields only. Null (why)
-    /// when the tyre's cells are not where Sector's reader expects them.</summary>
-    public List<(ulong Address, byte[] Bytes)>? Plan(ProcessMemory m, ulong tyre, out string why)
+    /// <summary>The exact fields that put the saved thermal model into this tyre (also a rebuilt or new one): per tread
+    /// node its layers + tread history, coefficients and +0x100, per inner / outer cell its layers and coefficients -
+    /// nothing else (v0.12.5 wrote whole blocks and so also put back stale contact flags the position restore had just
+    /// set: "contact reset flag changed"). Ranges = the blocks to check for writable pages. Null (why) when the tyre's
+    /// cells are not where Sector's reader expects them.</summary>
+    public (List<(ulong Address, byte[] Bytes)> Fields, List<(ulong Address, int Length)> Ranges)? Plan(ProcessMemory m, ulong tyre, out string why)
     {
         try
         {
@@ -117,6 +126,8 @@ internal sealed class TyreCells
             var map = Locate(m, tyre, out why);
             if (map == null) return null;
             var (pool, inner, outer) = ReadBlocks(m, map);
+            var fields = new List<(ulong, byte[])>(Rows * 25);
+            byte[] Slice(int at, int n) { var b = new byte[n]; Buffer.BlockCopy(Data, at, b, 0, n); return b; }
             for (int row = 0; row < Rows; row++)
             {
                 int idx = map.Index[row], o = row * RowBytes;
@@ -124,21 +135,21 @@ internal sealed class TyreCells
                 {
                     int n = idx * Block + k * NodeStride;
                     if (!Plausible(pool, n)) { why = "a tread node of this tyre holds something else"; return null; }
-                    Buffer.BlockCopy(Data, o, pool, n, Layers);
-                    Buffer.BlockCopy(Data, o + Layers, pool, n + 0x28, 16);
-                    Buffer.BlockCopy(Data, o + Layers + 16, pool, n + 0x40, Coefficients);
-                    Buffer.BlockCopy(Data, o + Layers + 16 + Coefficients, pool, n + 0x100, 8);
+                    ulong node = map.Pool + (ulong)n;
+                    fields.Add((node, Slice(o, Layers + 16)));                          // +0x00 layers, +0x28 tread history
+                    fields.Add((node + 0x40, Slice(o + Layers + 16, Coefficients)));
+                    fields.Add((node + 0x100, Slice(o + Layers + 16 + Coefficients, 8)));
                 }
-                foreach (var cells in new[] { inner, outer })
+                foreach (var (cells, at) in new[] { (inner, map.Inner), (outer, map.Outer) })
                 {
                     int c = idx * CellStride;
                     if (!Plausible(cells, c)) { why = "an inner / outer cell of this tyre holds something else"; return null; }
-                    Buffer.BlockCopy(Data, o, cells, c, Layers);
-                    Buffer.BlockCopy(Data, o + Layers, cells, c + 0x40, Coefficients);
+                    fields.Add((at + (ulong)c, Slice(o, Layers)));
+                    fields.Add((at + (ulong)c + 0x40, Slice(o + Layers, Coefficients)));
                     o += CellBytes;
                 }
             }
-            return [(map.Pool, pool), (map.Inner, inner), (map.Outer, outer)];
+            return (fields, [(map.Pool, pool.Length), (map.Inner, inner.Length), (map.Outer, outer.Length)]);
         }
         catch (Exception e) when (e is MemoryAccessException or GateException) { why = "not readable: " + e.Message; return null; }
     }

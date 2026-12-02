@@ -1058,8 +1058,8 @@ public sealed partial class CarStateService : IDisposable
             var wear = nodes.Select(n => m.ReadBytes(n + NodeWearOffset, 8)).ToArray();
             var gas = ReadGas(m, physics, i, tyre);
             string cellsWhy = "";
-            var cells = gas != null ? TyreCells.Read(m, tyre, out cellsWhy) : null;
-            if (gas != null && cells == null)
+            var cells = gas != null && TyreCells.Enabled ? TyreCells.Read(m, tyre, out cellsWhy) : null;
+            if (gas != null && cells == null && TyreCells.Enabled)
                 try { File.AppendAllText(CarLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} tyre thermal model not taken ({new[] { "FL", "FR", "RL", "RR" }[i]}): {cellsWhy}\n"); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             snapshot.Tyres.Add(new(i, tyre, table, nodes, nodes.Select(n => m.ReadBytes(n, 40)).ToArray(),
@@ -1199,6 +1199,10 @@ public sealed class CarStateRestore : IDirectResetExtension
         _plan.Add(("brake thermal state", writes));
     }
 
+    // v0.12.5/6: the tyre's whole thermal model (TyreCells): exact fields, written fast and read back afterwards
+    private const string ModelLabel = "tyre thermal model";
+    private readonly List<(ulong Address, byte[] Bytes)> _model = [];
+
     // v0.12.3: the tyre gas is its own step (and watched after the restore, see GuardGas)
     private readonly List<(ulong Address, byte[] Bytes)> _gas = [];
     private string? _gasIssue;
@@ -1209,8 +1213,9 @@ public sealed class CarStateRestore : IDirectResetExtension
         var writes = new List<(ulong, byte[], bool)>();
         _gas.Clear();
         _gasIssue = _snapshot.Tyres.Any(x => x.Gas == null) ? "not found at the save" : null;
-        var model = new List<(ulong, byte[], bool)>();
-        string? modelIssue = _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
+        _model.Clear();
+        var ranges = new List<(ulong Address, int Length)>();
+        string? modelIssue = !TyreCells.Enabled ? "off" : _snapshot.Tyres.Any(x => x.Cells == null) ? "not found at the save" : null;
         foreach (var t in _snapshot.Tyres)
         {
             var wheel = physics + (ulong)t.Wheel * o["wheelStride"];
@@ -1256,8 +1261,8 @@ public sealed class CarStateRestore : IDirectResetExtension
             if (t.Cells != null && modelIssue == null)
             {
                 var planned = new TyreCells { Data = t.Cells }.Plan(m, tyre, out var why);
-                if (planned == null) modelIssue = why;
-                else model.AddRange(planned.Select(p => (p.Address, p.Bytes, true)));
+                if (planned is not { } pl) modelIssue = why;
+                else { _model.AddRange(pl.Fields); ranges.AddRange(pl.Ranges); }
             }
             if (t.Gas != null)
             {
@@ -1270,12 +1275,12 @@ public sealed class CarStateRestore : IDirectResetExtension
         catch (MemoryAccessException) { Skipped.Add("tyre temperatures (memory not writable)"); return; }
         _plan.Add(("tyre temperatures", writes));
         // the whole thermal model (tread nodes, inner and outer cells) before the gas, so the gas sits in a hot tyre
-        if (modelIssue == null && model.Count == 12)
+        if (modelIssue == null && ranges.Count == 12)
         {
-            try { foreach (var (address, bytes, _) in model) _game.Memory.RequireWritableDataPage(address, bytes.Length); _plan.Add(("tyre thermal model", model)); }
-            catch (MemoryAccessException) { Skipped.Add("tyre thermal model (memory not writable)"); }
+            try { foreach (var (address, length) in ranges) _game.Memory.RequireWritableDataPage(address, length); _plan.Add((ModelLabel, [])); }
+            catch (MemoryAccessException) { Skipped.Add("tyre thermal model (memory not writable)"); _model.Clear(); }
         }
-        else Skipped.Add("tyre thermal model (" + (modelIssue ?? "incomplete") + ")");
+        else { if (TyreCells.Enabled) Skipped.Add("tyre thermal model (" + (modelIssue ?? "incomplete") + ")"); _model.Clear(); }
         if (_gas.Count == 4 && _gasIssue == null) _plan.Add(("tyre gas", _gas.Select(g => (g.Address, g.Bytes, true)).ToList()));
         else { Skipped.Add("tyre gas (" + (_gasIssue ?? "incomplete") + ")"); _gas.Clear(); }
     }
@@ -1343,8 +1348,16 @@ public sealed class CarStateRestore : IDirectResetExtension
             boundary();
             try
             {
-                foreach (var (address, bytes, thermal) in writes)
-                    if (thermal) _game.Memory.WriteThermalValues(address, bytes); else _game.Memory.WriteVerified(address, bytes);
+                if (label == ModelLabel)
+                {
+                    foreach (var (address, bytes) in _model) _game.Memory.WriteUnchecked(address, bytes);
+                    foreach (var (address, bytes) in _model)
+                        if (!_game.Memory.ReadBytes(address, bytes.Length).AsSpan().SequenceEqual(bytes))
+                            throw new MemoryAccessException($"the tyre thermal model did not keep its value at 0x{address:X}");
+                }
+                else
+                    foreach (var (address, bytes, thermal) in writes)
+                        if (thermal) _game.Memory.WriteThermalValues(address, bytes); else _game.Memory.WriteVerified(address, bytes);
                 Restored.Add(label);
             }
             catch (MemoryAccessException e) { Skipped.Add(label + " (write failed: " + e.Message + ")"); }

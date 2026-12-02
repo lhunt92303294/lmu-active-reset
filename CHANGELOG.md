@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.12.6
+
+- **0.12.5's tyre thermal model restore is switched off - do not use 0.12.5.** It wrote whole blocks of the tyres'
+  memory during the restore and so also undid contact flags the restore had just reset: the restore after the pits
+  failed ("contact reset flag changed"), physics stayed paused and the force feedback went wild after unpausing.
+  Restart LMU after that error. Everything else is as in 0.12.4 (the tyre gas is restored; the pressures can still drop
+  after the pits when the tyres had cooled or were new).
+
 ## v0.12.5
 
 - **Tyre pressures after the pits (third try): the whole tyre thermal model.** The pressures still dropped after a
