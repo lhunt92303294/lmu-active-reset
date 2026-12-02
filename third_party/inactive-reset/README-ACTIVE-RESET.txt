@@ -231,3 +231,5 @@ Active Reset patch 18 (v0.9.20) - built-in places for builds with Sector support
     (saved vs now) at every mark.
   v0.12.10: the model held (as saved) while the gas still cooled. Saves keep the tyre object (0x1400 bytes) and Sector's
     wheel block (physics+0x618+w*0x6B0, 0x6B0 bytes); GuardGas lists temperatures there >3 K off the save (diagnostics).
+  v0.12.11: the scan showed wheel block +0x3F0 (physics+0xA08+w*0x6B0) ~315 K after the pits vs ~350 K saved and nearly
+    constant: the rim. Saved as TyreThermal.Rim, restored before the gas ("rim temperature") and put back with it.

@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.12.11
+
+- **Tyre pressure after the pits: the rims.** The 0.12.10 scan found it: each wheel's rim temperature was ~346-359 K at
+  the save but ~315 K after the pits (the rims cooled while the car stood), and it barely moves in four seconds. The
+  restored tyre gas lost its heat into the cold rim - the 4-5 kPa drop. The rim temperature is now saved and restored
+  (before the tyre gas, and put back with it if LMU sets the tyres again right after the restore). Save a new checkpoint
+  on 0.12.11: older checkpoints don't have it.
+- The car-state log shows the rim temperatures next to the tyre gas after a restore.
+
 ## v0.12.10
 
 - **Tyre pressure after the pits: finding where the heat goes.** The 0.12.9 log showed the full tyre model stays exactly
