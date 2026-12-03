@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.13.2
+
+- **Virtual energy after the pits.** Restoring the same checkpoint from before the pits several times could leave the
+  virtual energy out ("location could not be proven again"). Before writing, the app checks that each learned place still
+  holds what LMU's telemetry shows - with one telemetry read and a very tight margin. While driving flat out the virtual
+  energy falls faster than that margin between two reads, and with an empty battery the telemetry shows 0 while the place
+  stays just above it. The check now reads the telemetry before and after the car's memory (as a save does) and gives the
+  virtual energy a margin of 0.2 %.
+- Includes 0.13.1 (tyre air and rims only on LMU builds the app knows).
+
 ## v0.13.1
 
 - **Ready for the next LMU update.** The tyre pressure fix after the pits (tyre air and rims) uses places in LMU's memory

@@ -365,11 +365,11 @@ public sealed class CarStateLearner
         lock (_lock) { _progress[id] = new Progress { Status = "learning again (no longer matched)" }; Save(); }
     }
 
-    internal static bool Fits(CarQuantity q, CarSlot s, double memory, double lo, double hi)
+    internal static bool Fits(CarQuantity q, CarSlot s, double memory, double lo, double hi, double minTolerance = 0)
     {
         double a = s.Scale * lo + s.Bias, b = s.Scale * hi + s.Bias;
         if (a > b) (a, b) = (b, a);
-        double tol = Math.Abs(s.Scale) * Math.Max(q.Tolerance, 2e-4 * Math.Max(Math.Abs(lo), Math.Abs(hi)));
+        double tol = Math.Abs(s.Scale) * Math.Max(Math.Max(q.Tolerance, minTolerance), 2e-4 * Math.Max(Math.Abs(lo), Math.Abs(hi)));
         return memory >= a - tol && memory <= b + tol;
     }
 
@@ -1181,6 +1181,10 @@ public sealed class CarStateRestore : IDirectResetExtension
         if (physics == 0 || now == null || now.VehicleName != _snapshot.Telemetry.VehicleName)
         { Skipped.Add("car state (another car or no telemetry)"); return; }
         var memory = CarMemory.Read(_game.Memory, vehicle, physics);
+        // v0.13.2: LMU's telemetry is read before and after the car's memory (as at a save): the virtual energy falls by
+        // up to ~0.0005 a second at full throttle, more than the learning tolerance (0.0001) between two reads
+        var after = _telemetry.ReadCar();
+        if (after == null || after.VehicleName != now.VehicleName) after = now;
         _slot = slot; _vehicle = vehicle; _physics = physics; _vehiclePhysics = layout.VehiclePhysics;
         CarRebuilt = _snapshot.Physics != 0 && physics != _snapshot.Physics;
         foreach (var value in _snapshot.Values)
@@ -1190,9 +1194,13 @@ public sealed class CarStateRestore : IDirectResetExtension
             var guarded = new List<GuardWrite>();
             bool hasPhysics = value.Slots.Any(x => x.Slot.Region == 1);
             var fitting = new List<(CarSlot Slot, byte[] Bytes)>();
+            double lo = Math.Min(q.Read(now), q.Read(after)), hi = Math.Max(q.Read(now), q.Read(after));
             foreach (var (s, bytes) in value.Slots)
             {
-                if (!memory.TryValue(s, out var v) || !CarStateLearner.Fits(q, s, v, q.Read(now), q.Read(now)))
+                // v0.13.2: the places were proven at the save; here they only have to still hold this value. The virtual
+                // energy gets 0.002 (0.2 %): an empty battery reads 0 in the telemetry while its place stops just above,
+                // and the burn rate between the reads - both made the proof fail after the pits.
+                if (!memory.TryValue(s, out var v) || !CarStateLearner.Fits(q, s, v, lo, hi, q.Id == "energy" ? 0.002 : 0))
                 {
                     // v0.10.1: a copy in the vehicle that does not match is left out; a place in the physics never is
                     if (hasPhysics && s.Region == 0) continue;
