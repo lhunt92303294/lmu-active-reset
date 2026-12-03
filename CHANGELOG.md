@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.13.3
+
+- **A refused save still gives you a checkpoint.** When the exact restore refuses a save (for example code 93008 "the
+  car's state could not be checked") and there is no exact checkpoint yet, the copy the app takes at every save press is
+  now kept as your checkpoint: "Saved for the position restore only". Restore takes you back there as a position restore
+  (with the car state, tyre air and rims). Saving again later may give the exact restore.
+- **Pit test: why the exact restore refuses a save.** With Pit test (diagnostics) on, every save now logs whether Sector's
+  own save check passes on that moment and, if not, which part refused it (engine / solver history chain with the exact
+  check, tyre heat history, wheel phase, brakes, driveline, powertrain control or gear shift). Read-only, as before.
+
 ## v0.13.2
 
 - **Virtual energy after the pits.** Restoring the same checkpoint from before the pits several times could leave the

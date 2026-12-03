@@ -32,7 +32,7 @@ int checkpoint_save_history(HistoryBank *b, const PartialCheckpoint *s, const Me
     if (!b || !s || !h)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(h, s->body_count, s->recipes, s->constraint_count))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(20035, CHECKPOINT_INVALID_STATE);
     HistoryBank replacement = {0};
     int status = checkpoint_save_cached_mass(&replacement.state, s, l, d, t, p, tr, c);
     if (status)
@@ -50,10 +50,10 @@ int checkpoint_prepare_history(const HistoryBank *b, const CheckpointIdentity *i
     if (!b || !h || !out)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(h, nb, r, nc))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(20053, CHECKPOINT_INVALID_STATE);
     const PartialCheckpoint *saved = &b->state.state.vehicle.mechanical.base.saved;
     if (!valid(&b->history, saved->body_count, saved->recipes, saved->constraint_count))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(20056, CHECKPOINT_INVALID_STATE);
     HistoryPreparation prepared = {0};
     int status = checkpoint_prepare_cached_mass(&b->state, id, m, nb, r, nc, d, t, p, tr, c,
                                                 &prepared.state);

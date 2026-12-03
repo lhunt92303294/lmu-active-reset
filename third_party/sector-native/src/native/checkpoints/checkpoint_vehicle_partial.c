@@ -16,7 +16,7 @@ int checkpoint_save_vehicle_partial(VehiclePartialBank *b, const PartialCheckpoi
     if (!b || !p)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(p))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(50019, CHECKPOINT_INVALID_STATE);
     VehiclePartialBank replacement = {0};
     int status = checkpoint_save_persistent(&replacement.mechanical, s, l, d, t);
     if (status)
@@ -35,7 +35,7 @@ int checkpoint_prepare_vehicle_partial(const VehiclePartialBank *b, const Checkp
     if (!b || !p || !out)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(p) || !valid(&b->powertrain))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(50038, CHECKPOINT_INVALID_STATE);
     VehiclePartialPreparation result = {0};
     int status =
         checkpoint_prepare_persistent(&b->mechanical, id, m, nb, r, nc, d, t, &result.mechanical);

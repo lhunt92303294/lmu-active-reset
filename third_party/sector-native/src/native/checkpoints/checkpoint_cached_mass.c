@@ -10,16 +10,16 @@ static int normalize(const TirePersistentState t[4], const double cache[4],
     for (int w = 0; w < 4; w++) {
         size_t i = links->tires[w];
         if (i >= n)
-            return CHECKPOINT_INVALID_STATE;
+            return checkpoint_fail(30013, CHECKPOINT_INVALID_STATE);
         if (!isfinite(cache[w]) || cache[w] <= 0 || !isfinite(t[w].total_mass) ||
             cache[w] > t[w].total_mass)
-            return CHECKPOINT_INVALID_STATE;
+            return checkpoint_fail(30016, CHECKPOINT_INVALID_STATE);
         double expected = 1 / cache[w], actual = masses[i].inverse_mass;
         if (!isfinite(actual) || fabs(actual - expected) > 32 * DBL_EPSILON * fabs(expected))
-            return CHECKPOINT_INVALID_STATE;
+            return checkpoint_fail(30019, CHECKPOINT_INVALID_STATE);
         for (int s = 0; s < 8; s++)
             if (!isfinite(t[w].sector_mass[s]) || t[w].sector_mass[s] < 0)
-                return CHECKPOINT_INVALID_STATE;
+                return checkpoint_fail(30022, CHECKPOINT_INVALID_STATE);
         normalized[w] = t[w];
         memset(normalized[w].sector_mass, 0, sizeof(normalized[w].sector_mass));
         /* Equivalent partition for the legacy numerical validator only.
@@ -82,7 +82,7 @@ int checkpoint_prepare_cached_mass(const CachedMassBank *b, const CheckpointIden
     if (!b || !out)
         return CHECKPOINT_BAD_ARGUMENT;
     if (b->state.vehicle.mechanical.base.occupied != 1)
-        return CHECKPOINT_EMPTY;
+        return checkpoint_fail(30085, CHECKPOINT_EMPTY);
     TirePersistentState numerical[4];
     int status = normalize(t, cache, &b->state.vehicle.mechanical.base.links, m, nb, numerical);
     if (status)

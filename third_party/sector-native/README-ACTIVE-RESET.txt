@@ -35,3 +35,9 @@ Car-state seeds (car-seeds/proven-25661166.json)
   Places the position restore proved on Sector's build, translated per layout by layout_tool.py seeds into each pack's
   car-seeds.json. "does_not_hold_sector_build_only" lists places that matched the telemetry but did not keep a restored
   value (LMU's display copies); they are written as "rejected" and the app never learns them.
+
+Save-check diagnostics (v0.13.3, pit test only)
+  checkpoints/checkpoint_bank.h/.c: checkpoint_diag + checkpoint_fail(tag, code). Every non-OK, non-bad-argument return
+  of the save/prepare chain (engine_integration 1, solver_history 2, cached_mass 3, transmission_partial 4,
+  vehicle_partial 5, persistent_bank 6, checkpoint_bank 7) records file * 10000 + line once. Behaviour is unchanged;
+  only the pit-test observer reads it (bank_status = stage * 1000000 + tag). Sector's own module is the original binary.

@@ -10,7 +10,7 @@ int checkpoint_save_persistent(PersistentCheckpointBank *b, const PartialCheckpo
         mass[i] = s->bodies[i].mass;
     MechanicalDependencies normalized;
     if (tire_persistent_validate(t, d, mass, s->body_count, l, &normalized))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(60013, CHECKPOINT_INVALID_STATE);
     PersistentCheckpointBank replacement = {0};
     int status = checkpoint_save_mechanical(&replacement.base, s, l, &normalized);
     if (status)
@@ -29,10 +29,10 @@ int checkpoint_prepare_persistent(const PersistentCheckpointBank *b,
     if (!b || !identity || !mass || !topology || !d || !t || !out || nb > 32)
         return CHECKPOINT_BAD_ARGUMENT;
     if (b->base.occupied != 1)
-        return CHECKPOINT_EMPTY;
+        return checkpoint_fail(60032, CHECKPOINT_EMPTY);
     MechanicalDependencies normalized;
     if (tire_persistent_validate(t, d, mass, nb, &b->base.links, &normalized))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(60035, CHECKPOINT_INVALID_STATE);
     RigidMassProperties proposed[32];
     for (size_t i = 0; i < nb; i++)
         proposed[i] = mass[i];

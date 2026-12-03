@@ -55,6 +55,9 @@ public sealed class ResetController : IDisposable
     // reset's save. LMU rebuilds the car when you leave the garage (setup change), which ends the full reset's
     // checkpoint; the copy then puts the car back with Basic reset (position, direction, speed, gear, car state).
     private bool _pitCopy;                   // a confirmed copy for the current full-reset checkpoint exists
+    // v0.13.3: Sector refused a save (e.g. 93008) while it had no checkpoint: the copy taken at that press is kept as a
+    // position-restore checkpoint instead. _pitFallback = waiting for that copy, _pitFallbackActive = the copy in use is one.
+    private bool _pitFallback, _pitFallbackActive;
     private bool _pitBusy;                   // a restore from the copy is running (the full reset is stopped meanwhile)
     private int _pitSaveId, _pitConfirmedId = -1;
     private bool _pitInFlight;
@@ -506,7 +509,7 @@ public sealed class ResetController : IDisposable
             _state["engine"] = engine;
         }
         _basic.DropCheckpoint();
-        lock (_lock) { _pitCopy = false; _pitConfirmedId = -1; _savedInUse = false; }
+        lock (_lock) { _pitCopy = false; _pitConfirmedId = -1; _savedInUse = false; _pitFallbackActive = false; }
         // places proven on Sector's build, moved to this build with its layout (only for builds with Sector support)
         _basic.SeedFile = engine == "sector"
             ? Path.Combine(ResetRuntime.SelectedPack?.Dir ?? ResetRuntime.BundledDir, "car-seeds.json") : null;
@@ -782,9 +785,20 @@ public sealed class ResetController : IDisposable
 
     private void PitCommit()
     {
+        bool fallback;
+        lock (_lock) { fallback = _pitFallback; _pitFallback = false; }
         if (_basic.CommitCandidate(PitPairing + TimeSpan.FromSeconds(5)))
-            lock (_lock) { _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; }
-        else PitLost(null);
+        {
+            lock (_lock) { _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _pitFallbackActive = fallback; }
+            if (fallback)
+            {
+                const string text = "Saved for the position restore only - the exact restore refused this car state.";
+                Publish(new JsonObject { ["message"] = text, ["detail"] = "Restore takes you back here as a position restore. Saving again later may give the exact restore." });
+                Note(text, "active");
+                Flash("save");
+            }
+        }
+        else PitLost(fallback ? "the exact restore refused the save and the position copy could not be kept" : null);
     }
 
     /// <summary>The full reset's checkpoint has no matching copy: drop the old copy (it belongs to an earlier checkpoint).</summary>
@@ -792,7 +806,7 @@ public sealed class ResetController : IDisposable
     {
         _basic.DropCheckpoint();
         bool had;
-        lock (_lock) { had = _pitCopy; _pitCopy = false; }
+        lock (_lock) { had = _pitCopy; _pitCopy = false; _pitFallbackActive = false; }
         string? note = why == null ? null : "Checkpoint for after the pits: " + why + ".";
         bool show;
         lock (_lock) { show = note != null && note != _pitLastNote; if (note != null) _pitLastNote = note; }
@@ -847,7 +861,10 @@ public sealed class ResetController : IDisposable
             _attempts.Restored(DateTime.UtcNow);
             int count;
             lock (_lock) count = (_state["pit_restores"] is JsonValue pr && pr.TryGetValue(out int n) ? n : 0) + 1;
-            string text = (_basic.SavedName is { } saved ? $"Back at \u201c{saved}\u201d, " : "Back at your checkpoint from before the pits, ") +
+            bool fb;
+            lock (_lock) fb = _pitFallbackActive;
+            string text = (_basic.SavedName is { } saved ? $"Back at \u201c{saved}\u201d, " :
+                           fb ? "Back at your checkpoint (position restore), " : "Back at your checkpoint from before the pits, ") +
                           (r.Rolling ? "with speed and gear" : "standing still") +
                           (count > 1 ? $" ({count}×)." : ".");
             string detail = (r.Detail is { } d ? d + " " : "") + "Save on track again for the exact restore.";
@@ -1215,7 +1232,17 @@ public sealed class ResetController : IDisposable
         else if (fresh && ev != null && (ev.Contains("reject", StringComparison.OrdinalIgnoreCase) || ev.Contains("refus", StringComparison.OrdinalIgnoreCase)))
         {
             Flash("rejected");
-            _basic.DiscardCandidate();         // the full reset kept its earlier checkpoint (and the copy of that one)
+            bool fallback, inFlight;
+            lock (_lock)
+            {
+                // a refused save without any exact checkpoint: keep this press's copy for the position restore
+                fallback = _engine == "sector" && !cp && _settings.ThroughPits && !_eacBlocked &&
+                           DateTime.UtcNow - _pitSaveAt < PitPairing;
+                inFlight = _pitInFlight;
+                if (fallback) { _pitConfirmedId = _pitSaveId; _pitFallback = true; }
+            }
+            if (!fallback) _basic.DiscardCandidate();     // the full reset kept its earlier checkpoint (and the copy of that one)
+            else if (!inFlight) PitCommit();                 // otherwise committed when the copy is ready
         }
         bool lost;
         lock (_lock)

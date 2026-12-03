@@ -346,26 +346,33 @@ static void prepare_native_bank(SnapshotFrame &f) {
         mass[i] = f.bodies[i].mass;
     int status;
     if (!checkpoint_bank.prior.state.state.vehicle.mechanical.base.occupied) {
+        // Active Reset pit test diagnostics: a refused save reports which stage refused it as
+        // stage * 1000000 (+ the first failing check of the engine chain, see checkpoint_diag).
+        // 1 engine / history / mechanical chain, 2 tyre thermal + tread history, 3 wheel phase,
+        // 4 brakes, 5 driveline cache, 6 driveline outputs, 7 powertrain control, 8 shift transient.
+        checkpoint_diag = 0;
         status = checkpoint_save_engine(&checkpoint_bank, &current, &f.links, &f.dependencies,
                                         f.tire_state, &f.powertrain, &f.transmission,
                                         f.tire_mass_cache, &f.history, &f.integration);
+        if (status)
+            status = 1000000 + (checkpoint_diag ? checkpoint_diag : 900000 + status);
         if (!status && !thermal_history_save(&thermal_bank, current.sequence, &f.thermal_grid,
                                              &f.tread_history))
-            status = CHECKPOINT_INVALID_STATE;
+            status = 2000000;
         if (!status && !wheel_phase_save(&phase_bank, &current, f.wheel_phase))
-            status = CHECKPOINT_INVALID_STATE;
+            status = 3000000;
         if (!status && !brake_state_save(&brake_bank, current.sequence, f.brake_state))
-            status = CHECKPOINT_INVALID_STATE;
+            status = 4000000;
         if (!status && !driveline_cache_save(&driveline_bank, current.sequence, &f.driveline_cache))
-            status = CHECKPOINT_INVALID_STATE;
+            status = 5000000;
         if (!status &&
             !driveline_outputs_save(&outputs_bank, current.sequence, &f.driveline_outputs))
-            status = CHECKPOINT_INVALID_STATE;
+            status = 6000000;
         if (!status &&
             !powertrain_control_save(&control_bank, current.sequence, &f.powertrain_control))
-            status = CHECKPOINT_INVALID_STATE;
+            status = 7000000;
         if (!status && !shift_transient_save(&shift_bank, current.sequence, &f.shift_observed))
-            status = CHECKPOINT_INVALID_STATE;
+            status = 8000000;
         if (!status) {
             saved_cache = f.native_cache;
             saved_cache.sequence = current.sequence;

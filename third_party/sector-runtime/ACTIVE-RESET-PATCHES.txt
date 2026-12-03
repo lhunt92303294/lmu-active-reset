@@ -1,5 +1,5 @@
 LMU Active Reset changes to the Sector 1.0.0 runtime (MIT licence, see LICENSE-Sector.txt)
-patch-level: 6
+patch-level: 7
 
 1. src/python/sector/ar_sessions.py (new): which offline sessions Active Reset may run in. Practice only (as in
    Sector), or - when LMU Active Reset sets AR_RESET_ALL_SESSIONS=1 - also Qualifying, Warm-up and Race.
@@ -39,3 +39,6 @@ player in control, writes only on command. Only the player's car is saved and re
    never enables its hook over another module's (Sector's reset host must not run at the same time; the app switches
    the exact restore off while the pit test is on).
    v0.12.1: the runner retries Windows' module list (error 24 while LMU loads modules) and ignores a closed output.
+   v0.13.3: at a "save" the runner also logs Sector's own save check on that frame. The observer tags a refused save
+   with the stage that refused it (stage * 1000000) and, for the engine chain, the first failing check
+   (file * 10000 + line, via checkpoint_diag / checkpoint_fail in the sector-native checkpoint sources).

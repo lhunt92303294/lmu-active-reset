@@ -299,9 +299,34 @@ class Probe:
                     self.write(f"pit test: checkpoint state kept (topology {self.u64(frame, 'topology_token'):016x}, "
                                f"configuration {self.u64(frame, 'configuration_token'):016x}, "
                                f"{self.u64(frame, 'total_count')} bodies, {self.u64(frame, 'constraint_count')} joints)")
+                    self.write("  " + save_check(self.u64(frame, "bank_status")))
                 elif self.saved is not None:
                     self.compare(f"{label}: the checkpoint's state vs now", self.saved, frame)
             time.sleep(0.05)
+
+
+STAGES = {1: "engine / solver history / mechanical chain", 2: "tyre thermal + tread history", 3: "wheel phase",
+          4: "brakes", 5: "driveline cache", 6: "driveline outputs", 7: "powertrain control", 8: "shift transient"}
+CHAIN = {1: "checkpoint_engine_integration.c", 2: "checkpoint_solver_history.c", 3: "checkpoint_cached_mass.c",
+         4: "checkpoint_transmission_partial.c", 5: "checkpoint_vehicle_partial.c", 6: "checkpoint_persistent_bank.c",
+         7: "checkpoint_bank.c"}
+
+
+def save_check(status):
+    """Active Reset 0.13.3: Sector's own save check on this frame (the observer tags the stage that refused it)."""
+    if status == 0:
+        return "Sector's save check: passes"
+    stage, rest = divmod(status, 1000000)
+    if stage == 0:
+        return f"Sector's save check: the observer compared with its own earlier save (result {status}, 0 = fine)"
+    text = f"Sector's save check: REFUSED (code {status}) in {STAGES.get(stage, f'stage {stage}')}"
+    if stage == 1 and rest:
+        if rest >= 900000:
+            text += f", result {rest - 900000} (not tagged)"
+        else:
+            f, line = divmod(rest, 10000)
+            text += f", first failing check {CHAIN.get(f, f'file {f}')} line {line}"
+    return text
 
 
 def main():

@@ -22,7 +22,7 @@ int checkpoint_save_engine(EngineBank *b, const PartialCheckpoint *s, const Mech
     if (!b || !e)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(e))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(10025, CHECKPOINT_INVALID_STATE);
     EngineBank replacement = {0};
     int status = checkpoint_save_history(&replacement.prior, s, l, d, t, p, tr, c, h);
     if (status)
@@ -41,9 +41,9 @@ int checkpoint_prepare_engine(const EngineBank *b, const CheckpointIdentity *id,
     if (!b || !e || !out)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(e) || !valid(&b->integration))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(10044, CHECKPOINT_INVALID_STATE);
     if (e->channel_count != b->integration.channel_count)
-        return CHECKPOINT_TOPOLOGY_CHANGED;
+        return checkpoint_fail(10046, CHECKPOINT_TOPOLOGY_CHANGED);
     EnginePreparation result = {0};
     int status =
         checkpoint_prepare_history(&b->prior, id, m, nb, r, nc, d, t, p, tr, c, h, &result.prior);

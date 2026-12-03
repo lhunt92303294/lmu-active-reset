@@ -13,7 +13,7 @@ int checkpoint_save_transmission(TransmissionBank *b, const PartialCheckpoint *s
     if (!b || !t)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(t))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(40016, CHECKPOINT_INVALID_STATE);
     TransmissionBank replacement = {0};
     int result = checkpoint_save_vehicle_partial(&replacement.vehicle, s, l, d, tires, p);
     if (result)
@@ -30,7 +30,7 @@ int checkpoint_prepare_transmission(
     if (!b || !t || !out)
         return CHECKPOINT_BAD_ARGUMENT;
     if (!valid(t) || !valid(&b->transmission))
-        return CHECKPOINT_INVALID_STATE;
+        return checkpoint_fail(40033, CHECKPOINT_INVALID_STATE);
     TransmissionPreparation result = {0};
     int status = checkpoint_prepare_vehicle_partial(&b->vehicle, id, m, nb, r, nc, d, tires, p,
                                                     &result.vehicle);

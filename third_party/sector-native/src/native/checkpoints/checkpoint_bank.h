@@ -47,6 +47,11 @@ enum CheckpointResult {
 /* Single-owner RAM slot; not a concurrent atomic store. Save only a coherent
  * Dynamics-entry capture. No pointers into LMU, file I/O or game writes. */
 int checkpoint_save(CheckpointBank *bank, const PartialCheckpoint *capture);
+/* Active Reset diagnostics (pit test): the first failing check of a save/prepare chain, as file * 10000 + line
+ * (1 engine_integration, 2 solver_history, 3 cached_mass, 4 transmission_partial, 5 vehicle_partial,
+ * 6 persistent_bank, 7 checkpoint_bank). Reset to 0 by the caller; only the observer reads it. */
+extern int checkpoint_diag;
+int checkpoint_fail(int tag, int code);
 int checkpoint_save_mechanical(CheckpointBank *bank, const PartialCheckpoint *capture,
                                const MechanicalLinks *links,
                                const MechanicalDependencies *dependencies);
