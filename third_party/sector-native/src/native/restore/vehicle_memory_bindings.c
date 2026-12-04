@@ -113,7 +113,8 @@ int restore_binding_field(const RestoreBindings *b, uint32_t slot, uint32_t off,
         return F(LMU_WHEEL(0x4b8), 8) || F(LMU_WHEEL(0x5d8), 8) || F(LMU_WHEEL(0x120), 16) ||
                F(LMU_WHEEL(0x5e0), 32) || F(LMU_WHEEL(0x630), 8) || F(LMU_WHEEL(0x138), 8) ||
                F(LMU_WHEEL(0x302), 1) || F(LMU_WHEEL(0x308), 32) || F(LMU_WHEEL(0x3e0), 1) ||
-               F(LMU_WHEEL(0x3b8), 8) || F(LMU_WHEEL(0x3c8), 8) || F(LMU_WHEEL(0x300), 2);
+               F(LMU_WHEEL(0x3b8), 8) || F(LMU_WHEEL(0x3c8), 8) || F(LMU_WHEEL(0x300), 2) ||
+               F(LMU_WHEEL(0x3f0), 8); /* Active Reset: the rim temperature (tire_puncture_state.h) */
     if (slot == 104) {
         for (unsigned i = 0; i < AERO_FIELD_COUNT; ++i)
             if (F(aero_field_offsets[i], 8))

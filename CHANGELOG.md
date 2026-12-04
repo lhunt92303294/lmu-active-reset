@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.14.2
+
+- **Fix: the Active Reset module refused every restore** ("Restore preparation rejected: result 3"). 0.14.1 added the
+  rim temperature to the restore, but not to the module's list of places it is allowed to write, so its safety check
+  refused the whole restore before writing anything. The rim is now on that list.
+
 ## v0.14.1
 
 - **Exact restore after the pits (test): the rims too.** Sector's own restore doesn't include the rim temperature (on
