@@ -54,3 +54,5 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   restore instead): deformed / detached wheels, flat tyres, other tread node count or compound, other aero config,
   other tyre contact settings, any refusal of Sector's preparation (the section's result / detail says which).
   Build-SectorPack.ps1 -Layout sector builds this pack without a layout define.
+  v0.14.1: restore/tire_puncture_state.h also captures and plans the rim temperature (wheel record + 0x3F0) when both
+  values are plausible (150-1200 K; never a reason to refuse). Carry layout version 2 (Tire.rim).

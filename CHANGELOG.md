@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.14.1
+
+- **Exact restore after the pits (test): the rims too.** Sector's own restore doesn't include the rim temperature (on
+  track the rims barely change between a save and a restore). After the pits they have cooled, and that is what made
+  the tyre pressures drop after the position restore (fixed there in 0.12.11). The Active Reset module now restores
+  the rims with the tyres - after the pits and on every exact restore. Only with the switch on; Sector's original
+  module is unchanged.
+
 ## v0.14.0
 
 - **Exact restore after the pits (test).** New switch under Restore → Options. After a garage or pit visit, Restore now

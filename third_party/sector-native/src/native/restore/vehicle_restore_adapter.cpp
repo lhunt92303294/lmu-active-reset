@@ -250,6 +250,7 @@ static void write_carry(VehicleRestoreAdapter *a) {
         c.model_flat = t.model_flat;
         c.pressure = t.pressure;
         c.wear = t.wear;
+        c.rim = t.rim;
         std::memcpy(c.gas, t.gas, sizeof(c.gas));
         std::memcpy(c.model, t.model, sizeof(c.model));
         std::memcpy(c.response, t.response, sizeof(c.response));
@@ -303,6 +304,7 @@ static bool adopt_carry(VehicleRestoreAdapter *a, const ResetIdentity *identity)
         t.model_flat = c.model_flat;
         t.pressure = c.pressure;
         t.wear = c.wear;
+        t.rim = c.rim;
         std::memcpy(t.gas, c.gas, sizeof(t.gas));
         std::memcpy(t.model, c.model, sizeof(t.model));
         std::memcpy(t.response, c.response, sizeof(t.response));

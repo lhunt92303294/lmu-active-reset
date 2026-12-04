@@ -16,7 +16,7 @@
 namespace sector_carry {
 
 constexpr uint32_t magic = 0x59524341; // "ACRY"
-constexpr uint32_t version = 1;
+constexpr uint32_t version = 2;
 constexpr uint32_t max_nodes = sector_puncture::max_nodes;
 
 // Result codes the module writes for the app (header.result; header.detail carries a sub-code).
@@ -40,6 +40,7 @@ struct Node {
 struct Tire {
     unsigned char wheel_flat, model_flat, pad[6];
     double pressure, wear, gas[2], model[8], response[6];
+    double rim;
     uint64_t material_token;
     sector_puncture::Row rows[sector_puncture::row_count];
     uint32_t node_count, pad2;

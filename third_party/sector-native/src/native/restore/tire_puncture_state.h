@@ -25,12 +25,15 @@ struct Node {
 struct Tire {
     unsigned char wheel_flat = 0, model_flat = 0;
     double pressure = 0, wear = 0, gas[2]{}, model[8]{}, response[6]{};
+    double rim = 0; // Active Reset: the wheel's rim temperature (K), wheel record + 0x3F0 (not in Sector's own plan)
     uintptr_t tire = 0, table = 0, pool = 0;
     uint64_t material_token = 0;
     std::array<Row, row_count> rows{};
     std::vector<Node> nodes;
 };
 using State = std::array<Tire, 4>;
+
+inline bool RimOk(double k) { return std::isfinite(k) && k > 150 && k < 1200; }
 
 template <typename T, size_t N> bool finite(const T (&values)[N]) {
     for (auto value : values)
@@ -53,6 +56,7 @@ template <typename Read> bool capture(const RestoreBindings &bindings, State &ou
                 t.wheel_flat > 1 || t.model_flat > 1 || t.wheel_flat != t.model_flat ||
                 !read(wheel + LMU_WHEEL(0x3b8), t.pressure) || !read(wheel + LMU_WHEEL(0x3c8), t.wear) ||
                 !std::isfinite(t.pressure) || !std::isfinite(t.wear) ||
+                !read(wheel + LMU_WHEEL(0x3f0), t.rim) ||
                 !read(t.tire + LMU_TIRE(0xfa0), t.gas) || !finite(t.gas) || !read(t.tire + LMU_TIRE(0xc90), t.model) ||
                 !finite(t.model) || !read(t.tire + LMU_TIRE(0x1088), t.response) || !finite(t.response) ||
                 !read(t.tire + LMU_TIRE(0xef0), t.table) || !address(t.table, row_count * row_stride) ||
@@ -124,6 +128,9 @@ inline bool plan(const State &saved, const State &current, RestoreBindings &bind
         if (!add(100 + w, LMU_WHEEL(0x3e0), &c.wheel_flat, &s.wheel_flat, 1) ||
             !add(100 + w, LMU_WHEEL(0x3b8), &c.pressure, &s.pressure, 8) ||
             !add(100 + w, LMU_WHEEL(0x3c8), &c.wear, &s.wear, 8) ||
+            // Active Reset: a rim that cooled in the pits drains the restored tyre gas (4-5 kPa) - restore it too
+            // (only a plausible temperature on both sides: otherwise left out, never a reason to refuse)
+            (RimOk(c.rim) && RimOk(s.rim) && !add(100 + w, LMU_WHEEL(0x3f0), &c.rim, &s.rim, 8)) ||
             !add(96 + w, LMU_TIRE(8), &c.model_flat, &s.model_flat, 1) ||
             !add(96 + w, LMU_TIRE(0xfa0), c.gas, s.gas, 16) ||
             !add(96 + w, LMU_TIRE(0xc90), c.model, s.model, 64) ||
