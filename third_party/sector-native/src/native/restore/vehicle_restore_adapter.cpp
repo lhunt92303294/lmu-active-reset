@@ -6,6 +6,7 @@
 #include "detached_component_transaction.h"
 #include "../runtime/native_lock_witness.h"
 #include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
+#include "sector_carry.h"                     // Active Reset: checkpoint carried across a car rebuild
 #include <cmath>
 #include <cstring>
 #include <new>
@@ -44,6 +45,10 @@ struct VehicleRestoreAdapter {
     std::unique_ptr<sector_attachment::RegistryTransaction> attachment;
     unsigned detached_mask = 0;
     bool attachment_applied = false;
+    // Active Reset: the carry section and whether the saved checkpoint came from it (a rebuilt car: no bodywork,
+    // suspension joints and hinge axes stay as the rebuilt car has them).
+    sector_carry::Section *carry = nullptr;
+    bool carried = false;
 #ifdef LMU_VEHICLE_ADAPTER_FIXTURE
     VehicleFixtureReader reader = vehicle_read_25661166;
     uintptr_t fixture_scoring;
@@ -213,6 +218,129 @@ static bool read_current(VehicleRestoreAdapter *adapter, bool restoring = false)
     return true;
 }
 
+// Active Reset: copy the checkpoint just saved into the carry section (pointer-free values only).
+static void write_carry(VehicleRestoreAdapter *a) {
+    auto *s = a->carry;
+    if (!s || !a->saved_puncture)
+        return;
+    InterlockedExchange(&s->header.ready, 0);
+    InterlockedExchange(&s->header.armed, 0);
+    auto &d = s->data;
+    d.saved = a->saved;
+    std::memcpy(d.deformation, a->saved_deformation, sizeof(d.deformation));
+    std::memcpy(d.deformed, a->saved_deformed, sizeof(d.deformed));
+    d.sector = a->saved_sector;
+    d.aero = a->saved_aero;
+    d.has_collision = a->host.collision_vehicle ? 1 : 0;
+    std::memcpy(d.exported, a->saved_export, sizeof(d.exported));
+    d.collision_mass = a->saved_collision_mass;
+    std::memcpy(d.position, a->saved_position, sizeof(d.position));
+    std::memcpy(d.orientation, a->saved_orientation, sizeof(d.orientation));
+    std::memcpy(d.velocity, a->saved_velocity, sizeof(d.velocity));
+    std::memcpy(d.omega, a->saved_omega, sizeof(d.omega));
+    std::memcpy(d.angular, a->saved_angular, sizeof(d.angular));
+    std::memcpy(d.dt, a->saved_dt, sizeof(d.dt));
+    std::memcpy(d.horizon, a->saved_horizon, sizeof(d.horizon));
+    for (unsigned w = 0; w < 4; ++w) {
+        const auto &t = (*a->saved_puncture)[w];
+        auto &c = d.tires[w];
+        if (t.nodes.size() > sector_carry::max_nodes)
+            return; // ready stays 0
+        c.wheel_flat = t.wheel_flat;
+        c.model_flat = t.model_flat;
+        c.pressure = t.pressure;
+        c.wear = t.wear;
+        std::memcpy(c.gas, t.gas, sizeof(c.gas));
+        std::memcpy(c.model, t.model, sizeof(c.model));
+        std::memcpy(c.response, t.response, sizeof(c.response));
+        c.material_token = t.material_token;
+        for (unsigned r = 0; r < sector_puncture::row_count; ++r)
+            c.rows[r] = t.rows[r];
+        c.node_count = static_cast<uint32_t>(t.nodes.size());
+        for (size_t i = 0; i < t.nodes.size(); ++i) {
+            std::memcpy(c.nodes[i].coefficients, t.nodes[i].coefficients, sizeof(c.nodes[i].coefficients));
+            std::memcpy(c.nodes[i].history, t.nodes[i].history, sizeof(c.nodes[i].history));
+        }
+    }
+    s->header.pid = GetCurrentProcessId();
+    InterlockedIncrement64(&s->header.sequence);
+    InterlockedExchange(&s->header.ready, 1);
+}
+
+// Active Reset: take over the carried checkpoint for this (rebuilt) car. read_current(restoring) has just run.
+static bool adopt_carry(VehicleRestoreAdapter *a, const ResetIdentity *identity) {
+    auto *s = a->carry;
+    if (!sector_carry::armed(s)) {
+        sector_carry::set_result(s, sector_carry::not_armed, 0);
+        return false;
+    }
+    const auto &d = s->data;
+    if (a->detached_mask || !sector_puncture::healthy(a->current_puncture)) {
+        sector_carry::set_result(s, sector_carry::wheel_state, a->detached_mask ? 1 : 2);
+        return false;
+    }
+    for (unsigned w = 0; w < 4; ++w)
+        if (d.deformed[w] || a->current_deformed[w]) {
+            sector_carry::set_result(s, sector_carry::wheel_state, 10 + w);
+            return false;
+        }
+    std::unique_ptr<sector_puncture::State> puncture;
+    try {
+        puncture = std::make_unique<sector_puncture::State>(a->current_puncture);
+    } catch (const std::bad_alloc &) {
+        sector_carry::set_result(s, sector_carry::read_failed, 1);
+        return false;
+    }
+    for (unsigned w = 0; w < 4; ++w) {
+        auto &t = (*puncture)[w]; // the rebuilt car's addresses, the checkpoint's values
+        const auto &c = d.tires[w];
+        if (c.node_count != t.nodes.size() || c.material_token != t.material_token ||
+            c.wheel_flat || c.model_flat) {
+            sector_carry::set_result(s, sector_carry::tyre_layout, w);
+            return false;
+        }
+        t.wheel_flat = c.wheel_flat;
+        t.model_flat = c.model_flat;
+        t.pressure = c.pressure;
+        t.wear = c.wear;
+        std::memcpy(t.gas, c.gas, sizeof(t.gas));
+        std::memcpy(t.model, c.model, sizeof(t.model));
+        std::memcpy(t.response, c.response, sizeof(t.response));
+        for (unsigned r = 0; r < sector_puncture::row_count; ++r)
+            t.rows[r] = c.rows[r];
+        for (size_t i = 0; i < t.nodes.size(); ++i) {
+            std::memcpy(t.nodes[i].coefficients, c.nodes[i].coefficients, sizeof(t.nodes[i].coefficients));
+            std::memcpy(t.nodes[i].history, c.nodes[i].history, sizeof(t.nodes[i].history));
+        }
+    }
+    a->saved = d.saved;
+    // The token hashes object addresses, so a rebuilt car always differs; the structure itself is compared by
+    // Sector's own preparation (body and joint counts, joint kinds and bodies, configuration token, masses).
+    a->saved.topology_token = a->current.topology_token;
+    std::memcpy(a->saved_deformation, d.deformation, sizeof(a->saved_deformation));
+    std::memcpy(a->saved_deformed, d.deformed, sizeof(a->saved_deformed));
+    a->saved_sector = d.sector;
+    a->saved_aero = d.aero;
+    std::memcpy(a->saved_export, d.exported, sizeof(a->saved_export));
+    a->saved_collision_mass = d.collision_mass;
+    std::memcpy(a->saved_position, d.position, sizeof(a->saved_position));
+    std::memcpy(a->saved_orientation, d.orientation, sizeof(a->saved_orientation));
+    std::memcpy(a->saved_velocity, d.velocity, sizeof(a->saved_velocity));
+    std::memcpy(a->saved_omega, d.omega, sizeof(a->saved_omega));
+    std::memcpy(a->saved_angular, d.angular, sizeof(a->saved_angular));
+    std::memcpy(a->saved_dt, d.dt, sizeof(a->saved_dt));
+    std::memcpy(a->saved_horizon, d.horizon, sizeof(a->saved_horizon));
+    std::memcpy(a->saved_hinge_axes, a->current_hinge_axes, sizeof(a->saved_hinge_axes));
+    a->saved_suspension = {};
+    a->saved_puncture = std::move(puncture);
+    a->saved_identity = *identity;
+    a->saved_epoch = a->context.epoch;
+    a->occupied = true;
+    a->carried = true;
+    sector_carry::set_result(s, sector_carry::adopted, 0);
+    return true;
+}
+
 static int capture(void *user, const ResetIdentity *identity) {
     auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
     adapter->capture_cause = VehicleCaptureCause::none;
@@ -304,6 +432,8 @@ static int capture(void *user, const ResetIdentity *identity) {
         adapter->saved_horizon[i] = adapter->context.contacts[i].horizon;
     }
     adapter->occupied = true;
+    adapter->carried = false;
+    write_carry(adapter);
     return 0;
 }
 
@@ -368,12 +498,28 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
     plan->count = 0;
     *bindings = {};
     *scoring = 0;
+    // Active Reset: no checkpoint of this module's own for this car, but an armed carried one: take it over.
+    if (identity && adapter->carry &&
+        (!adapter->occupied || adapter->saved_epoch != adapter->context.epoch ||
+         !same_identity(*identity, adapter->saved_identity)) &&
+        sector_carry::armed(adapter->carry)) {
+        if (!read_current(adapter, true)) {
+            sector_carry::set_result(adapter->carry, sector_carry::read_failed,
+                                     static_cast<uint64_t>(adapter->capture_cause));
+            return 1;
+        }
+        if (!adopt_carry(adapter, identity))
+            return 1;
+    }
     if (!identity || !adapter->occupied || !adapter->saved_puncture ||
         adapter->saved_epoch != adapter->context.epoch ||
         !same_identity(*identity, adapter->saved_identity) ||
         !same_identity(*identity, adapter->context.identity) || !read_current(adapter, true) ||
-        !sector_aero::same_config(adapter->saved_aero, adapter->current_aero))
+        !sector_aero::same_config(adapter->saved_aero, adapter->current_aero)) {
+        if (adapter->carried)
+            sector_carry::set_result(adapter->carry, sector_carry::plan_failed, 2); // e.g. another wing setting
         return 1;
+    }
     adapter->scoring =
         vehicle_scoring_25661166(adapter->host.module_base, adapter->context.physics);
 #ifdef LMU_VEHICLE_ADAPTER_FIXTURE
@@ -388,19 +534,44 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
         !field(adapter->scoring + 0x272b8, flags.off_track) ||
         !field(adapter->scoring + 0x18, current_sector) || current_sector < 0 ||
         current_sector > 2 || adapter->saved_sector < 0 || adapter->saved_sector > 2 ||
-        !prepare_contacts(adapter))
+        !prepare_contacts(adapter)) {
+        if (adapter->carried)
+            sector_carry::set_result(adapter->carry, sector_carry::plan_failed, 3);
         return 1;
+    }
     for (unsigned i = 0; i < 4; ++i)
         if (std::fabs(adapter->contacts.batch.dt[i] - adapter->saved_dt[i]) > 1e-12 ||
-            std::fabs(adapter->contacts.batch.horizon[i] - adapter->saved_horizon[i]) > 1e-12)
+            std::fabs(adapter->contacts.batch.horizon[i] - adapter->saved_horizon[i]) > 1e-12) {
+            if (adapter->carried)
+                sector_carry::set_result(adapter->carry, sector_carry::plan_failed, 4);
             return 1;
+        }
     RestoreBackend backend{adapter, owner, allowed, read, nullptr};
+    if (adapter->carried)
+        checkpoint_diag = 0;
     if (vehicle_checkpoint_prepare(adapter->workspace, &adapter->saved, &adapter->current,
                                    &adapter->bindings, &backend, &flags, plan,
                                    adapter->current_deformation, adapter->detached_mask) ||
         !owner(adapter, adapter->context.epoch)) {
         plan->count = 0;
+        if (adapter->carried)
+            sector_carry::set_result(adapter->carry, sector_carry::prepare_failed,
+                                     static_cast<uint64_t>(checkpoint_diag));
         return 1;
+    }
+    if (adapter->carried) {
+        // Active Reset: a rebuilt car keeps its own suspension joints (anchors, impulses, Jacobians, hinge axes);
+        // the bodies, tyres, engine, gearbox, brakes and thermal model follow the checkpoint.
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < plan->count; ++i) {
+            const auto slot = plan->fields[i].object_slot;
+            if (slot >= static_cast<uint32_t>(RESTORE_CONSTRAINT_BASE) && slot < static_cast<uint32_t>(RESTORE_TIRE_BASE))
+                continue;
+            if (kept != i)
+                plan->fields[kept] = plan->fields[i];
+            ++kept;
+        }
+        plan->count = kept;
     }
     *bindings = adapter->bindings;
     *scoring = adapter->scoring;
@@ -434,7 +605,7 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
     // Restoring only row Jacobians leaves a damaged body-B reference axis.
     // The next native bias update would then drive the healthy saved pose
     // toward that damaged alignment. Include both axes in the transaction.
-    for (unsigned i = 0; i < adapter->saved.constraint_count; ++i) {
+    for (unsigned i = 0; i < adapter->saved.constraint_count && !adapter->carried; ++i) {
         if (adapter->saved.recipes[i].kind != CONSTRAINT_HINGE)
             continue;
         if (plan->count >= RESTORE_MAX_FIELDS)
@@ -515,6 +686,8 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
     if (!sector_puncture::plan(*adapter->saved_puncture, adapter->current_puncture, *bindings,
                                *plan)) {
         plan->count = 0;
+        if (adapter->carried)
+            sector_carry::set_result(adapter->carry, sector_carry::plan_failed, 1);
         return 1;
     }
     if (adapter->detached_mask) {
@@ -549,6 +722,10 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
             return capture_failed(adapter, VehicleCaptureCause::attachment_registry);
         }
     }
+    if (adapter->carried) {
+        sector_carry::set_result(adapter->carry, sector_carry::planned, plan->count);
+        InterlockedIncrement64(reinterpret_cast<volatile LONG64 *>(&adapter->carry->header.adoptions));
+    }
     return 0;
 }
 
@@ -558,7 +735,7 @@ static int enter(void *user, uint64_t epoch) {
         return 0;
     adapter->bodywork_applied = false;
     adapter->attachment_applied = false;
-    if (adapter->bodywork) {
+    if (adapter->bodywork && !adapter->carried) {
         if (!pin_graphics(adapter))
             return 0;
         const auto result =
@@ -574,7 +751,7 @@ static int enter(void *user, uint64_t epoch) {
         (!adapter->attachment ||
          !adapter->attachment->begin(adapter->host.module_base, adapter->host.collision_vehicle,
                                      adapter->detached_mask))) {
-        if (adapter->bodywork) {
+        if (adapter->bodywork && !adapter->carried) {
             if (adapter->bodywork->finish(false) != sector_bodywork::Result::ok) {
                 adapter->quarantined = true;
                 adapter->host.finalization_failed(adapter->host.user);
@@ -598,7 +775,7 @@ static int contacts(void *user, uint64_t epoch, int original) {
         if (!success)
             return 0;
     }
-    if (adapter->bodywork) {
+    if (adapter->bodywork && !adapter->carried) {
         const auto previous = adapter->bodywork_report.result;
         const auto result = original ? adapter->bodywork->rollback() : adapter->bodywork->apply();
         adapter->bodywork_report = adapter->bodywork->report();
@@ -627,7 +804,7 @@ static void leave(void *user, int resumable) {
         a->quarantined = true;
         a->host.finalization_failed(a->host.user);
     }
-    if (a->bodywork) {
+    if (a->bodywork && !a->carried) {
         const auto previous = a->bodywork_report.result;
         const auto result = a->bodywork->finish(resumable && a->bodywork_applied);
         a->bodywork_report = a->bodywork->report();
@@ -678,6 +855,7 @@ VehicleRestoreAdapter *vehicle_restore_adapter_create(const VehicleRestoreHost *
         delete adapter;
         return nullptr;
     }
+    adapter->carry = sector_carry::open_section(); // optional: without it, no restore after a rebuild
     return adapter;
 }
 
@@ -722,6 +900,10 @@ ContactBatchReport vehicle_restore_adapter_contact_report(const VehicleRestoreAd
 sector_bodywork::Report
 vehicle_restore_adapter_bodywork_report(const VehicleRestoreAdapter *adapter) {
     return adapter ? adapter->bodywork_report : sector_bodywork::Report{};
+}
+
+bool vehicle_restore_adapter_carry_armed(const VehicleRestoreAdapter *adapter) {
+    return adapter && sector_carry::armed(adapter->carry);
 }
 
 VehicleCaptureCause vehicle_restore_adapter_capture_cause(const VehicleRestoreAdapter *adapter) {

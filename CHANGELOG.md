@@ -2,6 +2,18 @@
 
 Newest first.
 
+## v0.14.0
+
+- **Exact restore after the pits (test).** New switch under Restore → Options. After a garage or pit visit, Restore now
+  uses Sector's exact restore for everything except the suspension (bodies and speed, tyres incl. temperatures,
+  pressures and wear, engine, gearbox, brakes, fuel and energy), instead of the position restore. LMU rebuilds the car
+  when it leaves the garage; the checkpoint is now carried across that rebuild and Sector plans it against the rebuilt
+  car. If the car changed too much (another tyre compound, wing or radiator setting, a damaged wheel) the app falls
+  back to the position restore, as before.
+- The switch uses the Active Reset build of Sector's module (compiled from Sector's MIT source for Sector's own LMU
+  build) instead of Sector's original file. Switching reconnects the reset and drops the current checkpoint.
+- The Copy log shows the carried checkpoint and why an exact restore after the pits was refused, if it was.
+
 ## v0.13.3
 
 - **A refused save still gives you a checkpoint.** When the exact restore refuses a save (for example code 93008 "the

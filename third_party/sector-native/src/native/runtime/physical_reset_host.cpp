@@ -507,6 +507,13 @@ static void WINAPI boundary(uint64_t input) {
                     }
                 } else if (action == HOST_SAVE ||
                            (action == HOST_RESTORE && ipc->permit_writes == 1)) {
+                    // Active Reset: a restore of the checkpoint carried across a car rebuild (armed by the app).
+                    // This module copy has none of its own yet; the adapter takes the carried one over in prepare.
+                    if (action == HOST_RESTORE && !runtime->control.checkpoint_valid &&
+                        vehicle_restore_adapter_carry_armed(adapter)) {
+                        runtime->control.identity = context.identity;
+                        runtime->control.checkpoint_valid = 1;
+                    }
                     // Distance and speed do not define checkpoint validity.
                     // Full state, lifetime and contact checks remain mandatory.
                     {

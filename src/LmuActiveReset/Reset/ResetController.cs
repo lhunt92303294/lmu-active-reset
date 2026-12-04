@@ -58,6 +58,9 @@ public sealed class ResetController : IDisposable
     // v0.13.3: Sector refused a save (e.g. 93008) while it had no checkpoint: the copy taken at that press is kept as a
     // position-restore checkpoint instead. _pitFallback = waiting for that copy, _pitFallbackActive = the copy in use is one.
     private bool _pitFallback, _pitFallbackActive;
+    // v0.14.0: the carry section's sequence that belongs to the current checkpoint (-1 = none: Sector's original module,
+    // a position-restore-only save or a loaded checkpoint)
+    private long _carrySeq = -1;
     private bool _pitBusy;                   // a restore from the copy is running (the full reset is stopped meanwhile)
     private int _pitSaveId, _pitConfirmedId = -1;
     private bool _pitInFlight;
@@ -88,6 +91,7 @@ public sealed class ResetController : IDisposable
         _basic.CarStateEnabled = _settings.BasicCarState;
         _basic.RequireReleasedControls = _settings.BasicRequireReleased;
         _basic.LapFixEnabled = _settings.LapFix;
+        ResetRuntime.PreferOwnModule = _settings.ExactAfterPits;
         _basic.Notice = m => Note(m, "info");
         try { _settings.Save(); } catch (Exception e) { AppInfo.Log("reset settings: " + e.Message); }
         ResetState();
@@ -311,6 +315,9 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"Engine: {_engine ?? "-"} (full reset = Sector on exe {ResetRuntime.SupportedExeSha256[..8]} or a ready build pack, other builds = Basic reset)   Basic speed/gear: {_settings.BasicRestoreSpeed}   Basic standard routes: {_basic.StandardRoutes}");
             sb.AppendLine($"Basic car state: {_settings.BasicCarState} - " + string.Join("; ", _basic.CarStatusView().Select(r => $"{r["label"]}: {r["status"]}")));
             sb.AppendLine($"Through the pits: {_settings.ThroughPits}   copy ready for this LMU: {_basic.ReadyFor(_enginePid)}   copy kept: {_pitCopy}   in use: {IsTrue(_state["pit_checkpoint"])}");
+            var carry = SectorCarry.Read(_enginePid);
+            sb.AppendLine($"Exact restore after the pits (test): {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { OptIn: true } ? "Active Reset build" : "Sector's original")}   "
+                          + $"carried: {(carry == null ? "no section" : $"#{carry.Sequence}{(carry.Ready ? "" : " not ready")}, paired #{_carrySeq}, adoptions {carry.Adoptions}, last {SectorCarry.Describe(carry.Result, carry.Detail)}")}   last restore: {_carryLast ?? "-"}");
             sb.AppendLine("Basic car state locations:\n" + (_engine is "basic" or "sector" ? _basic.CarLocations() : BasicReset.CarFiles()));
             sb.AppendLine("Recent activity:");
             foreach (var e in _events.Take(25))
@@ -789,7 +796,14 @@ public sealed class ResetController : IDisposable
         lock (_lock) { fallback = _pitFallback; _pitFallback = false; }
         if (_basic.CommitCandidate(PitPairing + TimeSpan.FromSeconds(5)))
         {
-            lock (_lock) { _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _pitFallbackActive = fallback; }
+            int pid;
+            lock (_lock) pid = _enginePid;
+            var carry = fallback ? null : SectorCarry.Read(pid);
+            lock (_lock)
+            {
+                _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _pitFallbackActive = fallback;
+                _carrySeq = carry is { Ready: true } ? carry.Sequence : -1;
+            }
             if (fallback)
             {
                 const string text = "Saved for the position restore only - the exact restore refused this car state.";
@@ -816,6 +830,70 @@ public sealed class ResetController : IDisposable
 
     /// <summary>Restore from the copy: stop the full reset (never two reset engines at once), put the car back with Basic
     /// reset (saved fuel, energy, temperatures and tyre wear included), then let the full reset reconnect.</summary>
+    /// <summary>v0.14.0 (test): Sector's exact restore of the checkpoint from before the pits - everything except the
+    /// suspension joints - through the Active Reset build of the module. Null = not possible or refused: the caller
+    /// goes on with the position restore.</summary>
+    private async Task<Dictionary<string, object?>?> CarryRestore(bool sound)
+    {
+        int pid;
+        long seq;
+        string? session;
+        lock (_lock)
+        {
+            if (!_settings.ExactAfterPits || ResetRuntime.SelectedPack is not { OptIn: true } || _pitFallbackActive || _savedInUse) return null;
+            pid = _enginePid;
+            seq = _carrySeq;
+            session = _session;
+        }
+        var st = SectorCarry.Read(pid);
+        if (seq <= 0 || st == null || !st.Ready || st.Sequence != seq)
+        {
+            AppInfo.Log($"Exact restore after the pits: no carried checkpoint for this one (paired {seq}, section {(st == null ? "none" : $"{st.Sequence}{(st.Ready ? "" : " not ready")}")}).");
+            return null;
+        }
+        // the listener restarts with a fresh module copy after LMU rebuilt the car: wait for it
+        Publish(new JsonObject { ["readiness"] = "Restoring your checkpoint from before the pits (exact)…" });
+        var until = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < until)
+        {
+            lock (_lock)
+                if (_child != null && !_stopping && Str(_state["phase"]) == "active" && _session != null) { session = _session; break; }
+            await Task.Delay(100);
+        }
+        if (session == null || !SectorCarry.Arm(pid, seq))
+        {
+            lock (_lock) _state["readiness"] = null;
+            AppInfo.Log("Exact restore after the pits: the listener was not ready or the carried checkpoint changed.");
+            return null;
+        }
+        string flag = Path.Combine(session, "ar-carry-restore");
+        Dictionary<string, object?> r;
+        try
+        {
+            File.WriteAllText(flag, "");
+            r = await ListenerRequest("restore", carried: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { r = Fail(e.Message); }
+        finally
+        {
+            SectorCarry.Disarm(pid);
+            try { File.Delete(flag); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        var after = SectorCarry.Read(pid);
+        string why = after == null ? "no section" : SectorCarry.Describe(after.Result, after.Detail);
+        bool ok = r.TryGetValue("ok", out var okv) && okv is true;
+        AppInfo.Log($"Exact restore after the pits: {(ok ? "done" : "refused")} - {why}" + (ok ? "" : $" ({r.GetValueOrDefault("error")})"));
+        lock (_lock) { _state["readiness"] = null; _carryLast = (ok ? "done: " : "refused: ") + why; }
+        if (!ok) return null;
+        int count;
+        lock (_lock) count = (_state["pit_restores"] is JsonValue pr && pr.TryGetValue(out int n) ? n : 0) + 1;
+        string text = "Back at your checkpoint from before the pits - exact restore" + (count > 1 ? $" ({count}×)." : ".");
+        Publish(new JsonObject { ["message"] = text, ["detail"] = "Sector restored the car except the suspension.", ["pit_restores"] = count });
+        return new Dictionary<string, object?> { ["ok"] = true, ["message"] = text };
+    }
+
+    private string? _carryLast;
+
     private async Task<Dictionary<string, object?>> PitRestore()
     {
         bool speed, sound;
@@ -831,6 +909,7 @@ public sealed class ResetController : IDisposable
             // not in the garage / pit menu: otherwise the full reset would be stopped for nothing
             if (!await DrivingOnTrack()) return Rejected("Drive out of the garage first - then Restore puts you back at the checkpoint.", sound);
             await WaitForCountdown();
+            if (await CarryRestore(sound) is { } exact) return exact;
             Publish(new JsonObject { ["readiness"] = ReleasedHint("Restoring your checkpoint from before the pits") });
             Process? child;
             lock (_lock) child = _child;
@@ -960,6 +1039,27 @@ public sealed class ResetController : IDisposable
         if (!on) _pitProbe.Stop();
     }
 
+    /// <summary>v0.14.0 (test): Sector's exact restore after the pits. Switches Sector's build to the Active Reset build
+    /// of its module (opt-in pack sector-ar); the listener reconnects with it, so the current checkpoint ends.</summary>
+    public void SetExactAfterPits(bool on)
+    {
+        bool restart;
+        lock (_lock)
+        {
+            if (_settings.ExactAfterPits == on) return;
+            _settings.ExactAfterPits = on;
+            ResetRuntime.PreferOwnModule = on;
+            SaveSettings();
+            restart = _child != null;
+            _blockedIdentity = null;
+            _nextDiscovery = DateTime.MinValue;
+            _carrySeq = -1;
+        }
+        Note(on ? "Exact restore after the pits (test) on: the reset reconnects with the Active Reset module. Save a new checkpoint."
+                : "Exact restore after the pits off: the reset reconnects with Sector's original module. Save a new checkpoint.", "info");
+        if (restart) StopListener("Reconnecting with the other reset module…");
+    }
+
     /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap.</summary>
     public void SetLapFix(bool on)
     {
@@ -1048,7 +1148,7 @@ public sealed class ResetController : IDisposable
             return await BasicRequest("restore");
         }
         // the exact restore can't take a checkpoint from disk: it is restored from the copy, like after the garage
-        lock (_lock) { _pitCopy = true; _savedInUse = true; _state["pit_restores"] = 0; }
+        lock (_lock) { _pitCopy = true; _savedInUse = true; _state["pit_restores"] = 0; _carrySeq = -1; }
         Note(r.Message, "save");
         return await PitRestore();
     }
@@ -1101,6 +1201,7 @@ public sealed class ResetController : IDisposable
         psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         psi.Environment["AR_RESET_ALL_SESSIONS"] = _settings.AllSessions ? "1" : "0";     // read by sector\ar_sessions.py
         psi.Environment["AR_PIT_FLAG"] = Path.Combine(session, "ar-pit-restore");           // read by sector\ar_pit.py
+        psi.Environment["AR_CARRY_FLAG"] = Path.Combine(session, "ar-carry-restore");       // v0.14.0, read by sector\ar_pit.py
 
         var log = new StreamWriter(Path.Combine(logs, $"gui-{Path.GetFileName(session)}.log"), true) { AutoFlush = true };
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -1254,7 +1355,9 @@ public sealed class ResetController : IDisposable
         bool savedInUse;
         lock (_lock) savedInUse = _savedInUse;            // loading a saved checkpoint ends the exact checkpoint on purpose
         if (lost && !savedInUse && PitAvailable(guard: false))
-            Note("LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - as a position restore.", "waiting");
+            Note(_settings.ExactAfterPits && _carrySeq > 0
+                ? "LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - exact if the car allows it, otherwise as a position restore."
+                : "LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - as a position restore.", "waiting");
     }
 
     private static Dictionary<string, object?> Fail(string msg) => new() { ["ok"] = false, ["error"] = msg };
@@ -1295,6 +1398,13 @@ public sealed class ResetController : IDisposable
         if (action == "restore" && PitUsable()) return PitRestore();
         lock (_lock) if (_pitBusy) return Task.FromResult(Fail("A reset is already in progress."));
         if (action == "save") StartPitCopy();
+        return ListenerRequest(action, carried: false);
+    }
+
+    /// <summary>Sends a save / restore to the full reset's listener. carried: a restore of the checkpoint carried across
+    /// a car rebuild (the listener has no checkpoint of its own yet).</summary>
+    private Task<Dictionary<string, object?>> ListenerRequest(string action, bool carried)
+    {
         PendingRequest req;
         lock (_lock)
         {
@@ -1302,7 +1412,7 @@ public sealed class ResetController : IDisposable
             if (_stopping || _child == null || Str(_state["phase"]) != "active" || Str(_state["log_prefix"]) is not string host || _session == null)
                 return Task.FromResult(Fail(DriveText.TrimEnd('.') + " before saving or restoring."));
             if (_request != null) return Task.FromResult(Fail("A reset is already in progress."));
-            if (action == "restore" && !IsTrue(_state["checkpoint"])) return Task.FromResult(Fail("Save a checkpoint before restoring."));
+            if (action == "restore" && !carried && !IsTrue(_state["checkpoint"])) return Task.FromResult(Fail("Save a checkpoint before restoring."));
             req = new PendingRequest
             {
                 Id = Guid.NewGuid().ToString(), File = Path.Combine(_session, "command.json"), Deadline = DateTime.UtcNow.AddSeconds(7),
@@ -1728,7 +1838,7 @@ public sealed class ResetController : IDisposable
                     ["save_key"] = _settings.SaveKey, ["restore_key"] = _settings.RestoreKey, ["sound"] = _settings.Sound,
                     ["custom_sounds"] = Sounds.View(), ["sound_volume"] = Sounds.Volumes(),
                     ["basic_restore_speed"] = _settings.BasicRestoreSpeed, ["basic_car_state"] = _settings.BasicCarState,
-                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
+                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["exact_after_pits"] = _settings.ExactAfterPits, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
                     ["overlay"] = new Dictionary<string, object?>
                     {
                         ["show"] = _settings.Overlay, ["auto_hide"] = _settings.OverlayAutoHide, ["lock"] = _settings.OverlayLock,

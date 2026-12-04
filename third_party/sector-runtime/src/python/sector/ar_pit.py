@@ -13,3 +13,11 @@ import os
 def app_restores_copy():
     path = os.environ.get("AR_PIT_FLAG")
     return bool(path) and os.path.exists(path)
+
+
+def app_carry_restore():
+    """v0.14.0: the app asks for Sector's exact restore of the checkpoint carried across a car rebuild (the module's
+    carry section is armed). The restore is issued without a checkpoint of this listener's own; the module adopts the
+    carried one or refuses, and the app then falls back to the position restore."""
+    path = os.environ.get("AR_CARRY_FLAG")
+    return bool(path) and os.path.exists(path)

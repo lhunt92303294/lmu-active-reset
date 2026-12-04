@@ -21,11 +21,15 @@ public static class ResetRuntime
     public const string SupportedExeSha256 = "66942337813b301b87d12edfa330f33354a2a4b8cd9b048885cbf77eb6f940cf";
 
     private static readonly object HashLock = new();
-    private static (string Path, long Size, DateTime Written, BuildPack? Pack, bool Supported)? _hashCache;
+    private static (string Path, long Size, DateTime Written, string Hash)? _hashCache;
 
     /// <summary>A build pack: Sector's runtime adapted to another LMU build (reset-runtime\builds\&lt;id&gt;\). Its
     /// files\ folder replaces files of the runtime copy; ar-build.json gives the Python side that build's appBuild.</summary>
-    public sealed record BuildPack(string Id, string Name, string ExeSha256, int AppBuild, bool Ready, string Dir);
+    public sealed record BuildPack(string Id, string Name, string ExeSha256, int AppBuild, bool Ready, string Dir, bool OptIn = false);
+
+    /// <summary>v0.14.0: use the Active Reset build of Sector's module on Sector's own LMU build (opt-in pack, needed
+    /// for the exact restore after the pits) instead of Sector's original module.</summary>
+    public static volatile bool PreferOwnModule;
 
     /// <summary>The pack in use for the LMU process seen last (null = Sector's own build).</summary>
     public static BuildPack? SelectedPack { get; private set; }
@@ -42,8 +46,9 @@ public static class ResetRuntime
                 var r = doc.RootElement;
                 string sha = r.GetProperty("exe_sha256").GetString() ?? "";
                 bool ready = r.GetProperty("ready").GetBoolean() && System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{64}$");
+                bool optIn = r.TryGetProperty("opt_in", out var oi) && oi.ValueKind == JsonValueKind.True;
                 list.Add(new BuildPack(Path.GetFileName(d), r.GetProperty("name").GetString() ?? Path.GetFileName(d), sha,
-                    r.GetProperty("app_build").GetInt32(), ready, d));
+                    r.GetProperty("app_build").GetInt32(), ready, d, optIn));
             }
             catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
@@ -61,23 +66,28 @@ public static class ResetRuntime
         try
         {
             var fi = new FileInfo(exe);
+            string? hash = null;
             lock (HashLock)
-            {
                 if (_hashCache is { } c && c.Path == fi.FullName && c.Size == fi.Length && c.Written == fi.LastWriteTimeUtc)
-                {
-                    Select(c.Pack);
-                    return c.Supported;
-                }
+                    hash = c.Hash;
+            bool fresh = hash == null;
+            if (hash == null)
+            {
+                using (var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    hash = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+                lock (HashLock) _hashCache = (fi.FullName, fi.Length, fi.LastWriteTimeUtc, hash);
             }
-            string hash;
-            using (var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                hash = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
-            BuildPack? pack = hash == SupportedExeSha256 ? null : Packs().FirstOrDefault(p => p.Ready && p.ExeSha256 == hash);
+            BuildPack? pack = hash == SupportedExeSha256
+                ? (PreferOwnModule ? Packs().FirstOrDefault(p => p.Ready && p.OptIn && p.ExeSha256 == hash) : null)
+                : Packs().FirstOrDefault(p => p.Ready && !p.OptIn && p.ExeSha256 == hash);
             bool ok = hash == SupportedExeSha256 || pack != null;
-            if (pack != null) AppInfo.Log($"LMU build {hash[..8]}: Sector with build pack {pack.Id} ({pack.Name}).");
-            else if (!ok) AppInfo.Log($"LMU build {hash[..8]} has no Sector module (Sector's build {SupportedExeSha256[..8]}"
-                                      + $"{string.Concat(Packs().Select(p => $", pack {p.Id}{(p.Ready ? "" : " not ready")}"))}): Basic reset.");
-            lock (HashLock) _hashCache = (fi.FullName, fi.Length, fi.LastWriteTimeUtc, pack, ok);
+            if (fresh || pack?.Id != SelectedPack?.Id)
+            {
+                if (pack != null) AppInfo.Log($"LMU build {hash[..8]}: Sector with build pack {pack.Id} ({pack.Name}).");
+                else if (!ok) AppInfo.Log($"LMU build {hash[..8]} has no Sector module (Sector's build {SupportedExeSha256[..8]}"
+                                          + $"{string.Concat(Packs().Select(p => $", pack {p.Id}{(p.Ready ? "" : " not ready")}"))}): Basic reset.");
+                else if (PreferOwnModule) AppInfo.Log("Sector's build: the Active Reset module is not in this app (pack sector-ar missing) - Sector's original module.");
+            }
             Select(pack);
             return ok;
         }

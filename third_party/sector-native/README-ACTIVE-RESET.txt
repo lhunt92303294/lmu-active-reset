@@ -41,3 +41,16 @@ Save-check diagnostics (v0.13.3, pit test only)
   of the save/prepare chain (engine_integration 1, solver_history 2, cached_mass 3, transmission_partial 4,
   vehicle_partial 5, persistent_bank 6, checkpoint_bank 7) records file * 10000 + line once. Behaviour is unchanged;
   only the pit-test observer reads it (bank_status = stage * 1000000 + tag). Sector's own module is the original binary.
+
+Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own build compiled from this source)
+  restore/sector_carry.h: every successful save also copies the pointer-free checkpoint (saved frame, deformation,
+  aero, sector, collision pose, contact settings, tyre model values) into "Local\AR_SectorCarry_<pid>". The section
+  outlives the module copy (handle never closed). After LMU rebuilt the car, the app arms it (armed + armed_tick, 15 s)
+  and asks the listener for a restore; runtime/physical_reset_host.cpp accepts the HOST_RESTORE without a checkpoint
+  of its own when armed, and the adapter (vehicle_restore_adapter.cpp adopt_carry) takes the carried checkpoint over:
+  the rebuilt car's addresses with the checkpoint's values, topology token taken from the rebuilt car (it hashes
+  addresses); Sector's own preparation still compares the structure (bodies, joints, configuration token, masses).
+  Not restored on a rebuilt car: suspension joints (plan slots 32-95) and hinge axes, bodywork. Refused (position
+  restore instead): deformed / detached wheels, flat tyres, other tread node count or compound, other aero config,
+  other tyre contact settings, any refusal of Sector's preparation (the section's result / detail says which).
+  Build-SectorPack.ps1 -Layout sector builds this pack without a layout define.

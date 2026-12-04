@@ -141,6 +141,9 @@ class HotkeyCommands:
                 self.pending = None
                 if action == 1:
                     self.saved = self.saved or report["result"] == 0
+                elif action == 3 and report["result"] == 0:
+                    # Active Reset: a restored checkpoint (also one carried across a car rebuild) is this host's now
+                    self.saved = True
                 elif action == 2:
                     if preparation_ready(report, self.expected_fields):
                         return self.issue(3, now)
@@ -162,7 +165,10 @@ class HotkeyCommands:
         if edge == 2 and self.saved:
             return self.issue(2, now)
         if edge == 2:
-            from sector.ar_pit import app_restores_copy  # Active Reset: through the pits
+            from sector.ar_pit import app_carry_restore, app_restores_copy  # Active Reset: through the pits
+
+            if app_carry_restore():
+                return self.issue(2, now)
 
             if not app_restores_copy():
                 self.notice = "Save a checkpoint before restoring."

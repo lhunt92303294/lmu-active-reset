@@ -164,6 +164,9 @@ class DesktopSession:
             )
         elif row["action"] == 3 and row["result"] == 0:
             changes["restore_count"] = self.state["restore_count"] + 1
+            # Active Reset: a restore succeeds only from a checkpoint, which this host keeps from now on (also one
+            # carried across a car rebuild)
+            changes["checkpoint"] = True
         if feedback:
             changes.update(message=feedback[1], last_event=feedback[0], report_id=row["id"])
         if changes:

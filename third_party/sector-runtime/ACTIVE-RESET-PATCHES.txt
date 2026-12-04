@@ -1,5 +1,5 @@
 LMU Active Reset changes to the Sector 1.0.0 runtime (MIT licence, see LICENSE-Sector.txt)
-patch-level: 7
+patch-level: 8
 
 1. src/python/sector/ar_sessions.py (new): which offline sessions Active Reset may run in. Practice only (as in
    Sector), or - when LMU Active Reset sets AR_RESET_ALL_SESSIONS=1 - also Qualifying, Warm-up and Race.
@@ -42,3 +42,7 @@ player in control, writes only on command. Only the player's car is saved and re
    v0.13.3: at a "save" the runner also logs Sector's own save check on that frame. The observer tags a refused save
    with the stage that refused it (stage * 1000000) and, for the engine chain, the first failing check
    (file * 10000 + line, via checkpoint_diag / checkpoint_fail in the sector-native checkpoint sources).
+   v0.14.0: sector/ar_pit.py app_carry_restore() (AR_CARRY_FLAG): while the app asks for the exact restore of a
+   checkpoint carried across a car rebuild, the restore key / desktop restore is issued without a checkpoint of the
+   listener's own (physical_reset_hotkeys.py). A successful restore (action 3) marks the listener as holding a
+   checkpoint (hotkeys "saved", desktop state "checkpoint").

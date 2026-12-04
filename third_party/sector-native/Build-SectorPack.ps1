@@ -31,6 +31,9 @@ if (-not $Layout) {
     # No layout named: build a pack for every verified layout file, one after the other.
     $ready = @($layouts | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json).verified -ne $false })
     if ($ready.Count -eq 0) { Fail 'no verified layout in layouts\' }
+    # Active Reset: also Sector's own build, compiled from this source (opt-in pack "sector-ar": the exact restore
+    # after the pits needs this module; Sector's original module stays the default)
+    $ready = @($ready) + @([pscustomobject]@{ BaseName = 'sector' })
     foreach ($item in $ready) {
         Write-Host ''; Write-Host "=== $($item.BaseName) ===" -ForegroundColor Cyan
         & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -ZigPath $ZigPath -LmuFolder $LmuFolder -Layout $item.BaseName
@@ -39,12 +42,25 @@ if (-not $Layout) {
     Write-Host ''; Write-Host "All build packs ready: $($ready.BaseName -join ', ')" -ForegroundColor Green
     exit 0
 }
-$layoutFile = Join-Path $here "layouts\$Layout.json"
-if (-not (Test-Path -LiteralPath $layoutFile)) { Fail "unknown layout: $Layout (known: $($layouts.BaseName -join ', '))" }
-& $python (Join-Path $here 'layout_tool.py') check $layoutFile
-if ($LASTEXITCODE -ne 0) { Fail "the layout file has an error (see above)" }
-$spec = Get-Content -LiteralPath $layoutFile -Raw | ConvertFrom-Json
-if ($spec.verified -eq $false) { Fail "layout $Layout is a draft (`"verified`": false): its values have not been checked for this LMU build yet" }
+$own = $Layout -eq 'sector'
+if ($own) {
+    # Sector's own build: the source's default layout (lmu_build_layout.h), identity values from Sector's runtime files
+    $layoutFile = 'sector'
+    $baseTelemetry = Get-Content -LiteralPath (Join-Path $runtime 'compatibility\steam-25661166-telemetry.json') -Raw | ConvertFrom-Json
+    $spec = [pscustomobject]@{
+        id = 'sector-ar'; name = "Sector's build, Active Reset module"; verified = $true
+        exe_sha256 = '66942337813b301b87d12edfa330f33354a2a4b8cd9b048885cbf77eb6f940cf'; app_build = 14200
+        files = @($baseTelemetry.files); ui_contract = $baseTelemetry.ui_contract
+        targets = @((Get-Content -LiteralPath (Join-Path $runtime 'compatibility\steam-25661166-physical-reset-v28.json') -Raw | ConvertFrom-Json).targets)
+    }
+} else {
+    $layoutFile = Join-Path $here "layouts\$Layout.json"
+    if (-not (Test-Path -LiteralPath $layoutFile)) { Fail "unknown layout: $Layout (known: $($layouts.BaseName -join ', '), sector)" }
+    & $python (Join-Path $here 'layout_tool.py') check $layoutFile
+    if ($LASTEXITCODE -ne 0) { Fail "the layout file has an error (see above)" }
+    $spec = Get-Content -LiteralPath $layoutFile -Raw | ConvertFrom-Json
+    if ($spec.verified -eq $false) { Fail "layout $Layout is a draft (`"verified`": false): its values have not been checked for this LMU build yet" }
+}
 $zigVersion = (& $ZigPath version) 2>$null
 Write-Host "Zig $zigVersion - layout $($spec.id) ($($spec.name))"
 if ($zigVersion -notlike '0.16*') { Write-Host "Note: Sector is built with Zig 0.16.0; this is $zigVersion." -ForegroundColor Yellow }
@@ -98,10 +114,12 @@ $env:ZIG_LOCAL_CACHE_DIR = Join-Path $work 'zig-local-cache'
 $dll = Join-Path $work "lmu-physical-reset-v28-$($spec.id).dll"
 $generated = Join-Path $work 'generated'
 New-Item -ItemType Directory -Force -Path $generated | Out-Null
-& $python (Join-Path $here 'layout_tool.py') header $layoutFile (Join-Path $generated 'lmu_layout_generated.h')
-if ($LASTEXITCODE -ne 0) { Fail 'the layout header could not be written' }
-$options = @('-O2', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated', '-target', 'x86_64-windows-gnu',
-    '-DLMU_RESET_HOST_REVISION=28', '-DLMU_LAYOUT_GENERATED', '-I', $generated)
+$options = @('-O2', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated', '-target', 'x86_64-windows-gnu', '-DLMU_RESET_HOST_REVISION=28')
+if (-not $own) {
+    & $python (Join-Path $here 'layout_tool.py') header $layoutFile (Join-Path $generated 'lmu_layout_generated.h')
+    if ($LASTEXITCODE -ne 0) { Fail 'the layout header could not be written' }
+    $options += @('-DLMU_LAYOUT_GENERATED', '-I', $generated)
+}
 Write-Host 'Compiling the reset module...'
 & $ZigPath c++ @options -shared -I (Join-Path $minhook 'include') @core @native @hook -ladvapi32 -o $dll
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $dll)) { Fail 'the module did not compile (see the messages above)' }
@@ -165,7 +183,7 @@ WriteJson (Join-Path $pack 'files\compatibility\steam-25661166-telemetry.json') 
         reset_permitted = $telemetry.reset_permitted; continuous_capture = $telemetry.continuous_capture })
 WriteJson (Join-Path $pack 'build.json') ([ordered]@{
         name = $spec.name; exe_sha256 = $spec.exe_sha256; app_build = [int]$spec.app_build; ready = $true
-        revision = 28; dll_sha256 = $dllHash; zig = "$zigVersion"; built_utc = (Get-Date).ToUniversalTime().ToString('o') })
+        opt_in = $own; revision = 28; dll_sha256 = $dllHash; zig = "$zigVersion"; built_utc = (Get-Date).ToUniversalTime().ToString('o') })
 # Car-state starting places for the position restore on this build (proven on Sector's build, moved with this layout)
 & $python (Join-Path $here 'layout_tool.py') seeds $layoutFile (Join-Path $here 'car-seeds\proven-25661166.json') (Join-Path $pack 'car-seeds.json')
 if ($LASTEXITCODE -ne 0) { Fail 'the car-state seeds could not be written' }
