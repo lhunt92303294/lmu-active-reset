@@ -48,3 +48,6 @@ player in control, writes only on command. Only the player's car is saved and re
    checkpoint (hotkeys "saved", desktop state "checkpoint").
    v0.14.6: reset_host_runner.py no longer finishes a desktop request as "canceled" while its native command is
    still running (game data paused by the restore itself); the command's report finishes it.
+   v0.14.8: reset_host_runner.py marks the listener as holding a checkpoint on any successful restore report (action 3),
+   also one that arrives after the hotkeys dropped the pending command while the restore paused the game data. Before,
+   the exact restore after the pits worked once and the next restore answered "Save a checkpoint before restoring".

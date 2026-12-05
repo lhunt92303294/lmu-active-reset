@@ -494,7 +494,10 @@ def run(args):
                         )
                         reports.append(row)
                         acknowledged = row
-                        if hotkeys and row["action"] == 1 and row["result"] == 0:
+                        if hotkeys and row["action"] in (1, 3) and row["result"] == 0:
+                            # Active Reset: also a successful restore - one carried across a car rebuild is this
+                            # host's checkpoint now, even when its report arrives after the pending command was
+                            # dropped (the restore pauses the game data, so the hotkeys may no longer wait for it)
                             hotkeys.saved = True
                         output.write(json.dumps(row, allow_nan=False) + "\n")
                         output.flush()

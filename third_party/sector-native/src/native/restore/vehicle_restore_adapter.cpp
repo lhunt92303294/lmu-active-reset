@@ -272,7 +272,9 @@ static void write_carry(VehicleRestoreAdapter *a) {
 // Active Reset: which parts of Sector's configuration token differ between two frames (sector_carry::Diag).
 static uint64_t config_diff(const SnapshotFrame &a, const SnapshotFrame &b) {
     uint64_t bits = 0;
-    if (std::memcmp(&a.dependencies.fuel, &b.dependencies.fuel, sizeof(double) * 3))
+    // the same parts, in the same bytes, as the configuration token (prepare_native_bank): density, base mass,
+    // additional mass - not the fuel quantity, which always differs
+    if (std::memcmp(&a.dependencies.fuel.density, &b.dependencies.fuel.density, sizeof(double) * 3))
         bits |= 1;
     if (a.powertrain.engine_type_rva != b.powertrain.engine_type_rva)
         bits |= 2;

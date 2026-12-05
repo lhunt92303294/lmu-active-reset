@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.14.8
+
+- **Restoring again after an exact restore after the pits works.** The first restore after the pits worked, but the
+  next one answered "Save a checkpoint before restoring", so you had to go back to the pits for every restore. The
+  restore pauses LMU's data for a moment, and the listener missed that its restore had succeeded; it now counts every
+  successful restore, so the checkpoint stays restorable as often as you like.
+- The Copy log no longer reports "configuration differs: fuel type" for every restore after the pits (it compared the
+  fuel amount instead of the fuel type).
+
 ## v0.14.7
 
 - **Aero setup changes in the pits carry over, and the restore stays exact.** Until now another wing (or other aero)

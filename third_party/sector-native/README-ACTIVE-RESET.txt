@@ -65,3 +65,5 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   the aero setup differs and the rebuilt car's aero is healthy (the checkpoint is healthy by capture). Refusals from a
   differing configuration token report result 41 with the differing parts (config_diff bits). Carry layout version 4:
   sector_carry::Diag after the data (config diff, aero changed, wheel +0x5D8 / +0x4B8 / rim / +0x3B8, saved vs rebuilt).
+  v0.14.8: config_diff compares the fuel bytes the configuration token hashes (density, base mass, additional mass),
+  not the fuel quantity.
