@@ -56,3 +56,8 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   Build-SectorPack.ps1 -Layout sector builds this pack without a layout define.
   v0.14.1: restore/tire_puncture_state.h also captures and plans the rim temperature (wheel record + 0x3F0) when both
   values are plausible (150-1200 K; never a reason to refuse). Carry layout version 2 (Tire.rim).
+  v0.14.3: checkpoints/checkpoint_energy_store.h/.c rebuilt from Sector's released module (exports energy_store_valid /
+  _save / _plan / _offsets; physics +0x4F8, +0x500, +0x520, +0x528; limits 1e9 / 1e11), which the published source
+  lacked: SnapshotFrame.energy (read in vehicle_state_reader.cpp before the native bindings), the workspace's energy
+  bank (saved after the shift transient, planned after it), and the four fields in the physics write list.
+  Carry layout version 3.

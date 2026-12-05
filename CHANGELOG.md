@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.14.3
+
+- **Fix: the Active Reset module didn't restore virtual energy or the battery.** Sector's released module has an
+  energy restore (battery charge, virtual energy and their rates) that is not in Sector's published source, so our
+  build of the module didn't have it. It is now rebuilt from the released module (same checks and limits) and part of
+  every exact restore - on track and after the pits. Only with "Exact restore after the pits (test)" on; Sector's
+  original module is unchanged.
+
 ## v0.14.2
 
 - **Fix: the Active Reset module refused every restore** ("Restore preparation rejected: result 3"). 0.14.1 added the

@@ -92,7 +92,7 @@ $core = @(
     'vehicle_memory_bindings', 'checkpoint_tire_thermal', 'checkpoint_tread_history',
     'wheel_restore_core', 'checkpoint_wheel_phase', 'restore_thermal_plan',
     'checkpoint_brake_state', 'checkpoint_driveline_cache', 'checkpoint_driveline_outputs',
-    'checkpoint_powertrain_control', 'checkpoint_shift_transient', 'physical_scoring_transaction',
+    'checkpoint_powertrain_control', 'checkpoint_shift_transient', 'checkpoint_energy_store', 'physical_scoring_transaction',
     'restore_flow', 'lap_scoring_plan', 'native_memory_backend',
     'active_reset_control', 'active_reset_native'
 ) | ForEach-Object { Source "$_.c" }

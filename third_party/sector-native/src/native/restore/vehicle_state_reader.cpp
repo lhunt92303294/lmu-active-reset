@@ -545,6 +545,13 @@ struct Reader {
             !std::isfinite(tr.input_18) || !std::isfinite(tr.input_20) ||
             !std::isfinite(tr.input_30) || !std::isfinite(tr.input_38))
             return fail(__LINE__);
+        // Active Reset: battery charge, virtual energy and their rates (Sector's released module reads them here)
+        f.energy.valid = read_field(p + energy_store_offsets[0], f.energy.values[0]) &&
+                                 read_field(p + energy_store_offsets[1], f.energy.values[1]) &&
+                                 read_field(p + energy_store_offsets[2], f.energy.values[2]) &&
+                                 read_field(p + energy_store_offsets[3], f.energy.values[3])
+                             ? 1
+                             : 0;
         native_bindings[104] = p;
         native_bindings[105] = engine;
         native_bindings[106] = gearbox;

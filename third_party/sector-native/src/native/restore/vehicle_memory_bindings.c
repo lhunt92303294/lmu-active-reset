@@ -127,7 +127,8 @@ int restore_binding_field(const RestoreBindings *b, uint32_t slot, uint32_t off,
                P(0x4ac0, 8) || P(0x4668, 8) || P(0x50, 8) || P(0x4b30, 4) || P(0x4bb8, 4) ||
                P(0x4ba8, 16) || P(0x4ae8, 8) || P(0x48, 8) || P(0x4810, 8) || P(0x4818, 8) ||
                P(0x4820, 2) || P(0x4828, 24) || P(0x24b0, 24) || P(0x2500, 72) || P(0x4bc8, 48) ||
-               P(0x2498, 24) || P(0x2550, 24) || P(0x2648, 8);
+               P(0x2498, 24) || P(0x2550, 24) || P(0x2648, 8) ||
+               P(0x4f8, 8) || P(0x500, 8) || P(0x520, 8) || P(0x528, 8); /* Active Reset: energy store */
 #undef P
     }
     if (slot == 105) {
