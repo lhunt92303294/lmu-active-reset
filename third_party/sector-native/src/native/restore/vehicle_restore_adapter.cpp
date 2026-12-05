@@ -96,7 +96,8 @@ static int owner(void *user, uint64_t epoch) {
            native_lock_witness(adapter->host.native_lock).held_by_caller &&
            native_lock_witness(adapter->host.control_lock).held_by_caller &&
            adapter->host.pinned(adapter->host.user, &adapter->context) &&
-           (!adapter->held || !adapter->bodywork ||
+           // Active Reset: a carried restore leaves the bodywork alone, so it pins no graphics (enter)
+           (!adapter->held || !adapter->bodywork || adapter->carried ||
             graphics_pin_valid(adapter->host.graphics_lifetime, adapter->graphics_generation));
 }
 

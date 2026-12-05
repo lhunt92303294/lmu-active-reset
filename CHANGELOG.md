@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.14.4
+
+- **Fix: the exact restore after the pits froze LMU.** The restore was planned correctly (15 782 values) but stopped
+  before writing anything: Sector's safety check that the car is still "held" also required the bodywork's graphics to
+  be locked, and a restore after the pits deliberately leaves the bodywork alone and doesn't lock it. The check took
+  that as the car being lost, and Sector's emergency stop left LMU frozen. The check now knows about restores after the
+  pits. Restart LMU after updating.
+- The app waits up to 15 s (was 8) for the reset to reconnect after the garage before falling back to the position
+  restore.
+
 ## v0.14.3
 
 - **Fix: the Active Reset module didn't restore virtual energy or the battery.** Sector's released module has an

@@ -853,7 +853,7 @@ public sealed class ResetController : IDisposable
         }
         // the listener restarts with a fresh module copy after LMU rebuilt the car: wait for it
         Publish(new JsonObject { ["readiness"] = "Restoring your checkpoint from before the pits (exact)…" });
-        var until = DateTime.UtcNow.AddSeconds(8);
+        var until = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < until)
         {
             lock (_lock)
