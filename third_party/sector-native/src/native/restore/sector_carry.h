@@ -16,7 +16,7 @@
 namespace sector_carry {
 
 constexpr uint32_t magic = 0x59524341; // "ACRY"
-constexpr uint32_t version = 3;
+constexpr uint32_t version = 4;
 constexpr uint32_t max_nodes = sector_puncture::max_nodes;
 
 // Result codes the module writes for the app (header.result; header.detail carries a sub-code).
@@ -28,7 +28,8 @@ enum Result : uint64_t {
     stale = 11,             // armed too long ago, or for another process
     wheel_state = 20,       // deformed / detached wheel, or a flat tyre now
     tyre_layout = 30,       // tread node count / compound differ (detail = wheel)
-    prepare_failed = 40,    // Sector's checkpoint preparation refused (detail = checkpoint_diag)
+    prepare_failed = 40,    // Sector's preparation refused (detail = checkpoint_diag)
+    configuration = 41,     // the car's configuration differs (detail = Diag::config_diff bits)
     plan_failed = 50,       // a later planning step refused (detail = step)
     read_failed = 60,       // the rebuilt car could not be read
 };
@@ -77,9 +78,21 @@ struct Header {
 };
 static_assert(sizeof(Header) == 128, "carry header ABI");
 
+// v0.14.7: what the module compared for the last adoption (read by the app for the Copy log).
+struct Diag {
+    uint64_t config_diff;        // bit 0 fuel density, 1 engine type, 2 wheel base inertia, 3 wheel inertia factor,
+                                 // 4 engine channels, 5 powertrain control tables, 6 gear count, 7 shift timing
+    uint64_t aero_changed;       // 1 = another aero setup: the rebuilt car's aero kept
+    double disc_saved[4], disc_current[4];     // wheel +0x5D8 (brake disc term of the wheel inertia)
+    double term4b8_saved[4], term4b8_current[4];
+    double rim_saved[4], rim_current[4];
+    double pressure_saved[4], pressure_current[4]; // wheel +0x3B8
+};
+
 struct Section {
     Header header;
     Data data;
+    Diag diag;
 };
 
 // Opens (or creates) the process's carry section. Never closed: it must outlive this module copy.

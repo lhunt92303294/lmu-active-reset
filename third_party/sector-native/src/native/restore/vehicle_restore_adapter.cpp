@@ -269,6 +269,30 @@ static void write_carry(VehicleRestoreAdapter *a) {
     InterlockedExchange(&s->header.ready, 1);
 }
 
+// Active Reset: which parts of Sector's configuration token differ between two frames (sector_carry::Diag).
+static uint64_t config_diff(const SnapshotFrame &a, const SnapshotFrame &b) {
+    uint64_t bits = 0;
+    if (std::memcmp(&a.dependencies.fuel, &b.dependencies.fuel, sizeof(double) * 3))
+        bits |= 1;
+    if (a.powertrain.engine_type_rva != b.powertrain.engine_type_rva)
+        bits |= 2;
+    for (unsigned w = 0; w < 4; ++w) {
+        if (std::memcmp(&a.dependencies.wheels[w].base_130, &b.dependencies.wheels[w].base_130, sizeof(double)))
+            bits |= 4;
+        if (std::memcmp(&a.dependencies.wheels[w].factor_4f0, &b.dependencies.wheels[w].factor_4f0, sizeof(double)))
+            bits |= 8;
+    }
+    if (a.integration.channel_count != b.integration.channel_count)
+        bits |= 16;
+    if (a.powertrain_control.table_token != b.powertrain_control.table_token)
+        bits |= 32;
+    if (a.shift_observed.gears[0] != b.shift_observed.gears[0])
+        bits |= 64;
+    if (std::memcmp(&a.shift_observed.dt_b0, &b.shift_observed.dt_b0, sizeof(double)))
+        bits |= 128;
+    return bits;
+}
+
 // Active Reset: take over the carried checkpoint for this (rebuilt) car. read_current(restoring) has just run.
 static bool adopt_carry(VehicleRestoreAdapter *a, const ResetIdentity *identity) {
     auto *s = a->carry;
@@ -315,6 +339,26 @@ static bool adopt_carry(VehicleRestoreAdapter *a, const ResetIdentity *identity)
             std::memcpy(t.nodes[i].coefficients, c.nodes[i].coefficients, sizeof(t.nodes[i].coefficients));
             std::memcpy(t.nodes[i].history, c.nodes[i].history, sizeof(t.nodes[i].history));
         }
+    }
+    // diagnostics for the app (Copy log): what differs between the checkpoint and the rebuilt car
+    auto &g = s->diag;
+    g = {};
+    g.config_diff = config_diff(d.saved, a->current);
+    g.aero_changed = sector_aero::same_config(d.aero, a->current_aero) ? 0 : 1;
+    for (unsigned w = 0; w < 4; ++w) {
+        g.disc_saved[w] = d.saved.dependencies.wheels[w].term_5d8;
+        g.disc_current[w] = a->current.dependencies.wheels[w].term_5d8;
+        g.term4b8_saved[w] = d.saved.dependencies.wheels[w].term_4b8;
+        g.term4b8_current[w] = a->current.dependencies.wheels[w].term_4b8;
+        g.rim_saved[w] = d.tires[w].rim;
+        g.rim_current[w] = a->current_puncture[w].rim;
+        g.pressure_saved[w] = d.tires[w].pressure;
+        g.pressure_current[w] = a->current_puncture[w].pressure;
+    }
+    // another aero setup: the rebuilt car's aero is kept (prepare), but only from a healthy (undamaged) car
+    if (g.aero_changed && !sector_aero::healthy(a->current_aero)) {
+        sector_carry::set_result(s, sector_carry::wheel_state, 3);
+        return false;
     }
     a->saved = d.saved;
     // The token hashes object addresses, so a rebuilt car always differs; the structure itself is compared by
@@ -518,7 +562,8 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
         adapter->saved_epoch != adapter->context.epoch ||
         !same_identity(*identity, adapter->saved_identity) ||
         !same_identity(*identity, adapter->context.identity) || !read_current(adapter, true) ||
-        !sector_aero::same_config(adapter->saved_aero, adapter->current_aero)) {
+        (!sector_aero::same_config(adapter->saved_aero, adapter->current_aero) &&
+         !(adapter->carried && sector_aero::healthy(adapter->current_aero)))) {
         if (adapter->carried)
             sector_carry::set_result(adapter->carry, sector_carry::plan_failed, 2); // e.g. another wing setting
         return 1;
@@ -557,9 +602,14 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
                                    adapter->current_deformation, adapter->detached_mask) ||
         !owner(adapter, adapter->context.epoch)) {
         plan->count = 0;
-        if (adapter->carried)
-            sector_carry::set_result(adapter->carry, sector_carry::prepare_failed,
-                                     static_cast<uint64_t>(checkpoint_diag));
+        if (adapter->carried) {
+            const auto diff = config_diff(adapter->saved, adapter->current);
+            if (diff)
+                sector_carry::set_result(adapter->carry, sector_carry::configuration, diff);
+            else
+                sector_carry::set_result(adapter->carry, sector_carry::prepare_failed,
+                                         static_cast<uint64_t>(checkpoint_diag));
+        }
         return 1;
     }
     if (adapter->carried) {
@@ -596,7 +646,10 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
     // restore as suspension state, including readback and compensation.
     if (plan->count > RESTORE_MAX_FIELDS - AERO_FIELD_COUNT)
         return 1;
-    for (unsigned i = 0; i < AERO_FIELD_COUNT; ++i) {
+    // Active Reset: after the pits with another aero setup, the rebuilt car's coefficients belong to that setup (the
+    // checkpoint was healthy, and so is the rebuilt car - checked above): keep them
+    const bool keep_aero = adapter->carried && !sector_aero::same_config(adapter->saved_aero, adapter->current_aero);
+    for (unsigned i = 0; i < AERO_FIELD_COUNT && !keep_aero; ++i) {
         auto &entry = plan->fields[plan->count++];
         entry = {};
         entry.object_slot = 104;

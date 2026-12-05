@@ -318,6 +318,13 @@ public sealed class ResetController : IDisposable
             var carry = SectorCarry.Read(_enginePid);
             sb.AppendLine($"Exact restore after the pits (test): {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { OptIn: true } ? "Active Reset build" : "Sector's original")}   "
                           + $"carried: {(carry == null ? "no section" : $"#{carry.Sequence}{(carry.Ready ? "" : " not ready")}, paired #{_carrySeq}, adoptions {carry.Adoptions}, last {SectorCarry.Describe(carry.Result, carry.Detail)}")}   last restore: {_carryLast ?? "-"}");
+            if (SectorCarry.ReadDiag(_enginePid) is { } dg && carry is { Result: > 0 })
+            {
+                static string F(double[] a, string fmt) => string.Join(" / ", a.Select(x => x.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture)));
+                sb.AppendLine($"  last restore after the pits compared: configuration differs: {SectorCarry.ConfigText(dg.ConfigDiff)}; aero setup changed: {dg.AeroChanged}");
+                sb.AppendLine($"  brake disc term (+0x5D8) saved {F(dg.DiscSaved, "0.######")}, rebuilt car {F(dg.DiscNow, "0.######")}; +0x4B8 saved {F(dg.Term4b8Saved, "0.######")}, rebuilt {F(dg.Term4b8Now, "0.######")}");
+                sb.AppendLine($"  rim (K) saved {F(dg.RimSaved, "0.0")}, rebuilt {F(dg.RimNow, "0.0")}; wheel +0x3B8 saved {F(dg.PressureSaved, "0.###")}, rebuilt {F(dg.PressureNow, "0.###")}");
+            }
             sb.AppendLine("Basic car state locations:\n" + (_engine is "basic" or "sector" ? _basic.CarLocations() : BasicReset.CarFiles()));
             sb.AppendLine("Recent activity:");
             foreach (var e in _events.Take(25))

@@ -2,6 +2,18 @@
 
 Newest first.
 
+## v0.14.7
+
+- **Aero setup changes in the pits carry over, and the restore stays exact.** Until now another wing (or other aero)
+  setting after the pits made the exact restore refuse and fall back to the position restore. The checkpoint is always
+  saved from an undamaged car, and the rebuilt car is undamaged too, so its aero values are exactly the ones for its new
+  setup: the restore after the pits now keeps them and restores everything else.
+- **A clear reason when the car's configuration changed.** Sector refuses the exact restore when the engine, fuel type,
+  gear count, shift timing, engine channels, wheel inertia or the powertrain control tables differ from the checkpoint -
+  the app then uses the position restore, which keeps the new setup. The Copy log now names what differed.
+- The Copy log also shows, for the last restore after the pits, the brake disc values, rims and the wheels' pressure
+  value of the checkpoint next to the rebuilt car's (to check how brake and pressure setup changes carry over).
+
 ## v0.14.6
 
 - **Fix: the restore after the pits happened twice.** The exact restore worked, but while it ran the reset reported the

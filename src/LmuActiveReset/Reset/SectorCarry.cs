@@ -26,7 +26,7 @@ public static class SectorCarry
         {
             using var map = MemoryMappedFile.OpenExisting(Name(pid), MemoryMappedFileRights.ReadWrite);
             using var view = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.ReadWrite);
-            if (view.ReadUInt32(0) != Magic || view.ReadUInt32(4) != 3 || view.ReadUInt32(48) != (uint)pid) return null;
+            if (view.ReadUInt32(0) != Magic || view.ReadUInt32(4) != 4 || view.ReadUInt32(48) != (uint)pid) return null;
             return body(view);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or FileNotFoundException or ArgumentException) { return null; }
@@ -34,6 +34,38 @@ public static class SectorCarry
 
     /// <summary>The section's state, or null when the module (the Active Reset build) has not created it.</summary>
     public static State? Read(int pid) => With(pid, v => new State(v.ReadInt64(8), v.ReadInt32(16) == 1, v.ReadUInt64(32), v.ReadUInt64(40), v.ReadUInt64(64)));
+
+    /// <summary>v0.14.7: what the module compared at the last adoption (sector_carry::Diag, after the header and the data).</summary>
+    public sealed record Diag(ulong ConfigDiff, bool AeroChanged, double[] DiscSaved, double[] DiscNow, double[] Term4b8Saved,
+                              double[] Term4b8Now, double[] RimSaved, double[] RimNow, double[] PressureSaved, double[] PressureNow);
+
+    public static Diag? ReadDiag(int pid)
+    {
+        if (!OperatingSystem.IsWindows() || pid <= 0) return null;
+        try
+        {
+            using var map = MemoryMappedFile.OpenExisting(Name(pid), MemoryMappedFileRights.Read);
+            long dataSize;
+            using (var head = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.Read))
+            {
+                if (head.ReadUInt32(0) != Magic || head.ReadUInt32(4) != 4 || head.ReadUInt32(48) != (uint)pid) return null;
+                dataSize = head.ReadInt64(56);
+            }
+            using var v = map.CreateViewAccessor(128 + dataSize, 16 + 8 * 4 * 8, MemoryMappedFileAccess.Read);
+            double[] Four(long at) { var a = new double[4]; for (int i = 0; i < 4; i++) a[i] = v.ReadDouble(at + 8 * i); return a; }
+            return new Diag(v.ReadUInt64(0), v.ReadUInt64(8) != 0, Four(16), Four(48), Four(80), Four(112), Four(144), Four(176), Four(208), Four(240));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
+    /// <summary>The parts of the car's configuration that differ (sector_carry::Diag config_diff bits).</summary>
+    public static string ConfigText(ulong bits)
+    {
+        if (bits == 0) return "none";
+        var names = new[] { "fuel type", "engine", "wheel inertia (base)", "wheel inertia (factor)", "engine channels",
+                            "powertrain control tables", "gear count", "shift timing" };
+        return string.Join(", ", names.Where((_, i) => (bits & (1UL << i)) != 0));
+    }
 
     /// <summary>Arms one restore of the carried checkpoint (the module accepts it for 15 s).</summary>
     public static bool Arm(int pid, long sequence) => With(pid, v =>
@@ -56,9 +88,10 @@ public static class SectorCarry
         2 => $"planned ({detail} values)",
         10 => "not armed when the module looked",
         11 => "armed too long ago",
-        20 => detail switch { 1 => "a wheel is detached", 2 => "a tyre is flat", _ => $"a wheel is deformed (wheel {detail - 10})" },
+        20 => detail switch { 1 => "a wheel is detached", 2 => "a tyre is flat", 3 => "the aero setup changed and the car's aero is damaged", _ => $"a wheel is deformed (wheel {detail - 10})" },
         30 => $"the tyres differ from the checkpoint ({new[] { "FL", "FR", "RL", "RR" }[(int)Math.Min(detail, 3)]}: another compound or tyre model)",
         40 => $"Sector's preparation refused it (check {detail})",
+        41 => $"the car's configuration differs: {ConfigText(detail)}",
         50 => detail switch { 2 => "the aero setup differs (wing / radiator)", 3 => "contacts or lap state not ready", 4 => "the tyre contact settings differ", 1 => "the tyre model could not be planned", _ => $"planning refused ({detail})" },
         60 => $"the rebuilt car could not be read (cause {detail})",
         _ => $"result {result} ({detail})",

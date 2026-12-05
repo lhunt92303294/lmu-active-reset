@@ -61,3 +61,7 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   lacked: SnapshotFrame.energy (read in vehicle_state_reader.cpp before the native bindings), the workspace's energy
   bank (saved after the shift transient, planned after it), and the four fields in the physics write list.
   Carry layout version 3.
+  v0.14.7: carried restore keeps the rebuilt car's aero (no aero fields in the plan, same_config check skipped) when
+  the aero setup differs and the rebuilt car's aero is healthy (the checkpoint is healthy by capture). Refusals from a
+  differing configuration token report result 41 with the differing parts (config_diff bits). Carry layout version 4:
+  sector_carry::Diag after the data (config diff, aero changed, wheel +0x5D8 / +0x4B8 / rim / +0x3B8, saved vs rebuilt).
