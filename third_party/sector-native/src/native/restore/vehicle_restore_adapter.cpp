@@ -906,7 +906,10 @@ vehicle_restore_adapter_bodywork_report(const VehicleRestoreAdapter *adapter) {
 }
 
 bool vehicle_restore_adapter_carry_armed(const VehicleRestoreAdapter *adapter) {
-    return adapter && sector_carry::armed(adapter->carry);
+    // armed by the app, or already taken over for this car (HOST_PREPARE adopted it; the app may disarm before
+    // HOST_RESTORE reaches the host)
+    return adapter && (sector_carry::armed(adapter->carry) ||
+                       (adapter->carried && adapter->occupied && adapter->saved_epoch == adapter->context.epoch));
 }
 
 VehicleCaptureCause vehicle_restore_adapter_capture_cause(const VehicleRestoreAdapter *adapter) {

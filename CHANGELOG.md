@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.14.5
+
+Code review of the exact restore after the pits:
+- **Never on another track, car or session.** The carried checkpoint has no track or session of its own, and the app
+  tried it before the checks the position restore makes. A checkpoint from an earlier session on another track (same
+  car) could have been restored at the old coordinates. The app now checks track, car and session first.
+- **No race between the app and the module.** The restore is prepared and then executed in two steps; the module now
+  also accepts the second step when it already took the carried checkpoint over in the first, even if the app's
+  15-second permission ran out in between.
+
 ## v0.14.4
 
 - **Fix: the exact restore after the pits froze LMU.** The restore was planned correctly (15 782 values) but stopped

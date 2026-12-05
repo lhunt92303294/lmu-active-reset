@@ -845,6 +845,12 @@ public sealed class ResetController : IDisposable
             seq = _carrySeq;
             session = _session;
         }
+        if (_basic.CopyMismatch() is string mismatch)
+        {
+            // the carried checkpoint has no track or session of its own: never restore it elsewhere
+            AppInfo.Log($"Exact restore after the pits: not tried - {mismatch}.");
+            return null;
+        }
         var st = SectorCarry.Read(pid);
         if (seq <= 0 || st == null || !st.Ready || st.Sequence != seq)
         {

@@ -515,6 +515,26 @@ public sealed class BasicReset
             cp.SpeedKmh, issue == null, carText.Length > 0 ? carText : null);
     }
 
+    /// <summary>v0.14.5: the kept copy still belongs to what is driven now (same track, car and session) - checked before
+    /// the exact restore after the pits, which has no track or session of its own. Null = matches.</summary>
+    public string? CopyMismatch()
+    {
+        Checkpoint? cp;
+        lock (_lock) cp = _checkpoint;
+        if (cp == null) return "no checkpoint";
+        try
+        {
+            using var check = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+            var now = check.Read();
+            if (now == null) return "LMU's telemetry is not available";
+            if (!string.Equals(now.TrackName, cp.TrackName, StringComparison.OrdinalIgnoreCase)) return "another track";
+            if (!string.Equals(now.VehicleName, cp.VehicleName, StringComparison.OrdinalIgnoreCase)) return "another car";
+            if (cp.CapturedSimulationTime is double t && now.ElapsedTime + 1 < t) return "another session";
+            return null;
+        }
+        catch (Exception e) when (e is SharedMemoryException or IOException or InvalidDataException or UnauthorizedAccessException) { return "telemetry: " + e.Message; }
+    }
+
     /// <param name="withSpeed">Restore speed and gear when the checkpoint allows it (setting).</param>
     /// <param name="afterPits">The car was rebuilt since the save (garage / setup change): check that it is still the same
     /// track, car and session, and give the new tyres the saved tyre temperatures.</param>
