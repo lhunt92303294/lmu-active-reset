@@ -1,5 +1,5 @@
 LMU Active Reset changes to the Sector 1.0.0 runtime (MIT licence, see LICENSE-Sector.txt)
-patch-level: 8
+patch-level: 9
 
 1. src/python/sector/ar_sessions.py (new): which offline sessions Active Reset may run in. Practice only (as in
    Sector), or - when LMU Active Reset sets AR_RESET_ALL_SESSIONS=1 - also Qualifying, Warm-up and Race.
@@ -46,3 +46,5 @@ player in control, writes only on command. Only the player's car is saved and re
    checkpoint carried across a car rebuild, the restore key / desktop restore is issued without a checkpoint of the
    listener's own (physical_reset_hotkeys.py). A successful restore (action 3) marks the listener as holding a
    checkpoint (hotkeys "saved", desktop state "checkpoint").
+   v0.14.6: reset_host_runner.py no longer finishes a desktop request as "canceled" while its native command is
+   still running (game data paused by the restore itself); the command's report finishes it.

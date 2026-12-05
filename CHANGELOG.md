@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.14.6
+
+- **Fix: the restore after the pits happened twice.** The exact restore worked, but while it ran the reset reported the
+  request as "canceled because the session is not ready" (the restore itself pauses the game data for a moment). The
+  app took that as a refusal and did the position restore on top - the second teleport half a second later. The reset
+  now waits for the restore's own result, and the app double-checks that no restore went through before it falls back.
+- The same message no longer shows after restores from the wheel button or the app.
+
 ## v0.14.5
 
 Code review of the exact restore after the pits:

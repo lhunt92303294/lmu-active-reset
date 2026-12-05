@@ -873,6 +873,8 @@ public sealed class ResetController : IDisposable
             return null;
         }
         string flag = Path.Combine(session, "ar-carry-restore");
+        int restoresBefore;
+        lock (_lock) restoresBefore = _state["restore_count"] is JsonValue rb && rb.TryGetValue(out int nb) ? nb : 0;
         Dictionary<string, object?> r;
         try
         {
@@ -888,6 +890,18 @@ public sealed class ResetController : IDisposable
         var after = SectorCarry.Read(pid);
         string why = after == null ? "no section" : SectorCarry.Describe(after.Result, after.Detail);
         bool ok = r.TryGetValue("ok", out var okv) && okv is true;
+        if (!ok)
+        {
+            // v0.14.6: the request can end as "canceled" while the restore itself still completes (the game data pause
+            // during a restore); the listener's restore count is the truth - never restore a second time on top
+            var settle = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < settle && !ok)
+            {
+                lock (_lock) ok = (_state["restore_count"] is JsonValue ra && ra.TryGetValue(out int na) ? na : 0) > restoresBefore;
+                if (!ok) await Task.Delay(100);
+            }
+            if (ok) AppInfo.Log($"Exact restore after the pits: the request ended with \"{r.GetValueOrDefault("error")}\", but the restore completed.");
+        }
         AppInfo.Log($"Exact restore after the pits: {(ok ? "done" : "refused")} - {why}" + (ok ? "" : $" ({r.GetValueOrDefault("error")})"));
         lock (_lock) { _state["readiness"] = null; _carryLast = (ok ? "done: " : "refused: ") + why; }
         if (!ok) return null;

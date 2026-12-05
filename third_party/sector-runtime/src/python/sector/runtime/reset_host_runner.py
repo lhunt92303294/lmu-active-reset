@@ -432,7 +432,10 @@ def run(args):
                 )
                 observation = context_attempt(ipc, hotkeys, reasons)
                 if observation is None:
-                    desktop.finish_request()
+                    # Active Reset: a restore pauses the game data for a moment; a desktop request whose native
+                    # command is still running finishes with that command's report, not as canceled
+                    if not (hotkeys and hotkeys.pending):
+                        desktop.finish_request()
                     desktop.publish(phase="paused", readiness="Waiting for game data")
                     prepared_at = 0.0
                     time.sleep(0.05)
@@ -459,7 +462,8 @@ def run(args):
                 ipc.heartbeat_ms = now
                 reasons[decision["reason"]] = reasons.get(decision["reason"], 0) + 1
                 if decision["context_decision"] == "forbidden":
-                    desktop.finish_request()
+                    if not (hotkeys and hotkeys.pending):  # Active Reset: see above
+                        desktop.finish_request()
                     if decision["reason"] in ("monitor_or_not_realtime", "player_not_in_control", "not_green_driving_phase"):
                         # Monitor/focus transitions alone do not age or erase a checkpoint.
                         # Active Reset: neither does a non-green phase in a race (formation lap, full-course yellow, finish).
