@@ -126,6 +126,12 @@ def check(spec):
         raise LayoutError("coefficient counts look wrong")
     if not isinstance(lay.get("no_bodywork"), bool):
         raise LayoutError("layout.no_bodywork must be true or false")
+    if "pit_limiter" in lay:
+        # Active Reset v0.14.10: the pit limiter byte in this build's physics object (Sector's build: 0x45e2). Only set
+        # it once the position restore's learner proved it on this build (Copy log: "pit limiter: physics+0x...").
+        value = num(lay["pit_limiter"], "layout.pit_limiter")
+        if not 0x618 <= value < 0x10000:
+            raise LayoutError(f"layout.pit_limiter {value:#x} looks wrong (Sector's build: 0x45e2)")
     if len(spec["files"]) != 5 or not all(re.fullmatch(r"[0-9A-Fa-f]{64}", f.get("sha256", "")) for f in spec["files"]):
         raise LayoutError("files: expected the 5 files with their SHA-256 (from a Copy log)")
     ui = spec["ui_contract"]
@@ -151,6 +157,8 @@ def header(spec):
     for t, (_, macro) in zip(spec["targets"], TARGETS):
         out.append(f"#define LMU_RVA_{macro} {num(t['rva'], macro):#x}u")
     out.append(shift_macro("LMU_PHYS", shifts(lay["physics_shifts"], "")))
+    if "pit_limiter" in lay:  # otherwise no pit limiter restore on this build (checkpoint_pit_limiter.h)
+        out.append(f"#define LMU_PIT_LIMITER {num(lay['pit_limiter'], ''):#x}u")
     out.append(f"#define LMU_WHEEL_BASE {num(lay['wheel']['base'], ''):#x}u")
     out.append(f"#define LMU_WHEEL_STRIDE {num(lay['wheel']['stride'], ''):#x}u")
     out.append(shift_macro("LMU_WHEEL", shifts(lay["wheel"]["shifts"], "")))
@@ -201,6 +209,8 @@ def new(base_path, log_path, new_id, name=None):
     with open(log_path, encoding="utf-8", errors="replace") as f:
         files, ui, app_build = parse_copy_log(f.read())
     spec = dict(base)
+    spec["layout"] = dict(base["layout"])
+    spec["layout"].pop("pit_limiter", None)  # must be proven again on the new build
     spec["id"] = new_id
     spec["name"] = name or f"LMU (exe {files[0]['sha256'][:8].lower()})"
     spec["exe_sha256"] = files[0]["sha256"].lower()

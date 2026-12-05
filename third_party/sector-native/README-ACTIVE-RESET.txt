@@ -73,3 +73,6 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   (never a refusal). Generated layouts do not define LMU_PIT_LIMITER: no limiter restore on other builds until the
   byte is proven there (car-seeds / the learner's Copy log), then define it in the layout. Carry layout version 5
   (the snapshot frame grew by PitLimiterState).
+  v0.14.10: layouts may name the pit limiter byte ("layout": {"pit_limiter": "0x..."}, this build's physics offset);
+  layout_tool.py header then defines LMU_PIT_LIMITER. "new" drops it, so a new build needs its own proof (the position
+  restore's learner, Copy log "pit limiter: physics+0x..."). The app uses the carry section with every build pack.

@@ -316,7 +316,7 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"Basic car state: {_settings.BasicCarState} - " + string.Join("; ", _basic.CarStatusView().Select(r => $"{r["label"]}: {r["status"]}")));
             sb.AppendLine($"Through the pits: {_settings.ThroughPits}   copy ready for this LMU: {_basic.ReadyFor(_enginePid)}   copy kept: {_pitCopy}   in use: {IsTrue(_state["pit_checkpoint"])}");
             var carry = SectorCarry.Read(_enginePid);
-            sb.AppendLine($"Exact restore after the pits (test): {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { OptIn: true } ? "Active Reset build" : "Sector's original")}   "
+            sb.AppendLine($"Exact restore after the pits (test): {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { } sp ? $"Active Reset build ({sp.Id})" : "Sector's original")}   "
                           + $"carried: {(carry == null ? "no section" : $"#{carry.Sequence}{(carry.Ready ? "" : " not ready")}, paired #{_carrySeq}, adoptions {carry.Adoptions}, last {SectorCarry.Describe(carry.Result, carry.Detail)}")}   last restore: {_carryLast ?? "-"}");
             if (SectorCarry.ReadDiag(_enginePid) is { } dg && carry is { Result: > 0 })
             {
@@ -847,7 +847,9 @@ public sealed class ResetController : IDisposable
         string? session;
         lock (_lock)
         {
-            if (!_settings.ExactAfterPits || ResetRuntime.SelectedPack is not { OptIn: true } || _pitFallbackActive || _savedInUse) return null;
+            // every build pack is the Active Reset build of the module (built from source, with the carry section); only
+            // Sector's original module (no pack) has none. v0.14.10: also packs for other LMU builds (update day).
+            if (!_settings.ExactAfterPits || ResetRuntime.SelectedPack is null || _pitFallbackActive || _savedInUse) return null;
             pid = _enginePid;
             seq = _carrySeq;
             session = _session;
@@ -1425,7 +1427,42 @@ public sealed class ResetController : IDisposable
         if (action == "restore" && PitUsable()) return PitRestore();
         lock (_lock) if (_pitBusy) return Task.FromResult(Fail("A reset is already in progress."));
         if (action == "save") StartPitCopy();
-        return ListenerRequest(action, carried: false);
+        if (action == "save") return ListenerRequest(action, carried: false);
+        return RestoreThroughListener();
+    }
+
+    /// <summary>v0.14.10: a restore through the listener (app button, wheel button). The restore pauses LMU's data for a
+    /// moment, and the listener can then end the request as "Reset canceled…" although the restore itself completes:
+    /// the listener's restore count is the truth, so a completed restore is never reported as rejected.</summary>
+    private async Task<Dictionary<string, object?>> RestoreThroughListener()
+    {
+        int before = RestoreCount();
+        var r = await ListenerRequest("restore", carried: false);
+        return await SettleCanceled(r, before) ? new Dictionary<string, object?> { ["ok"] = true } : r;
+    }
+
+    private int RestoreCount()
+    {
+        lock (_lock) return _state["restore_count"] is JsonValue v && v.TryGetValue(out int n) ? n : 0;
+    }
+
+    /// <summary>True when a request that ended as canceled still restored the car (the restore count went up within 3 s).
+    /// Only the listener's "Reset canceled…" endings are checked; real refusals keep their message at once.</summary>
+    private async Task<bool> SettleCanceled(Dictionary<string, object?> r, int before)
+    {
+        if (r.TryGetValue("ok", out var ok) && ok is true) return false;
+        if (r.GetValueOrDefault("error") is not string error || !error.StartsWith("Reset canceled", StringComparison.Ordinal)) return false;
+        var until = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < until)
+        {
+            if (RestoreCount() > before)
+            {
+                AppInfo.Log($"Restore: the request ended with \"{error}\", but the restore completed.");
+                return true;
+            }
+            await Task.Delay(100);
+        }
+        return false;
     }
 
     /// <summary>Sends a save / restore to the full reset's listener. carried: a restore of the checkpoint carried across

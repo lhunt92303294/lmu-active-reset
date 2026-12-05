@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.14.10
+
+- **No more red "Reset canceled" after a restore with a wheel button or the app's button.** The restore pauses LMU's
+  data for a moment and the listener closed the button's request during that pause, so a restore that worked was shown
+  as rejected (red flash on the overlay). The app now checks whether the car was restored before it reports anything.
+- **Ready for LMU updates:** "Exact restore after the pits (test)" also works with the reset made for other LMU builds
+  (until now only on the current public build), and a build's pit limiter place can be added to its layout once it is
+  proven there.
+- The hint under "Exact restore after the pits" says what carries over (suspension and aero setup) and when it falls
+  back to the position restore.
+
 ## v0.14.9
 
 - **The exact restore brings back the pit limiter** (on or off, as it was at the checkpoint) - on track and after the
