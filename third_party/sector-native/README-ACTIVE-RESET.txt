@@ -67,3 +67,9 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   sector_carry::Diag after the data (config diff, aero changed, wheel +0x5D8 / +0x4B8 / rim / +0x3B8, saved vs rebuilt).
   v0.14.8: config_diff compares the fuel bytes the configuration token hashes (density, base mass, additional mass),
   not the fuel quantity.
+  v0.14.9: checkpoints/checkpoint_pit_limiter.{h,c}: the pit limiter byte (LMU_PIT_LIMITER, physics +0x45E2 on Steam
+  build 25661166, proven by the position restore's learner) is saved with every checkpoint and planned like the energy
+  store (slot 104, 1 byte, whitelisted). Value must be 0 or 1 at save and at restore, otherwise no limiter restore
+  (never a refusal). Generated layouts do not define LMU_PIT_LIMITER: no limiter restore on other builds until the
+  byte is proven there (car-seeds / the learner's Copy log), then define it in the layout. Carry layout version 5
+  (the snapshot frame grew by PitLimiterState).

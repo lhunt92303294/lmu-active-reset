@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.14.9
+
+- **The exact restore brings back the pit limiter** (on or off, as it was at the checkpoint) - on track and after the
+  pits. The position restore already did. Only on LMU's public build for now (the byte is proven there on the Alpine,
+  Ferrari and BMW Hypercars); other LMU versions keep the pit limiter as it is until it is proven there.
+
 ## v0.14.8
 
 - **Restoring again after an exact restore after the pits works.** The first restore after the pits worked, but the

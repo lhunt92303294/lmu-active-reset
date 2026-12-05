@@ -30,7 +30,7 @@ $core = @(
     'vehicle_memory_bindings', 'checkpoint_tire_thermal', 'checkpoint_tread_history',
     'wheel_restore_core', 'checkpoint_wheel_phase', 'restore_thermal_plan',
     'checkpoint_brake_state', 'checkpoint_driveline_cache', 'checkpoint_driveline_outputs',
-    'checkpoint_powertrain_control', 'checkpoint_shift_transient', 'checkpoint_energy_store'
+    'checkpoint_powertrain_control', 'checkpoint_shift_transient', 'checkpoint_energy_store', 'checkpoint_pit_limiter'
 ) | ForEach-Object { Source "$_.c" }
 $observer = Source 'snapshot_observer_v28_25661166.cpp'
 $minhook = Join-Path $here 'third_party\minhook'

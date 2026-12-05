@@ -26,7 +26,7 @@ public static class SectorCarry
         {
             using var map = MemoryMappedFile.OpenExisting(Name(pid), MemoryMappedFileRights.ReadWrite);
             using var view = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.ReadWrite);
-            if (view.ReadUInt32(0) != Magic || view.ReadUInt32(4) != 4 || view.ReadUInt32(48) != (uint)pid) return null;
+            if (view.ReadUInt32(0) != Magic || view.ReadUInt32(4) != 5 || view.ReadUInt32(48) != (uint)pid) return null;
             return body(view);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or FileNotFoundException or ArgumentException) { return null; }
@@ -48,7 +48,7 @@ public static class SectorCarry
             long dataSize;
             using (var head = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.Read))
             {
-                if (head.ReadUInt32(0) != Magic || head.ReadUInt32(4) != 4 || head.ReadUInt32(48) != (uint)pid) return null;
+                if (head.ReadUInt32(0) != Magic || head.ReadUInt32(4) != 5 || head.ReadUInt32(48) != (uint)pid) return null;
                 dataSize = head.ReadInt64(56);
             }
             using var v = map.CreateViewAccessor(128 + dataSize, 16 + 8 * 4 * 8, MemoryMappedFileAccess.Read);

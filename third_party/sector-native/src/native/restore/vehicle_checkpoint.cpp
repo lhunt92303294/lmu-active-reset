@@ -13,6 +13,7 @@ struct VehicleCheckpointWorkspace {
     SnapshotFrame scratch;
     ShiftTransientBank shift_bank;
     EnergyStoreBank energy_bank; // Active Reset: battery + virtual energy
+    PitLimiterBank limiter_bank; // Active Reset: pit limiter
     ShiftTransientState shift_prepared;
     PowertrainControlBank control_bank;
     PowertrainControl control_prepared;
@@ -115,6 +116,8 @@ struct VehicleCheckpointWorkspace {
             if (!status && !shift_transient_save(&shift_bank, current.sequence, &f.shift_observed))
                 status = CHECKPOINT_INVALID_STATE;
             if (!status && !energy_store_save(&energy_bank, current.sequence, &f.energy))
+                status = CHECKPOINT_INVALID_STATE;
+            if (!status && !pit_limiter_save(&limiter_bank, current.sequence, &f.pit_limiter))
                 status = CHECKPOINT_INVALID_STATE;
             if (!status) {
                 saved_cache = f.native_cache;
@@ -246,6 +249,11 @@ struct VehicleCheckpointWorkspace {
                 plan_workspace = native_plan;
                 f.plan_status = energy_store_plan(&energy_bank, f.bank_saved_sequence, &f.energy,
                                                   &planning_backend, &plan_workspace, &native_plan);
+            }
+            if (!f.plan_status) {
+                plan_workspace = native_plan;
+                f.plan_status = pit_limiter_plan(&limiter_bank, f.bank_saved_sequence, &f.pit_limiter,
+                                                 &planning_backend, &plan_workspace, &native_plan);
             }
             if (!f.plan_status)
                 f.binding_status = restore_bindings_validate(&frozen_bindings, &native_plan);

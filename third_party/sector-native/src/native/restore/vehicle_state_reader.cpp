@@ -552,6 +552,9 @@ struct Reader {
                                  read_field(p + energy_store_offsets[3], f.energy.values[3])
                              ? 1
                              : 0;
+        // Active Reset: the pit limiter (on / off), only where the build's layout names its byte
+        f.pit_limiter = {};
+        f.pit_limiter.valid = pit_limiter_supported() && read_field(p + pit_limiter_offset(), f.pit_limiter.value) ? 1 : 0;
         native_bindings[104] = p;
         native_bindings[105] = engine;
         native_bindings[106] = gearbox;

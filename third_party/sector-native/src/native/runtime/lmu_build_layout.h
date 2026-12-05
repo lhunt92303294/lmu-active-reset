@@ -62,6 +62,10 @@
 #define LMU_RVA_COLLISION_SPATIAL_REFRESH 0xf702e0u
 #define LMU_RVA_COLLISION_REMOVE_PAIRS 0xfedfa0u
 #define LMU_PHYS(o) (o)
+/* Active Reset: the pit limiter byte (physics +0x45E2), proven by the position restore's learner against telemetry on
+ * the Alpine A424, Ferrari 499P and BMW M Hybrid V8. Generated layouts leave it undefined: no pit limiter restore
+ * there until the byte is proven on that build. */
+#define LMU_PIT_LIMITER 0x45e2u
 #define LMU_WHEEL_BASE 0x618u
 #define LMU_WHEEL_STRIDE 0x6b0u
 #define LMU_WHEEL(r) (r)

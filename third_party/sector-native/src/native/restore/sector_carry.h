@@ -16,7 +16,7 @@
 namespace sector_carry {
 
 constexpr uint32_t magic = 0x59524341; // "ACRY"
-constexpr uint32_t version = 4;
+constexpr uint32_t version = 5;
 constexpr uint32_t max_nodes = sector_puncture::max_nodes;
 
 // Result codes the module writes for the app (header.result; header.detail carries a sub-code).

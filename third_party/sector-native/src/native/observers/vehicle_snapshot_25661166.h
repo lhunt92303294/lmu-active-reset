@@ -21,6 +21,7 @@ extern "C" {
 #include "../checkpoints/checkpoint_powertrain_control.h"
 #include "../checkpoints/checkpoint_shift_transient.h"
 #include "../checkpoints/checkpoint_energy_store.h" // Active Reset: battery + virtual energy
+#include "../checkpoints/checkpoint_pit_limiter.h"  // Active Reset: pit limiter
 }
 typedef ShiftTransientState ShiftObserved;
 static_assert(sizeof(ShiftObserved) == 88, "Shift ABI");
@@ -57,8 +58,9 @@ struct SnapshotFrame {
     uint64_t joint_status, joint_fields, scoring_pointer, joint_preflight;
     uint64_t contact_ready_mask, contact_preflight, contact_max_age_ms;
     EnergyStoreState energy; /* Active Reset: as in Sector's released module (frame +0x4AC30) */
+    PitLimiterState pit_limiter; /* Active Reset: the pit limiter (on / off) */
 };
 /* Active Reset: the thermal cell grows with the build's coefficient count (lmu_build_layout.h). */
-static_assert(sizeof(SnapshotFrame) == 306224 + sizeof(EnergyStoreState) + 4 * 72 * 9 * 8 * (LMU_THERMAL_COEFFICIENTS - 4),
+static_assert(sizeof(SnapshotFrame) == 306224 + sizeof(EnergyStoreState) + sizeof(PitLimiterState) + 4 * 72 * 9 * 8 * (LMU_THERMAL_COEFFICIENTS - 4),
               "Snapshot frame ABI");
 #endif
