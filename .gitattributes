@@ -1,0 +1,4 @@
+# Byte-exact repository: no line-ending conversion for any file, on any PC.
+# - Sector's reset runtime is checked against SHA-256 hashes (third_party/sector-runtime/release-manifest.json),
+#   so a changed line ending would break it.
+* -text

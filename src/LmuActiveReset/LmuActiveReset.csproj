@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Windows Forms only for the notification-area icon (Tray.cs); its namespaces are not imported globally -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>LmuActiveReset</RootNamespace>
+    <AssemblyName>LmuActiveReset</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>0.15.3</Version>
+    <Product>LMU Active Reset</Product>
+    <Authors>Anonymous developer</Authors>
+    <Copyright>© 2026 anonymous developer</Copyright>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <SelfContained>false</SelfContained>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- ImplicitUsings adds System.Windows.Forms-free WPF usings; keep the names below unambiguous -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <!-- v0.15.2: the release build passes -p:ExtrasKey=... (from a repository secret) for the build pack file that comes
+       with the app (reset-runtime\extras.bin); it is never in the source -->
+  <ItemGroup Condition="'$(ExtrasKey)' != ''">
+    <AssemblyMetadata Include="ExtrasKey" Value="$(ExtrasKey)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <!-- NAudio (MIT): converts custom Active Reset sounds (MP3, M4A, WMA, ...) to WAV with Windows Media Foundation -->
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="web\**\*;Assets\app.ico" />
+    <Resource Include="Assets\app.ico" />
+    <Content Include="web\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD_PARTY_LICENSES.txt" Link="THIRD_PARTY_LICENSES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Basic reset (fallback for LMU builds Sector does not support): Inactive Reset's engine (MIT, Kyraws) -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\third_party\inactive-reset\InactiveReset.Core.csproj" />
+    <Content Include="..\..\third_party\inactive-reset\offsets\shared-memory.json" Link="basic-reset\shared-memory.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\third_party\inactive-reset\LICENSE-InactiveReset.txt" Link="basic-reset\LICENSE-InactiveReset.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\third_party\inactive-reset\NOTICE-InactiveReset.txt" Link="basic-reset\NOTICE-InactiveReset.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Sector's reset runtime (MIT): copied next to the .exe as reset-runtime\ -->
+  <ItemGroup>
+    <Content Include="..\..\third_party\sector-runtime\**\*" Link="reset-runtime\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\third_party\LICENSE-Sector.txt" Link="reset-runtime\LICENSE-Sector.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\third_party\LICENSE-MinHook.txt" Link="reset-runtime\LICENSE-MinHook.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

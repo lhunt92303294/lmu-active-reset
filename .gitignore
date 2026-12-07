@@ -1,0 +1,35 @@
+# Build output
+/dist/
+/obj-setup/
+/build-log.txt
+src/*/bin/
+src/*/obj/
+third_party/inactive-reset/bin/
+third_party/inactive-reset/obj/
+*.user
+.vs/
+
+# Sector build packs: Zig's work folder (the finished packs in third_party/sector-runtime/builds are kept)
+third_party/sector-native/work/
+
+# Python caches and temporary files
+__pycache__/
+*.pyc
+*.tmp
+
+# Never commit game files or copies of them (Le Mans Ultimate executables, dumps, reference copies)
+Le Mans Ultimate*.exe
+LeMansUltimate*.exe
+*.dmp
+reference/
+
+# Support logs and local notes
+support-log.txt
+error.log
+third_party/sector-native/work-pit-probe/
+# pit test observer: built by the release workflow (Build-PitProbe.ps1)
+third_party/sector-runtime/bin/lmu-snapshot-observer-25661166-v28.dll
+third_party/sector-runtime/compatibility/pit-probe-v28.json
+
+# Layout files are not kept in this repository (the release workflow reads them from the EXTRA_LAYOUTS secret)
+third_party/sector-native/layouts/

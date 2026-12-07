@@ -1,0 +1,53 @@
+LMU Active Reset changes to the Sector 1.0.0 runtime (MIT licence, see LICENSE-Sector.txt)
+patch-level: 9
+
+1. src/python/sector/ar_sessions.py (new): which offline sessions Active Reset may run in. Practice only (as in
+   Sector), or - when LMU Active Reset sets AR_RESET_ALL_SESSIONS=1 - also Qualifying, Warm-up and Race.
+2. runtime/start_reset_hotkeys.py, telemetry/capture_preparation_steam25661166.py, research/probe_contacts_14200.py,
+   telemetry/context_gate.py: use ar_sessions instead of the fixed Practice list; the shared-memory session number
+   is mapped for every session (1-4 practice, 5-8 qualifying, 9 warm-up, 10-13 race).
+3. runtime/reset_host_runner.py: a non-green phase (formation lap, full-course yellow, finish) pauses Active Reset
+   without dropping the checkpoint; a change of session drops the checkpoint.
+4. runtime/physical_reset_hotkeys.py: rejection messages point to the app's "Copy log" button instead of Sector's
+   Help menu; code 93008 explains that the car's state could not be checked yet and to save again a moment later.
+5. src/python/sector/ar_build.py (new): the appBuild this runtime copy is for - 14200 unless the app's build pack
+   writes ar-build.json. Used instead of the fixed 14200 in runtime/start_reset_hotkeys.py,
+   runtime/reset_host_runner.py, telemetry/context_gate.py, telemetry/capture_preparation_steam25661166.py and
+   research/probe_contacts_14200.py.
+7. observers/audit_snapshot_25661166.py: the code checks of the Dynamics/Contacts/ScoreUpdate/OuterUpdate
+   instructions read the hook addresses from the compatibility file (ar_build.target_rva) instead of fixed
+   25661166 addresses, so they also work with a build pack.
+6. builds/<id>/ (made by third_party/sector-native/Build-SectorPack.ps1, not shipped by default): build packs for
+   other LMU builds - Sector's module compiled from source for that build (all build numbers in
+   lmu_build_layout.h; bodywork and graphics hooks off) plus its compatibility and telemetry profiles under the
+   original file names. The app uses a pack only when its exe SHA-256 matches; files/ replaces files of the
+   runtime copy.
+
+8. src/python/sector/ar_pit.py (new) and runtime/physical_reset_hotkeys.py: while the app restores a checkpoint kept
+   through the pits (its flag file, named by AR_PIT_FLAG, exists), the restore key without a checkpoint of Sector's own
+   is left to the app instead of answering "Save a checkpoint before restoring". The app stops this listener before
+   it restores; Sector restores its own checkpoints exactly as before.
+
+All other checks are unchanged: offline / single-player only, no Easy Anti-Cheat, exact game build and module hash,
+player in control, writes only on command. Only the player's car is saved and restored.
+
+9. src/python/sector/research/ar_pit_probe.py (new, v0.12.0 test): the app's pit test. Runs Sector's snapshot observer
+   (observers/snapshot_observer_v28_25661166.cpp, built from source by the release workflow into
+   bin/lmu-snapshot-observer-25661166-v28.dll with compatibility/pit-probe-v28.json) for the whole drive and compares
+   the car's full physics state at a save, after LMU rebuilt the car and after a restore, part by part, into the app's
+   pit-test.log. Read-only. The observer source was changed to allow repeated sessions without a time limit, and it
+   never enables its hook over another module's (Sector's reset host must not run at the same time; the app switches
+   the exact restore off while the pit test is on).
+   v0.12.1: the runner retries Windows' module list (error 24 while LMU loads modules) and ignores a closed output.
+   v0.13.3: at a "save" the runner also logs Sector's own save check on that frame. The observer tags a refused save
+   with the stage that refused it (stage * 1000000) and, for the engine chain, the first failing check
+   (file * 10000 + line, via checkpoint_diag / checkpoint_fail in the sector-native checkpoint sources).
+   v0.14.0: sector/ar_pit.py app_carry_restore() (AR_CARRY_FLAG): while the app asks for the exact restore of a
+   checkpoint carried across a car rebuild, the restore key / desktop restore is issued without a checkpoint of the
+   listener's own (physical_reset_hotkeys.py). A successful restore (action 3) marks the listener as holding a
+   checkpoint (hotkeys "saved", desktop state "checkpoint").
+   v0.14.6: reset_host_runner.py no longer finishes a desktop request as "canceled" while its native command is
+   still running (game data paused by the restore itself); the command's report finishes it.
+   v0.14.8: reset_host_runner.py marks the listener as holding a checkpoint on any successful restore report (action 3),
+   also one that arrives after the hotkeys dropped the pending command while the restore paused the game data. Before,
+   the exact restore after the pits worked once and the next restore answered "Save a checkpoint before restoring".

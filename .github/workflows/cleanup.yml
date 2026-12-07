@@ -1,0 +1,50 @@
+# One-off clean-up (6 Dec 2026): deletes every release with its tag, every other tag, the old workflow runs and the
+# build artifacts - except the current version's release, tag, artifacts and the runs that made them (version from
+# src/Setup/Setup.csproj). Run it from Actions -> Clean up -> Run workflow and type DELETE. Removed again afterwards.
+name: Clean up
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type DELETE to delete all releases, tags, old workflow runs and artifacts'
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  cleanup:
+    if: inputs.confirm == 'DELETE'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Delete releases, tags, runs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          set -u
+          v=$(grep -o -m1 '<Version>[^<]*' src/Setup/Setup.csproj | sed 's/<Version>//')
+          keep="v$v"
+          echo "keeping $keep"
+          keep_runs=$(gh api "repos/$R/actions/artifacts?per_page=100" --paginate -q ".artifacts[] | select(.name | endswith(\"-$v\")) | .workflow_run.id")
+          for tag in $(gh api "repos/$R/releases?per_page=100" --paginate -q '.[].tag_name'); do
+            [ "$tag" = "$keep" ] && continue
+            gh release delete "$tag" -R "$R" --yes --cleanup-tag && echo "release $tag deleted"
+          done
+          for tag in $(gh api "repos/$R/tags?per_page=100" --paginate -q '.[].name'); do
+            [ "$tag" = "$keep" ] && continue
+            gh api -X DELETE "repos/$R/git/refs/tags/$tag" && echo "tag $tag deleted"
+          done
+          for id in $(gh api "repos/$R/actions/artifacts?per_page=100" --paginate -q ".artifacts[] | select(.name | endswith(\"-$v\") | not) | .id"); do
+            gh api -X DELETE "repos/$R/actions/artifacts/$id" && echo "artifact $id deleted"
+          done
+          for id in $(gh api "repos/$R/actions/runs?per_page=100" --paginate -q '.workflow_runs[].id'); do
+            [ "$id" = "$GITHUB_RUN_ID" ] && continue
+            case " $(echo $keep_runs) " in *" $id "*) continue;; esac
+            gh api -X DELETE "repos/$R/actions/runs/$id" >/dev/null && echo "run $id deleted"
+          done
+          echo "left: releases $(gh api repos/$R/releases -q length), tags $(gh api repos/$R/tags -q length)"

@@ -1,0 +1,42 @@
+{
+  "DrivenWheelRateModel0": {
+    "pattern": "85 D2 74 ?? 83 EA 01 74 ?? 83 FA 01 75 ?? F2 0F 10 81 ?? ?? ?? ?? F2 0F 58 81 ?? ?? ?? ?? F2 0F 59 05 ?? ?? ?? ?? C3 F2 0F 10 81 ?? ?? ?? ?? F2 0F 58 81 ?? ?? ?? ?? F2 0F 10 89 ?? ?? ?? ?? F2 0F 58 89 ?? ?? ?? ?? F2 0F 58 C1 F2 0F 59 05 ?? ?? ?? ?? C3",
+    "kind": "shape",
+    "checks": [
+      {
+        "operand": 18,
+        "width": 4,
+        "equals": "WheelRate-WheelRecordBase+WheelStride"
+      },
+      {
+        "operand": 26,
+        "width": 4,
+        "equals": "WheelRate-WheelRecordBase"
+      },
+      {
+        "operand": 43,
+        "width": 4,
+        "equals": "WheelRate-WheelRecordBase+WheelStride*3"
+      },
+      {
+        "operand": 51,
+        "width": 4,
+        "equals": "WheelRate-WheelRecordBase+WheelStride*2"
+      },
+      {
+        "operand": 59,
+        "width": 4,
+        "equals": "WheelRate-WheelRecordBase+WheelStride"
+      },
+      {
+        "operand": 67,
+        "width": 4,
+        "equals": "WheelRate-WheelRecordBase"
+      }
+    ]
+  },
+  "GearRevOverrideModel0": {
+    "pattern": "48 63 C2 F3 0F 10 44 81 04 0F 5A C0 F2 0F 11 41 48 C3",
+    "kind": "shape"
+  }
+}
