@@ -51,3 +51,6 @@ player in control, writes only on command. Only the player's car is saved and re
    v0.14.8: reset_host_runner.py marks the listener as holding a checkpoint on any successful restore report (action 3),
    also one that arrives after the hotkeys dropped the pending command while the restore paused the game data. Before,
    the exact restore after the pits worked once and the next restore answered "Save a checkpoint before restoring".
+   v0.15.5: research/ar_pit_probe.py - setup check: every garage rebuild is compared with the previous one, field by field,
+   for the fields Sector's exact restore writes (physics, wheels, tyres, engine, gearbox, body masses), from raw copies
+   of those objects that the observer (v28) now adds to its frame. Shows which written fields change with the setup.

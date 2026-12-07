@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.15.5
+
+- **Pit test: setup check.** With the pit test on (LMU's version that Sector was made for), every pit visit compares
+  the new car with the car of the previous pit visit, for every value the exact restore writes. Change one setup
+  item per pit visit to see which values follow the setup; the result is in the Copy log (pit test section).
+
 ## v0.15.4
 
 - Restore -> Options -> Build packs lists the packs that come with the app only while LMU uses one of them.

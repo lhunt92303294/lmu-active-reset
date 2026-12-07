@@ -528,6 +528,28 @@ static bool capture_control(uintptr_t p, PowertrainControl &c) {
     c.table_token = hash ? hash : 1;
     return powertrain_control_valid(&c);
 }
+// LMU Active Reset (v0.15.5): copies an object page by page; a page that can't be read stays 0
+static void raw_copy(uintptr_t from, unsigned char *to, size_t size) {
+    for (size_t at = 0; at < size; at += 0x200) {
+        const size_t n = size - at < 0x200 ? size - at : 0x200;
+        SIZE_T got = 0;
+        if (from < 0x10000 || from >= 0x800000000000ULL ||
+            !ReadProcessMemory(GetCurrentProcess(), (void *)(from + at), to + at, n, &got) || got != n)
+            std::memset(to + at, 0, n);
+    }
+}
+
+static void capture_raw(uintptr_t p, SnapshotFrame &f) {
+    raw_copy(p, f.raw_physics, sizeof(f.raw_physics));
+    for (int w = 0; w < 4; ++w) {
+        uintptr_t tire = 0;
+        if (read_field(p + 0x618 + w * 0x6b0 + 0x3e8, tire)) raw_copy(tire, f.raw_tires[w], sizeof(f.raw_tires[w]));
+    }
+    uintptr_t engine = 0, gearbox = 0;
+    if (read_field(p + 0x46f0, engine)) raw_copy(engine, f.raw_engine, sizeof(f.raw_engine));
+    if (read_field(p + 0x4920, gearbox)) raw_copy(gearbox, f.raw_gearbox, sizeof(f.raw_gearbox));
+}
+
 static bool capture(uintptr_t p, SnapshotFrame &f) {
     if (!capture_control(p, f.powertrain_control))
         return false;
@@ -838,10 +860,14 @@ static void WINAPI dynamics(void *object, double time) {
         return;
     }
     active = true;
-    SnapshotFrame f{};
+    // Active Reset (v0.15.5): the frame is too big for the physics thread's stack now - one static frame (one writer
+    // thread only, see writer_thread above)
+    static SnapshotFrame f;
+    std::memset(&f, 0, sizeof(f));
     LARGE_INTEGER begin, end;
     QueryPerformanceCounter(&begin);
     if (capture((uintptr_t)object, f) && lease()) {
+        capture_raw((uintptr_t)object, f);
         QueryPerformanceCounter(&end);
         f.tick_ms = GetTickCount64();
         f.simulation_time = time;

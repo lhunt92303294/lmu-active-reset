@@ -54,6 +54,13 @@ struct SnapshotFrame {
     uint32_t terminal_failure, reserved_terminal;
     PowertrainControl powertrain_control;
     ShiftObserved shift_observed;
+    // LMU Active Reset (v0.15.5, setup check): the raw bytes of the objects Sector's restore writes to, so the pit test
+    // can tell which of the written fields change with the car's setup (compared between two garage rebuilds).
+    // Pages that can't be read stay 0.
+    unsigned char raw_physics[0x5000];   // the HDV physics object (wheel records at +0x618 + w * 0x6B0)
+    unsigned char raw_tires[4][0x1100];  // each tyre object (wheel +0x3E8)
+    unsigned char raw_engine[0x300];     // physics +0x46F0
+    unsigned char raw_gearbox[0x80];     // physics +0x4920
 };
 struct PoseIPC {
     uint64_t magic, version, pid;
@@ -64,8 +71,8 @@ struct PoseIPC {
     uint64_t qpc_frequency;
     SnapshotFrame frame;
 };
-static_assert(sizeof(SnapshotFrame) == 306168, "Snapshot frame ABI");
-static_assert(sizeof(PoseIPC) == 306264, "Snapshot IPC ABI");
+static_assert(sizeof(SnapshotFrame) == 344952, "Snapshot frame ABI");
+static_assert(sizeof(PoseIPC) == 345048, "Snapshot IPC ABI");
 static void pose_mapping_name(wchar_t *out, DWORD pid) {
     wsprintfW(out, L"Local\\LMU_Snapshot25661166_v28_%lu", pid);
 }

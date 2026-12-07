@@ -70,6 +70,29 @@ PARTS = (
     ("dependencies", "mechanical dependencies"),
     ("links", "mechanical links"),
 )
+# v0.15.5 setup check: the fields Sector's exact restore writes (vehicle_memory_bindings.c, Sector's own LMU build),
+# compared between two garage rebuilds - a field that changes with the setup is written back to the checkpoint's value
+# by a restore after the pits, unless the restore leaves it out (suspension joints, aero with another aero setup).
+AERO_FIELDS = (0x39d8, 0x39f0, 0x3a08, 0x3a20, 0x3a38, 0x3a48, 0x40d8, 0x3c28, 0x3c20, 0x3bb8, 0x3bc8, 0x3df0, 0x3de8,
+               0x3d98, 0x3da8, 0x4090, 0x3f60)
+AERO_CONFIG = (0x41d0, 0x41d8, 0x41e0, 0x41e8, 0x41f0, 0x41f8, 0x4200, 0x4208, 0x4210, 0x4218, 0x4220, 0x4228, 0x4230,
+               0x4238, 0x4240, 0x39e0, 0x39e8, 0x39f8, 0x3a00, 0x3a10, 0x3a18, 0x3a28, 0x3a30, 0x3a40, 0x3a50, 0x3a58,
+               0x3a60, 0x3a68, 0x3a70, 0x3bc0, 0x3bd0, 0x3da0, 0x3db0)
+PHYS_WRITTEN = ((0x448, 8), (0x450, 8), (0x18, 8), (0x20, 8), (0x30, 8), (0x38, 8), (0x46c8, 8), (0x48a0, 8), (0x48a8, 8),
+                (0x48b0, 8), (0x48b8, 8), (0x48e8, 8), (0x48f0, 8), (0x48f8, 8), (0x49d8, 8), (0x4a18, 8), (0x4a58, 8),
+                (0x46d0, 8), (0x46e0, 8), (0x46e8, 8), (0x4b38, 8), (0x4ac0, 8), (0x4668, 8), (0x50, 8), (0x4b30, 4),
+                (0x4bb8, 4), (0x4ba8, 16), (0x4ae8, 8), (0x48, 8), (0x4810, 8), (0x4818, 8), (0x4820, 2), (0x4828, 24),
+                (0x24b0, 24), (0x2500, 72), (0x4bc8, 48), (0x2498, 24), (0x2550, 24), (0x2648, 8),
+                (0x4f8, 8), (0x500, 8), (0x520, 8), (0x528, 8), (0x45e2, 1))
+WHEEL_WRITTEN = ((0x4b8, 8), (0x5d8, 8), (0x120, 16), (0x5e0, 32), (0x630, 8), (0x138, 8), (0x302, 1), (0x308, 32),
+                 (0x3e0, 1), (0x3b8, 8), (0x3c8, 8), (0x300, 2), (0x3f0, 8))
+TIRE_WRITTEN = ((8, 1), (0xfa0, 16), (0xc90, 64), (0x1088, 48), (0xc18, 8), (0xc20, 24), (0xc, 4), (0xfb0, 8), (0xfb8, 8),
+                (0xfc0, 8), (0xce4, 12)) + tuple(f for s in range(8) for f in
+                ((0x28 + s * 0x60, 8), (0x30 + s * 0x60, 24), (0x48 + s * 0x60, 24), (0x60 + s * 0x60, 16)))
+ENGINE_WRITTEN = ((0x1f8, 8), (0x250, 8), (0x260, 8), (0x280, 8), (0x208, 56), (0x240, 12), (0x50, 8), (0x1b0, 8),
+                  (0x98, 16), (0x108, 16))
+GEARBOX_WRITTEN = ((0x64, 4),)
+
 HEADER = ("root_count", "total_count", "constraint_count", "geometry_status", "memory_valid", "mechanical_status",
           "bank_status", "plan_status", "plan_fields", "binding_status", "thermal_plan_status", "terminal_failure")
 
@@ -93,6 +116,10 @@ class Probe:
         self.saved_at = None
         self.rebuilt_reported = None
         self.pending = []           # (due time, label) reports after a restore
+        self.topo_seen = None       # v0.15.5 setup check: the car's topology now, frames since it changed
+        self.topo_new = None
+        self.topo_count = 0
+        self.rebuild = None         # the first frames of the last rebuild (for the next one)
         self.view = None
 
     # ------------------------------------------------------------------ log
@@ -240,6 +267,84 @@ class Probe:
             out.append(f"  {TYRES[w]} tyre: " + ", ".join(vals))
         self.write("\n".join(out))
 
+    # ------------------------------------------------------------------ setup check (v0.15.5)
+    @staticmethod
+    def _value(raw, off, size):
+        b = raw[off:off + size]
+        if size == 8:
+            return f"{struct.unpack('<d', b)[0]:.9g}"
+        if size == 4:
+            return f"{struct.unpack('<f', b)[0]:.7g}/{struct.unpack('<i', b)[0]}"
+        if size in (1, 2):
+            return str(int.from_bytes(b, "little"))
+        return "[" + ", ".join(f"{struct.unpack_from('<d', b, i)[0]:.6g}" for i in range(0, size - size % 8, 8)) + \
+               ("" if size % 8 == 0 else f", +{size % 8} bytes {b[size - size % 8:].hex()}") + "]"
+
+    def _diff(self, label, ra, rb, fields, base=0):
+        out = []
+        for off, size in fields:
+            a, b = ra[base + off:base + off + size], rb[base + off:base + off + size]
+            if a != b:
+                out.append(f"    {label}+0x{off:x}: {self._value(ra, base + off, size)} -> {self._value(rb, base + off, size)}")
+        return out
+
+    def compare_setup(self, a, b):
+        """Two garage rebuilds: the fields the exact restore writes that are not the same in the two new cars."""
+        out = ["== Setup check: this rebuild vs the previous rebuild (fields Sector's exact restore writes) =="]
+        out.append(f"  configuration token: {self.u64(a, 'configuration_token'):016x} -> {self.u64(b, 'configuration_token'):016x}")
+        pa, pb = self.part(a, "raw_physics"), self.part(b, "raw_physics")
+        if not any(pa) or not any(pb):
+            out.append("  (no physics bytes - the observer of this app version has none)")
+            self.write("\n".join(out))
+            return
+        aero = sum(1 for o in AERO_CONFIG if pa[o:o + 8] != pb[o:o + 8])
+        out.append(f"  aero setup values: {'same' if not aero else f'{aero} of {len(AERO_CONFIG)} differ (aero setup changed: kept after the pits)'}")
+        lines = self._diff("aero (left out when the aero setup changed)", pa, pb, [(o, 8) for o in AERO_FIELDS])
+        lines += self._diff("physics", pa, pb, PHYS_WRITTEN)
+        for w in range(4):
+            lines += self._diff(f"{TYRES[w]} wheel", pa, pb, WHEEL_WRITTEN, 0x618 + w * 0x6b0)
+        ta, tb = self.part(a, "raw_tires"), self.part(b, "raw_tires")
+        size = len(ta) // 4
+        for w in range(4):
+            lines += self._diff(f"{TYRES[w]} tyre", ta[w * size:(w + 1) * size], tb[w * size:(w + 1) * size], TIRE_WRITTEN)
+        lines += self._diff("engine", self.part(a, "raw_engine"), self.part(b, "raw_engine"), ENGINE_WRITTEN)
+        lines += self._diff("gearbox", self.part(a, "raw_gearbox"), self.part(b, "raw_gearbox"), GEARBOX_WRITTEN)
+        n = min(self.u64(a, "total_count"), self.u64(b, "total_count"), 32)
+        bs = self.t["body_size"]
+        ba, bb = self.part(a, "bodies"), self.part(b, "bodies")
+        for i in range(n):
+            x, y = ba[i * bs:i * bs + 32], bb[i * bs:i * bs + 32]
+            if x != y:
+                lines.append(f"    body {i} mass/inertia: {self._value(ba, i * bs, 32)} -> {self._value(bb, i * bs, 32)}")
+        other = sum(1 for i in range(0, len(pa) - 7, 8) if pa[i:i + 8] != pb[i:i + 8])
+        out.append(f"  written fields that differ: {len(lines)}; all 8-byte words of the physics object that differ: {other}")
+        out += lines[:200]
+        if len(lines) > 200:
+            out.append(f"    ... {len(lines) - 200} more")
+        self.write("\n".join(out))
+
+    def track_rebuild(self, frame):
+        topo = self.u64(frame, "topology_token")
+        if self.topo_seen is None:
+            self.topo_seen = topo
+            return
+        if topo == self.topo_seen:
+            self.topo_new, self.topo_count = None, 0
+            return
+        if topo != self.topo_new:
+            self.topo_new, self.topo_count = topo, 0
+        self.topo_count += 1
+        if self.topo_count < 3:
+            return
+        self.topo_seen, self.topo_new, self.topo_count = topo, None, 0
+        if "raw_physics" not in self.parts:
+            return
+        if self.rebuild is None:
+            self.write("pit test: setup check - first rebuild kept; the next pit visit is compared with it")
+        else:
+            self.compare_setup(self.rebuild, frame)
+        self.rebuild = frame
+
     # ------------------------------------------------------------------ commands from the app
     def commands(self):
         for line in sys.stdin:
@@ -271,6 +376,7 @@ class Probe:
                 last_seq = seq
                 if self.valid(frame):
                     self.latest = (frame, time.monotonic())
+                    self.track_rebuild(frame)
                     if self.saved is not None:
                         same = self.u64(frame, "topology_token") == self.u64(self.saved, "topology_token")
                         stable = 0 if same else stable + 1

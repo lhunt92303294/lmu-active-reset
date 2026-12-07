@@ -53,7 +53,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tool)) { Fail 'the off
 $json = (& $tool) -join "`n"
 if ($LASTEXITCODE -ne 0) { Fail 'the offsets tool failed' }
 $table = $json | ConvertFrom-Json
-if ($table.frame_size -ne 306168) { Fail "unexpected frame size $($table.frame_size)" }
+if ($table.frame_size -ne 344952) { Fail "unexpected frame size $($table.frame_size)" }
 $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
 $table | Add-Member -NotePropertyName dll_sha256 -NotePropertyValue $hash
 $table | Add-Member -NotePropertyName exe_sha256 -NotePropertyValue '66942337813b301b87d12edfa330f33354a2a4b8cd9b048885cbf77eb6f940cf'

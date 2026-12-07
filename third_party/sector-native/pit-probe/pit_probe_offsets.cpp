@@ -22,6 +22,7 @@ int main() {
     PART(configuration_token); PART(bank_generation); PART(bank_status); PART(integration); PART(plan_status); PART(plan_fields);
     PART(native_cache); PART(binding_status); PART(thermal_grid); PART(tread_history); PART(wheel_phase); PART(thermal_plan_status);
     PART(brake_state); PART(driveline_cache); PART(driveline_outputs); PART(terminal_failure); PART(powertrain_control); PART(shift_observed);
+    PART(raw_physics); PART(raw_tires); PART(raw_engine); PART(raw_gearbox);
     std::printf("\n  }\n}\n");
     return 0;
 }
