@@ -23,6 +23,9 @@ public static class ResetRuntime
     private static readonly object HashLock = new();
     private static (string Path, long Size, DateTime Written, string Hash)? _hashCache;
 
+    /// <summary>v0.15.6: the SHA-256 of the LMU executable seen last (null before the first check).</summary>
+    public static string? CurrentExeHash { get { lock (HashLock) return _hashCache?.Hash; } }
+
     /// <summary>A build pack: Sector's runtime adapted to another LMU build (reset-runtime\builds\&lt;id&gt;\). Its
     /// files\ folder replaces files of the runtime copy; ar-build.json gives the Python side that build's appBuild.</summary>
     public sealed record BuildPack(string Id, string Name, string ExeSha256, int AppBuild, bool Ready, string Dir, bool OptIn = false,

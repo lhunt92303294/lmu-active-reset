@@ -63,8 +63,6 @@ public sealed class Api
             case "reset/lap-fix": _reset.SetLapFix(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/pit-test": _reset.SetPitTest(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/exact-after-pits": _reset.SetExactAfterPits(J.Bool(J.Get(b, "on"))); return _reset.View();
-            case "reset/import-packs": _reset.ImportPacks(Req(b, "path"), Req(b, "key")); return _reset.View();
-            case "reset/remove-packs": _reset.RemoveImportedPacks(); return _reset.View();
             case "reset/through-pits": _reset.SetThroughPits(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/all-sessions": _reset.SetAllSessions(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/finish":

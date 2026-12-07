@@ -26,7 +26,7 @@ public static class SectorCarry
         {
             using var map = MemoryMappedFile.OpenExisting(Name(pid), MemoryMappedFileRights.ReadWrite);
             using var view = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.ReadWrite);
-            if (view.ReadUInt32(0) != Magic || view.ReadUInt32(4) != 5 || view.ReadUInt32(48) != (uint)pid) return null;
+            if (view.ReadUInt32(0) != Magic || view.ReadUInt32(4) != LayoutVersion || view.ReadUInt32(48) != (uint)pid) return null;
             return body(view);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or FileNotFoundException or ArgumentException) { return null; }
@@ -48,7 +48,7 @@ public static class SectorCarry
             long dataSize;
             using (var head = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.Read))
             {
-                if (head.ReadUInt32(0) != Magic || head.ReadUInt32(4) != 5 || head.ReadUInt32(48) != (uint)pid) return null;
+                if (head.ReadUInt32(0) != Magic || head.ReadUInt32(4) != LayoutVersion || head.ReadUInt32(48) != (uint)pid) return null;
                 dataSize = head.ReadInt64(56);
             }
             using var v = map.CreateViewAccessor(128 + dataSize, 16 + 8 * 4 * 8, MemoryMappedFileAccess.Read);
@@ -65,6 +65,86 @@ public static class SectorCarry
         var names = new[] { "fuel type", "engine", "wheel inertia (base)", "wheel inertia (factor)", "engine channels",
                             "powertrain control tables", "gear count", "shift timing" };
         return string.Join(", ", names.Where((_, i) => (bits & (1UL << i)) != 0));
+    }
+
+    /// <summary>v0.15.6: the layout version this app's module writes (sector_carry.h "version").</summary>
+    public const uint LayoutVersion = 5;
+
+    /// <summary>v0.15.6: the carried checkpoint's bytes (sector_carry::Data) and its sequence, when complete.</summary>
+    public static (long Sequence, byte[] Data)? ReadData(int pid)
+    {
+        if (!OperatingSystem.IsWindows() || pid <= 0) return null;
+        try
+        {
+            using var map = MemoryMappedFile.OpenExisting(Name(pid), MemoryMappedFileRights.Read);
+            long size, seq;
+            using (var head = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.Read))
+            {
+                if (head.ReadUInt32(0) != Magic || head.ReadUInt32(4) != LayoutVersion || head.ReadUInt32(48) != (uint)pid ||
+                    head.ReadInt32(16) != 1) return null;
+                size = head.ReadInt64(56);
+                seq = head.ReadInt64(8);
+            }
+            if (size <= 0 || size > 64L * 1024 * 1024) return null;
+            var data = new byte[size];
+            using (var v = map.CreateViewAccessor(128, size, MemoryMappedFileAccess.Read)) v.ReadArray(0, data, 0, data.Length);
+            using (var head = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.Read))
+                if (head.ReadInt64(8) != seq || head.ReadInt32(16) != 1) return null;     // a save wrote it meanwhile
+            return (seq, data);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
+    private static readonly List<MemoryMappedFile> Created = new();
+
+    /// <summary>v0.15.6: puts a kept checkpoint (sector_carry::Data of this module layout) into LMU's carry section, so the
+    /// next armed restore adopts it like a checkpoint from before the pits. Creates the section when the module has not yet
+    /// (kept open by the app, with room for the module's own layout). Returns its sequence, or null with a reason.</summary>
+    public static long? Load(int pid, byte[] data, out string why)
+    {
+        why = "";
+        if (!OperatingSystem.IsWindows() || pid <= 0) { why = "LMU is not running"; return null; }
+        try
+        {
+            MemoryMappedFile map;
+            bool created = false;
+            try { map = MemoryMappedFile.OpenExisting(Name(pid), MemoryMappedFileRights.ReadWrite); }
+            catch (FileNotFoundException)
+            {
+                map = MemoryMappedFile.CreateOrOpen(Name(pid), 128 + data.Length + 4L * 1024 * 1024, MemoryMappedFileAccess.ReadWrite);
+                created = true;
+            }
+            try
+            {
+                using var head = map.CreateViewAccessor(0, 128, MemoryMappedFileAccess.ReadWrite);
+                bool ours = head.ReadUInt32(0) == Magic && head.ReadUInt32(48) == (uint)pid;
+                if (ours && (head.ReadUInt32(4) != LayoutVersion || head.ReadInt64(56) != data.Length))
+                {
+                    why = "it was kept with another version of the app's Sector module";
+                    return null;
+                }
+                long seq = (ours ? head.ReadInt64(8) : 0) + 1;
+                head.Write(20, 0);                       // not armed
+                head.Write(16, 0);                       // not complete while it is written
+                using (var v = map.CreateViewAccessor(128, data.Length, MemoryMappedFileAccess.ReadWrite)) v.WriteArray(0, data, 0, data.Length);
+                head.Write(56, (ulong)data.Length);
+                head.Write(48, (uint)pid);
+                head.Write(4, LayoutVersion);
+                head.Write(0, Magic);
+                head.Write(8, seq);
+                head.Write(32, 0UL);
+                head.Write(40, 0UL);
+                head.Write(16, 1);
+                if (created) { lock (Created) Created.Add(map); map = null!; }   // must outlive this call until the module opens it
+                return seq;
+            }
+            finally { map?.Dispose(); }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            why = "LMU's memory section could not be written (" + e.Message + ")";
+            return null;
+        }
     }
 
     /// <summary>Arms one restore of the carried checkpoint (the module accepts it for 15 s).</summary>

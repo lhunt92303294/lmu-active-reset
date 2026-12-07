@@ -69,6 +69,7 @@ public sealed class ResetController : IDisposable
     private string? _pitLastNote;
     private static readonly TimeSpan PitPairing = TimeSpan.FromSeconds(5);
     private bool _savedInUse;                // a saved checkpoint was loaded: Restore uses the copy, whatever the setting
+    private bool _savedExact;                // v0.15.6: ... with Sector's exact copy loaded into the carry section
 
     // launcher
     private bool _gameRunning, _gameEac, _launching;
@@ -527,7 +528,7 @@ public sealed class ResetController : IDisposable
             _state["engine"] = engine;
         }
         _basic.DropCheckpoint();
-        lock (_lock) { _pitCopy = false; _pitConfirmedId = -1; _savedInUse = false; _pitFallbackActive = false; }
+        lock (_lock) { _pitCopy = false; _pitConfirmedId = -1; _savedInUse = false; _savedExact = false; _pitFallbackActive = false; }
         // places proven on Sector's build, moved to this build with its layout (only for builds with Sector support)
         _basic.SeedFile = engine == "sector"
             ? Path.Combine(ResetRuntime.SelectedPack?.Dir ?? ResetRuntime.BundledDir, "car-seeds.json") : null;
@@ -812,7 +813,7 @@ public sealed class ResetController : IDisposable
             var carry = fallback ? null : SectorCarry.Read(pid);
             lock (_lock)
             {
-                _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _pitFallbackActive = fallback;
+                _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _savedExact = false; _pitFallbackActive = fallback;
                 _carrySeq = carry is { Ready: true } ? carry.Sequence : -1;
             }
             if (fallback)
@@ -849,19 +850,23 @@ public sealed class ResetController : IDisposable
         int pid;
         long seq;
         string? session;
+        bool saved;
         lock (_lock)
         {
             // every build pack is the Active Reset build of the module (built from source, with the carry section); only
             // Sector's original module (no pack) has none. v0.14.10: also packs for other LMU builds (update day).
-            if (!_settings.ExactAfterPits || ResetRuntime.SelectedPack is null || _pitFallbackActive || _savedInUse) return null;
+            // v0.15.6: a saved checkpoint with Sector's exact copy (loaded into the carry section) - whatever the switch
+            saved = _savedInUse && _savedExact;
+            if (ResetRuntime.SelectedPack is null || _pitFallbackActive) return null;
+            if (!saved && (!_settings.ExactAfterPits || _savedInUse)) return null;
             pid = _enginePid;
             seq = _carrySeq;
             session = _session;
         }
-        if (_basic.CopyMismatch() is string mismatch)
+        if (_basic.CopyMismatch(otherSessionAllowed: saved) is string mismatch)
         {
             // the carried checkpoint has no track or session of its own: never restore it elsewhere
-            AppInfo.Log($"Exact restore after the pits: not tried - {mismatch}.");
+            AppInfo.Log($"Exact restore {(saved ? "of the saved checkpoint" : "after the pits")}: not tried - {mismatch}.");
             return null;
         }
         var st = SectorCarry.Read(pid);
@@ -871,7 +876,7 @@ public sealed class ResetController : IDisposable
             return null;
         }
         // the listener restarts with a fresh module copy after LMU rebuilt the car: wait for it
-        Publish(new JsonObject { ["readiness"] = "Restoring your checkpoint from before the pits (exact)…" });
+        Publish(new JsonObject { ["readiness"] = saved ? "Restoring your saved checkpoint (exact)…" : "Restoring your checkpoint from before the pits (exact)…" });
         var until = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < until)
         {
@@ -920,7 +925,8 @@ public sealed class ResetController : IDisposable
         if (!ok) return null;
         int count;
         lock (_lock) count = (_state["pit_restores"] is JsonValue pr && pr.TryGetValue(out int n) ? n : 0) + 1;
-        string text = "Back at your checkpoint from before the pits - exact restore" + (count > 1 ? $" ({count}×)." : ".");
+        string text = (saved ? $"Back at “{_basic.SavedName}” - exact restore" : "Back at your checkpoint from before the pits - exact restore")
+                      + (count > 1 ? $" ({count}×)." : ".");
         Publish(new JsonObject { ["message"] = text, ["detail"] = "Sector restored the car except the suspension.", ["pit_restores"] = count });
         return new Dictionary<string, object?> { ["ok"] = true, ["message"] = text };
     }
@@ -1093,49 +1099,6 @@ public sealed class ResetController : IDisposable
         if (restart) StopListener("Reconnecting with the other reset module…");
     }
 
-    /// <summary>v0.15.0: imports extra build packs from an encrypted file (PackImport); they are used from the next check
-    /// of LMU on. Packs of an earlier app version are removed, since this version cannot use them.</summary>
-    public void ImportPacks(string path, string key)
-    {
-        var ids = PackImport.Import(path, key);
-        int old = PackImport.RemoveOutdated();
-        lock (_lock) { _blockedIdentity = null; _nextDiscovery = DateTime.MinValue; _packsView = null; }
-        Note($"Imported {ids.Count} build pack{(ids.Count == 1 ? "" : "s")}{(old > 0 ? $" (removed {old} for an older app version)" : "")}. "
-             + "If LMU is running, restart it so the full reset is used.", "info");
-    }
-
-    /// <summary>The build packs for the Restore page (read from disk at most every 3 s: the page polls the view).</summary>
-    private List<Dictionary<string, object?>> PacksView()
-    {
-        if (_packsView == null || DateTime.UtcNow - _packsAt > TimeSpan.FromSeconds(3))
-        {
-            // v0.15.4: the packs that come with the app are only listed while LMU uses them (no list of LMU versions)
-            _packsView = ResetRuntime.Packs()
-                .Where(p => !p.OptIn && (!File.Exists(Path.Combine(p.Dir, ".bundled")) || ResetRuntime.SelectedPack?.Id == p.Id))
-                .Select(p => new Dictionary<string, object?>
-            {
-                ["id"] = p.Id, ["name"] = p.Name, ["ready"] = p.Ready, ["note"] = p.Note,
-                ["imported"] = p.Imported && !File.Exists(Path.Combine(p.Dir, ".bundled")),
-                ["in_use"] = ResetRuntime.SelectedPack?.Id == p.Id,
-            }).ToList();
-            _packsAt = DateTime.UtcNow;
-        }
-        return _packsView;
-    }
-    private List<Dictionary<string, object?>>? _packsView;
-    private DateTime _packsAt;
-
-    public void RemoveImportedPacks()
-    {
-        int n = 0;
-        if (Directory.Exists(ResetRuntime.ImportedDir))
-            foreach (string d in Directory.GetDirectories(ResetRuntime.ImportedDir))
-                if (ResetRuntime.SelectedPack?.Dir != d && !File.Exists(Path.Combine(d, ".bundled")))   // the app's own packs stay
-                    try { Directory.Delete(d, true); n++; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        lock (_lock) _packsView = null;
-        Note(n == 0 ? "No imported build pack removed (a pack in use stays until LMU is closed)." : $"Removed {n} imported build pack{(n == 1 ? "" : "s")}.", "info");
-    }
-
     /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap.</summary>
     public void SetLapFix(bool on)
     {
@@ -1192,8 +1155,34 @@ public sealed class ResetController : IDisposable
         if (engine is not ("basic" or "sector") || !_basic.HasCheckpoint) return Fail("Save a checkpoint on track first, then keep it.");
         var r = _basic.Keep(name);
         if (!r.Ok) return Fail(r.Message);
-        Note(r.Message, "save");
-        return new Dictionary<string, object?> { ["ok"] = true, ["message"] = r.Message };
+        string message = r.Message + (engine == "sector" ? " " + KeepExact() : "");
+        Note(message, "save");
+        return new Dictionary<string, object?> { ["ok"] = true, ["message"] = message };
+    }
+
+    /// <summary>v0.15.6: keeps Sector's exact checkpoint next to the kept file (the carried copy of the current checkpoint).</summary>
+    private string KeepExact()
+    {
+        int pid;
+        long seq;
+        lock (_lock) { pid = _enginePid; seq = _carrySeq; }
+        string? path = _basic.LastKeptPath;
+        if (path == null) return "";
+        if (ResetRuntime.SelectedPack is null)
+            return "Without Sector's exact copy (that needs \"Exact restore after the pits\" switched on when you save).";
+        if (seq <= 0 || SectorCarry.ReadData(pid) is not { } d || d.Sequence != seq)
+            return "Without Sector's exact copy (none for this checkpoint - save a new one on track, then keep it).";
+        if (ResetRuntime.CurrentExeHash is not { } exe || _basic.CurrentCar() is not { } car)
+            return "Without Sector's exact copy (LMU's version or the car is not known right now).";
+        try
+        {
+            SectorSaved.Write(Path.ChangeExtension(path, ".sector"), d.Data, exe, car.Track, car.Vehicle);
+            return "With Sector's exact copy.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return "Without Sector's exact copy (" + e.Message + ").";
+        }
     }
 
     /// <summary>Loads a saved checkpoint and drives there at once (position restore). Same track and car only.</summary>
@@ -1223,9 +1212,27 @@ public sealed class ResetController : IDisposable
             });
             return await BasicRequest("restore");
         }
-        // the exact restore can't take a checkpoint from disk: it is restored from the copy, like after the garage
-        lock (_lock) { _pitCopy = true; _savedInUse = true; _state["pit_restores"] = 0; _carrySeq = -1; }
-        Note(r.Message, "save");
+        // v0.15.6: with Sector's exact copy kept next to it, the checkpoint goes into LMU's carry section and the restore
+        // adopts it like a checkpoint from before the pits; otherwise it is restored from the position-restore copy
+        long seq = -1;
+        string exactNote = "";
+        string? used = _basic.LastUsedPath;
+        string sectorFile = used == null ? "" : Path.ChangeExtension(used, ".sector");
+        if (File.Exists(sectorFile))
+        {
+            int pid;
+            lock (_lock) pid = _enginePid;
+            if (ResetRuntime.SelectedPack is null)
+                exactNote = " Position restore: Sector's exact copy needs \"Exact restore after the pits\" switched on.";
+            else if (SectorSaved.Read(sectorFile, ResetRuntime.CurrentExeHash, out string why) is not { } data)
+                exactNote = " Position restore: Sector's exact copy can't be used - " + why + ".";
+            else if (SectorCarry.Load(pid, data, out string loadWhy) is long s)
+                seq = s;
+            else
+                exactNote = " Position restore: " + loadWhy + ".";
+        }
+        lock (_lock) { _pitCopy = true; _savedInUse = true; _savedExact = seq > 0; _state["pit_restores"] = 0; _carrySeq = seq; }
+        Note(r.Message + exactNote, "save");
         return await PitRestore();
     }
 
@@ -1949,7 +1956,7 @@ public sealed class ResetController : IDisposable
                     ["save_key"] = _settings.SaveKey, ["restore_key"] = _settings.RestoreKey, ["sound"] = _settings.Sound,
                     ["custom_sounds"] = Sounds.View(), ["sound_volume"] = Sounds.Volumes(),
                     ["basic_restore_speed"] = _settings.BasicRestoreSpeed, ["basic_car_state"] = _settings.BasicCarState,
-                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["exact_after_pits"] = _settings.ExactAfterPits, ["packs"] = PacksView(), ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
+                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["exact_after_pits"] = _settings.ExactAfterPits, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
                     ["overlay"] = new Dictionary<string, object?>
                     {
                         ["show"] = _settings.Overlay, ["auto_hide"] = _settings.OverlayAutoHide, ["lock"] = _settings.OverlayLock,

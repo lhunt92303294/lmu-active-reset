@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.15.6
+
+- **Saved checkpoints can be restored exactly.** With "Exact restore after the pits" on, **Keep** also stores Sector's
+  exact copy of the checkpoint (the Saved list shows "exact (Sector)"). **Drive here** in a later session restores
+  it exactly, like a restore after the pits (the suspension follows your current setup), on the same LMU version,
+  track and car. When that is not possible the app says why and uses the position restore, as before.
+- The Build packs list is gone from Restore -> Options (the packs that come with the app install themselves).
+
 ## v0.15.5
 
 - **Pit test: setup check.** With the pit test on (LMU's version that Sector was made for), every pit visit compares

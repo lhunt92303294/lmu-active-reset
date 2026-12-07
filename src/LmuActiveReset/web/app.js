@@ -458,7 +458,7 @@ function renderResetHome() {
             h('div', { class: 'muted' }, RS.saved_name ? 'Saved checkpoint “' + RS.saved_name + '”' : 'From before the pits'),
             h('div', { class: 'rs-kv' }, h('span', null, 'Restores'), h('b', null, String(st.pit_restores || 0))),
             h('div', { class: 'rs-kv', title: kindHelp }, h('span', null, 'Type'), h('b', null, kind)),
-            h('div', { class: 'muted small' }, RS.saved_name ? 'Restored as a position restore with its car values; save again on track for the exact restore.'
+            h('div', { class: 'muted small' }, RS.saved_name ? 'Restored exactly when it was kept with Sector\'s exact copy, otherwise as a position restore with its car values.'
               : 'LMU rebuilt the car in the garage. Restore brings you back here with the saved car values; save again on track for the exact restore.'))
           : h('div', { class: 'muted rs-cp-none' }, 'No checkpoint yet. Drive to where you want to start, then press ', keyHint(set.save_key), '.')),
       h('section', { class: 'card rs-game' },
@@ -681,8 +681,7 @@ function renderResetRestore() {
         h('p', { class: 'hint' }, 'Test version: records the car\'s full physics state at every save, after the pits and after every restore, ',
           'and writes what matches and what changed to the Copy log. It only reads. While it is on, saves and restores use the ',
           'position restore (Sector\'s exact restore is off). Switching it on or off drops the current checkpoint. Turn it off for normal driving. ',
-          'Only on the LMU version Sector was made for: on other versions it is ignored.'),
-        packsBlock(s)),
+          'Only on the LMU version Sector was made for: on other versions it is ignored.')),
       h('section', { class: 'card rs-carstate-card' },
         h('div', { class: 'card-title' }, h('span', null, 'Car values'),
           s.basic_car_state !== false && rows.length > 1 ? h('span', { class: 'rs-pill ' + (learned === rows.length ? 'ok' : 'wait') }, learned + ' of ' + rows.length + ' learned') : null),
@@ -693,49 +692,6 @@ function renderResetRestore() {
         h('p', { class: 'hint' }, 'While you drive, the app learns (read-only) where this LMU version keeps each value by following LMU\'s own telemetry; ',
           'what one car taught it is used for every car. Each value is checked again at every save and restore. A damaged car can\'t be saved.'))));
   stackCols($('#pane-reset-restore .rs-grid.two'), [0, 1]);
-}
-
-/* v0.15.0: build packs - the full reset for other LMU versions; extra ones are imported from a file with its key */
-function packsBlock(s) {
-  const packs = s.packs || [];
-  const importFile = async () => {
-    const path = await browse({ mode: 'pack', title: 'Choose the build pack file (.bin, or the .zip it came in)' });
-    if (!path) return;
-    const key = await askKey();
-    if (!key) return;
-    toast('Importing…');
-    const r = await resetApi('reset/import-packs', { path, key });
-    if (r) toast('Build pack imported', 'ok');
-  };
-  return [
-    h('h4', { style: { margin: '14px 0 6px' } }, 'Build packs'),
-    packs.length ? h('div', { class: 'rs-carstate' }, packs.map(p => h('div', { class: 'rs-carrow' + (p.ready ? ' ok' : '') },
-      h('span', null, p.name + (p.imported ? ' (imported)' : '')),
-      h('span', { class: 'muted' }, p.in_use ? 'in use' : p.ready ? 'ready' : 'not usable' + (p.note ? ' - ' + p.note : '')))))
-      : h('p', { class: 'hint' }, 'None in use.'),
-    h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' } },
-      h('button', { class: 'btn', onclick: importFile }, 'Import a build pack…'),
-      packs.some(p => p.imported) ? h('button', { class: 'btn', onclick: () => resetApi('reset/remove-packs', {}) }, 'Remove imported packs') : null),
-    h('p', { class: 'hint' }, 'A build pack gives the full reset to another LMU version. Import the file you were given, with its key. ',
-      'An imported pack works with this app version only: after an app update, import the file made for the new version.'),
-  ];
-}
-
-/* the key of a build pack file (never stored) */
-function askKey() {
-  return new Promise(resolve => {
-    let done = false;
-    const input = h('input', { type: 'password', placeholder: 'Key', autocomplete: 'off', spellcheck: false, style: { width: '100%' } });
-    const finish = v => { if (done) return; done = true; close(); resolve(v); };
-    const ok = h('button', { class: 'btn primary', onclick: () => finish(input.value.trim() || null) }, 'Import');
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
-    const close = openModal('Key for the build pack file',
-      h('div', null, h('p', { class: 'hint' }, 'The key you were given with the file.'), input),
-      [h('button', { class: 'btn', onclick: () => finish(null) }, 'Cancel'), ok]);
-    const obs = new MutationObserver(() => { if (!document.contains(input)) { obs.disconnect(); if (!done) { done = true; resolve(null); } } });
-    obs.observe($('#modal-root'), { childList: true });
-    setTimeout(() => input.focus(), 50);
-  });
 }
 
 /* one sound of Active Reset: default tone or an imported file */
@@ -856,7 +812,7 @@ function renderResetSaved() {
       h('div', { class: 'sv-main' },
         h('b', null, r.name, D.in_use === r.name && r.usable ? h('span', { class: 'rs-pill ok sv-pill' }, 'In use') : null),
         h('span', { class: 'muted small' }, [r.this_track ? null : r.track, r.car, r.speed_kmh != null ? Math.round(r.speed_kmh) + ' km/h' : 'standing',
-          fmtSavedDate(r.saved), r.car_state ? 'with car values' : 'position only'].filter(Boolean).join(' · '))),
+          fmtSavedDate(r.saved), r.exact ? 'exact (Sector)' : r.car_state ? 'with car values' : 'position only'].filter(Boolean).join(' · '))),
       h('div', { class: 'rs-bind-btns' },
         h('button', { class: 'btn small' + (r.usable ? ' primary' : ''), disabled: !r.usable || !driving || !!SV.busy, title: why,
           onclick: () => savedAct('reset/saved-use', { id: r.id }, 'use:' + r.id) }, ic('undo'), SV.busy === 'use:' + r.id ? 'Going…' : 'Drive here'),
@@ -867,16 +823,17 @@ function renderResetSaved() {
   put(pane,
     h('div', { class: 'pane-head' }, h('h2', null, 'Saved checkpoints'),
       h('p', { class: 'lead' }, 'Keep a checkpoint and come back to it in a later session - on the same track with the same car. ',
-        'It is restored as a position restore, with the car values it was kept with.')),
+        'A checkpoint kept with Sector\'s exact copy is restored exactly (everything except the suspension, which follows your setup); ',
+        'otherwise as a position restore, with the car values it was kept with.')),
     h('div', { class: 'rs-grid two' },
       h('section', { class: 'card' },
         h('div', { class: 'card-title' }, h('span', null, 'Keep the current checkpoint')),
         h('div', { class: 'sv-keep' }, nameInput,
           h('button', { class: 'btn primary', disabled: !D.can_keep || !!SV.busy, onclick: keep }, ic('flag'), SV.busy === 'keep' ? 'Keeping…' : 'Keep')),
-        h('p', { class: 'hint' }, D.can_keep ? 'Keeps the checkpoint you saved last (position, speed, gear and the car values). Leave the name empty for the track and the time.'
+        h('p', { class: 'hint' }, D.can_keep ? 'Keeps the checkpoint you saved last (position, speed, gear and the car values; with "Exact restore after the pits" on also Sector\'s exact copy). Leave the name empty for the track and the time.'
           : 'Save a checkpoint on track first - then you can keep it here.'),
         h('div', { class: 'rs-actions' }, h('button', { class: 'btn small', onclick: () => api('reset/saved-folder', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Open folder')),
-        h('p', { class: 'hint' }, 'Each checkpoint is a small file in this folder: copy it to a teammate\'s folder to share it (car values only work on the same LMU version).')),
+        h('p', { class: 'hint' }, 'Each checkpoint is a few files in this folder: copy them to a teammate\'s folder to share it (car values and the exact copy only work on the same LMU version).')),
       h('section', { class: 'card' },
         h('div', { class: 'card-title' }, h('span', null, D.track ? 'On ' + D.track : 'This track'),
           D.car ? h('span', { class: 'muted small sv-car' }, D.car) : null),

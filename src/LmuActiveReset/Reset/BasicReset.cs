@@ -517,7 +517,7 @@ public sealed class BasicReset
 
     /// <summary>v0.14.5: the kept copy still belongs to what is driven now (same track, car and session) - checked before
     /// the exact restore after the pits, which has no track or session of its own. Null = matches.</summary>
-    public string? CopyMismatch()
+    public string? CopyMismatch(bool otherSessionAllowed = false)
     {
         Checkpoint? cp;
         lock (_lock) cp = _checkpoint;
@@ -529,7 +529,8 @@ public sealed class BasicReset
             if (now == null) return "LMU's telemetry is not available";
             if (!string.Equals(now.TrackName, cp.TrackName, StringComparison.OrdinalIgnoreCase)) return "another track";
             if (!string.Equals(now.VehicleName, cp.VehicleName, StringComparison.OrdinalIgnoreCase)) return "another car";
-            if (cp.CapturedSimulationTime is double t && now.ElapsedTime + 1 < t) return "another session";
+            // v0.15.6: a saved checkpoint (kept on disk) comes from another session on purpose
+            if (!otherSessionAllowed && cp.CapturedSimulationTime is double t && now.ElapsedTime + 1 < t) return "another session";
             return null;
         }
         catch (Exception e) when (e is SharedMemoryException or IOException or InvalidDataException or UnauthorizedAccessException) { return "telemetry: " + e.Message; }
@@ -675,6 +676,10 @@ public sealed class BasicReset
 
     public static string SavedRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "saved-checkpoints");
 
+    /// <summary>v0.15.6: the file of the checkpoint kept last / loaded last (for Sector's exact copy next to it).</summary>
+    public string? LastKeptPath { get; private set; }
+    public string? LastUsedPath { get; private set; }
+
     /// <summary>The name of the saved checkpoint in use, or null.</summary>
     public string? SavedName { get { lock (_lock) return _savedName; } }
 
@@ -730,7 +735,7 @@ public sealed class BasicReset
         }
         else if (car == null) carText = " Without car state (none was saved with this checkpoint).";
         string kept = Path.GetFileNameWithoutExtension(path);
-        lock (_lock) if (_checkpoint == cp) _savedName = kept;
+        lock (_lock) { if (_checkpoint == cp) _savedName = kept; LastKeptPath = path; }
         return new(true, $"Checkpoint kept as “{kept}”.{carText}");
     }
 
@@ -750,6 +755,7 @@ public sealed class BasicReset
                 ["id"] = Path.GetRelativePath(SavedRoot, cp.SourcePath).Replace('\\', '/'), ["name"] = cp.Name,
                 ["track"] = cp.TrackName, ["car"] = cp.VehicleName, ["speed_kmh"] = cp.SpeedKmh,
                 ["saved"] = at.ToUnixTimeSeconds(), ["car_state"] = File.Exists(Path.ChangeExtension(cp.SourcePath, ".carstate")),
+                ["exact"] = File.Exists(Path.ChangeExtension(cp.SourcePath, ".sector")),
                 ["this_track"] = track, ["usable"] = sameCar,
             }));
         }
@@ -802,6 +808,7 @@ public sealed class BasicReset
             _candidate = null;
             _savedName = cp.Name;
             _lapMark = null;
+            LastUsedPath = path;
         }
         return new(true, $"“{cp.Name}” loaded.{carText}", cp.SpeedKmh, issue == null);
     }
@@ -812,6 +819,8 @@ public sealed class BasicReset
         File.Delete(path);
         var carFile = Path.ChangeExtension(path, ".carstate");
         if (File.Exists(carFile)) File.Delete(carFile);
+        var sectorFile = Path.ChangeExtension(path, ".sector");
+        if (File.Exists(sectorFile)) File.Delete(sectorFile);
         var dir = Path.GetDirectoryName(path);
         if (dir != null && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
     }
