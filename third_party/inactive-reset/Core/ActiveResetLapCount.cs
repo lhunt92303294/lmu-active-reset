@@ -106,6 +106,40 @@ public static class LapFix
         return new LapMark(game.LapNumber, game.LapStartEt, scoring.CurrentEt, car.VehicleName, scoring.LapDistance);
     }
 
+    /// <summary>What LapFix.Before changed, to put it back when the restore does not happen.</summary>
+    public sealed record LapUndo(ulong LapAddress, ulong StartAddress, int Lap, double Start);
+
+    /// <summary>Active Reset patch 32 (v0.15.7): before a position restore, the lap number goes back to the checkpoint's lap
+    /// (and the time into the lap with it). A position restore takes about 2 s, and a checkpoint just before the
+    /// start/finish line is often across it by the time the restore is done. Lowering the lap number after LMU started a
+    /// new lap leaves LMU's own record of that lap with an old start: its lap timer then jumped to many minutes. Done
+    /// before the restore, LMU starts the next lap itself when the car crosses the line. Returns what was done.</summary>
+    public static (string Text, LapUndo? Undo) Before(GameSession session, SharedMemoryReader sdk, LapMark mark)
+    {
+        if (!session.Memory.CanWrite) throw new MemoryAccessException("this session was attached read-only");
+        var now = Read(session, sdk) ?? throw new GateException("no player car");
+        if (now.Vehicle != mark.Vehicle) return ("lap count before the restore: left as it is (another car than at the save)", null);
+        if (now.LapNumber <= mark.LapNumber || now.LapNumber - mark.LapNumber > 50)
+            return ($"lap count before the restore: left as it is (lap {now.LapNumber} now, {mark.LapNumber} at the save)", null);
+        double start = now.Et - (mark.Et - mark.LapStartEt);
+        if (mark.LapStartEt <= 0 || !double.IsFinite(start) || start < 0) start = now.LapStartEt;
+        var slot = new LiveStateReader(session).ResolveSlotIndex();
+        ulong lapAt = session.Offsets.Containers.FieldAddress(session.ModuleBase, slot, "lapNumber");
+        ulong startAt = session.Offsets.Containers.FieldAddress(session.ModuleBase, slot, "lapStartEt");
+        var undo = new LapUndo(lapAt, startAt, now.LapNumber, now.LapStartEt);
+        session.Memory.WriteVerified(lapAt, BitConverter.GetBytes(mark.LapNumber));
+        session.Memory.WriteVerified(startAt, BitConverter.GetBytes(start));
+        return ($"lap count put back before the restore: lap {now.LapNumber} -> {mark.LapNumber}, lap start " +
+                $"{now.LapStartEt.ToString("0.00", CultureInfo.InvariantCulture)} -> {start.ToString("0.00", CultureInfo.InvariantCulture)}", undo);
+    }
+
+    /// <summary>The restore did not happen: LMU's lap number and lap start as they were before LapFix.Before.</summary>
+    public static void Undo(GameSession session, LapUndo undo)
+    {
+        session.Memory.WriteVerified(undo.LapAddress, BitConverter.GetBytes(undo.Lap));
+        session.Memory.WriteVerified(undo.StartAddress, BitConverter.GetBytes(undo.Start));
+    }
+
     /// <summary>Put the lap number back to the checkpoint's lap and keep the time into the lap. Returns what was done.</summary>
     public static string Apply(GameSession session, SharedMemoryReader sdk, LapMark mark)
     {

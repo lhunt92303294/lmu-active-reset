@@ -249,3 +249,9 @@ Active Reset patch 31 (v0.15.2) - brake temperatures need the physics
   ActiveResetCarState.cs: like the battery, a brake temperature is only learned with a place in the physics (vehicle
     places are LMU's display copies, rewritten at once). Capture forgets brake temperatures learned at vehicle places
     only, so they are learned again.
+
+Active Reset patch 32 (v0.15.7) - lap count before the position restore
+  ActiveResetLapCount.cs: LapFix.Before / Undo. The lap number (and the lap start, keeping the time into the lap) goes
+    back to the checkpoint's lap before the position restore, not after it: lowering it after the car crossed the line
+    left LMU's record of the lower lap with an old start, and LMU's lap timer jumped to many minutes. Undone when the
+    restore throws. LapFix.Apply after the restore then only refines the lap start (or finds nothing to do).

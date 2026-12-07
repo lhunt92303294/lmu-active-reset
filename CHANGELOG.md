@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.15.7
+
+- **Lap timer after a position restore just before the start/finish line.** The restore takes about 2 seconds, so the
+  car was often already across the line when the app put LMU's lap count back. LMU then took the start of that lap
+  from its own record of an earlier lap, and its lap timer jumped to many minutes a second after the new lap began.
+  The lap count now goes back before the restore, so LMU starts the new lap itself when the car crosses the line (and
+  it is put back as it was if the restore does not happen).
+
 ## v0.15.6
 
 - **Saved checkpoints can be restored exactly.** With "Exact restore after the pits" on, **Keep** also stores Sector's

@@ -115,6 +115,35 @@ public sealed class BasicReset
         }
     }
 
+    /// <summary>Active Reset patch 32 (v0.15.7): the lap count put back before a position restore (LapFix.Before).</summary>
+    private LapFix.LapUndo? FixLapsBefore(GameSession session)
+    {
+        LapMark? mark;
+        CarStateService? service;
+        lock (_lock) { mark = _lapMark; service = _car; }
+        if (!LapFixEnabled || mark == null) return null;
+        try
+        {
+            using var sdk = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+            var (text, undo) = LapFix.Before(session, sdk, mark);
+            service?.LapNote(text);
+            return undo;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            service?.LapNote("lap count before the restore not put back: " + e.Message);
+            return null;
+        }
+    }
+
+    private void UndoLaps(GameSession session, LapFix.LapUndo undo)
+    {
+        CarStateService? service;
+        lock (_lock) service = _car;
+        try { LapFix.Undo(session, undo); service?.LapNote($"restore did not happen: lap count back to lap {undo.Lap}"); }
+        catch (Exception e) when (e is not OutOfMemoryException) { service?.LapNote("restore did not happen; lap count not put back: " + e.Message); }
+    }
+
     /// <summary>The exact restore (Sector) restored the car: put the lap count back the same way.</summary>
     public void FixLapsAfterExact()
     {
@@ -618,8 +647,18 @@ public sealed class BasicReset
             carTelemetry = car != null ? new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json"))) : null;
             var carRestore = car != null ? new CarStateRestore(session, car, carTelemetry!, newTyres: true) : null;
             LapEvent("restore starts (position restore)", now: true);
-            var reset = DirectReset.Restore(session, cp, Offsets, menu, rolling, m => progress?.Invoke(m), CancellationToken.None, carRestore,
-                requireReleasedControls: RequireReleasedControls);
+            var lapUndo = fromDisk ? null : FixLapsBefore(session);
+            DirectResetResult reset;
+            try
+            {
+                reset = DirectReset.Restore(session, cp, Offsets, menu, rolling, m => progress?.Invoke(m), CancellationToken.None, carRestore,
+                    requireReleasedControls: RequireReleasedControls);
+            }
+            catch
+            {
+                if (lapUndo != null) UndoLaps(session, lapUndo);
+                throw;
+            }
             LapEvent("restore done (position restore)", now: true);
             if (!fromDisk) FixLaps(session);
             double? kmh = reset.Motion?.ObservedSpeedKmh;
