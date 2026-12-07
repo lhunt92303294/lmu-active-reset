@@ -2,6 +2,10 @@
 
 Newest first.
 
+## v0.15.4
+
+- Restore -> Options -> Build packs lists the packs that come with the app only while LMU uses one of them.
+
 ## v0.15.3
 
 - Full release of 0.15.2 (no other changes).

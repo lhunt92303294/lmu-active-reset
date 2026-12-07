@@ -1109,7 +1109,10 @@ public sealed class ResetController : IDisposable
     {
         if (_packsView == null || DateTime.UtcNow - _packsAt > TimeSpan.FromSeconds(3))
         {
-            _packsView = ResetRuntime.Packs().Where(p => !p.OptIn).Select(p => new Dictionary<string, object?>
+            // v0.15.4: the packs that come with the app are only listed while LMU uses them (no list of LMU versions)
+            _packsView = ResetRuntime.Packs()
+                .Where(p => !p.OptIn && (!File.Exists(Path.Combine(p.Dir, ".bundled")) || ResetRuntime.SelectedPack?.Id == p.Id))
+                .Select(p => new Dictionary<string, object?>
             {
                 ["id"] = p.Id, ["name"] = p.Name, ["ready"] = p.Ready, ["note"] = p.Note,
                 ["imported"] = p.Imported && !File.Exists(Path.Combine(p.Dir, ".bundled")),

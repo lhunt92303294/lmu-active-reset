@@ -712,7 +712,7 @@ function packsBlock(s) {
     packs.length ? h('div', { class: 'rs-carstate' }, packs.map(p => h('div', { class: 'rs-carrow' + (p.ready ? ' ok' : '') },
       h('span', null, p.name + (p.imported ? ' (imported)' : '')),
       h('span', { class: 'muted' }, p.in_use ? 'in use' : p.ready ? 'ready' : 'not usable' + (p.note ? ' - ' + p.note : '')))))
-      : h('p', { class: 'hint' }, 'None besides Sector\'s own LMU version.'),
+      : h('p', { class: 'hint' }, 'None in use.'),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' } },
       h('button', { class: 'btn', onclick: importFile }, 'Import a build pack…'),
       packs.some(p => p.imported) ? h('button', { class: 'btn', onclick: () => resetApi('reset/remove-packs', {}) }, 'Remove imported packs') : null),
