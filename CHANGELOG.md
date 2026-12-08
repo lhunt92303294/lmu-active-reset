@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.16.2
+
+- **LMU V1.5 support** (released 8 December 2026, exe e3550310): the exact restore, the exact restore after the pits,
+  tyre pressures and rims, and the pit limiter work on the new LMU version. Without it V1.5 fell back to the position
+  restore.
+
 ## v0.16.0
 
 - **No restore of a car that lost a wheel or a part.** Restoring a car with a wheel off could make the force feedback

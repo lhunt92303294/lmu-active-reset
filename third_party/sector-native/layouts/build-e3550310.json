@@ -1,0 +1,190 @@
+{
+  "id": "build-e3550310",
+  "name": "LMU V1.5 (build e3550310)",
+  "exe_sha256": "e3550310cffe57b8abdef8a78ad5a40416ab777f1e328b0cbde7ef7b2d345a3f",
+  "app_build": 15000,
+  "verified": true,
+  "note": "LMU V1.5 (public, 8 Dec 2026). Hook targets, data addresses and vehicle offsets from lmuport.py port against Sector's build; the vtable addresses also checked by their contents. 0 struct fields disagree with the code, and every memory operand of the wheel inertia, fuel mass and tyre inertia partition code matches the layout. Pit limiter physics 0x4622 from the code.",
+  "identity_source": "Copy log from a PC on this build (8 Dec 2026)",
+  "targets": [
+    {
+      "rva": 14341760,
+      "prolog": "488bc448895810488970184889782048",
+      "name": "OuterUpdate"
+    },
+    {
+      "rva": 16413264,
+      "prolog": "488bc448895810488970184889782055",
+      "name": "Dynamics"
+    },
+    {
+      "rva": 14467776,
+      "prolog": "488bc448895820f30f11481055565741",
+      "name": "ScoreUpdate"
+    },
+    {
+      "rva": 16601792,
+      "prolog": "4c894c242048894c2408555356574154",
+      "name": "Contacts"
+    },
+    {
+      "rva": 16435616,
+      "prolog": "48895c2408488974241048897c241855",
+      "name": "PhysicsClear"
+    },
+    {
+      "rva": 16511696,
+      "prolog": "40534883ec20803d5ff5e50200488bd9",
+      "name": "PhysicsReconstruct"
+    },
+    {
+      "rva": 16511776,
+      "prolog": "48895c24084889742410574883ec2048",
+      "name": "PhysicsDestroy"
+    },
+    {
+      "rva": 16512464,
+      "prolog": "48895c2418488974242048894c240857",
+      "name": "PhysicsConstruct"
+    },
+    {
+      "rva": 17112080,
+      "prolog": "48895c2408574883ec20488bf933d2e8",
+      "name": "VehicleDestroy"
+    },
+    {
+      "rva": 17112560,
+      "prolog": "48895c241848894c24085556574883ec",
+      "name": "VehicleConstruct"
+    },
+    {
+      "rva": 17119872,
+      "prolog": "488bc448895808448848205556574154",
+      "name": "SetControl"
+    },
+    {
+      "rva": 16966752,
+      "prolog": "488bc45553488da8f8feffff4881ecf8",
+      "name": "CollisionCorrect"
+    },
+    {
+      "rva": 16965968,
+      "prolog": "488bc448895808574881ec000100000f",
+      "name": "CollisionPrepare"
+    },
+    {
+      "rva": 17103376,
+      "prolog": "48895c24104889742418574881ec9000",
+      "name": "CollisionSpatialRefresh"
+    },
+    {
+      "rva": 17625504,
+      "prolog": "48895c24084889742410574883ec204c",
+      "name": "CollisionRemovePairs"
+    }
+  ],
+  "layout": {
+    "no_bodywork": true,
+    "data": {
+      "SCORING_OWNER": "0x20b58c8",
+      "CONTACT_WORLD": "0x1d30130",
+      "WORKER_LOCK": "0x3e13748",
+      "CONTROL_LOCK": "0x3dd5808",
+      "GATE_LOCK": "0x3dd5830",
+      "VT_BAR": "0x1a42ee8",
+      "VT_BALL": "0x1a43408",
+      "VT_HINGE": "0x1a43598",
+      "VT_ORIENTATION": "0x1a437b8",
+      "VT_ENGINE": "0x19cce18"
+    },
+    "physics_shifts": [
+      [
+        "0x618",
+        "0x40"
+      ]
+    ],
+    "wheel": {
+      "base": "0x618",
+      "stride": "0x6c0",
+      "shifts": [
+        [
+          "0x590",
+          "0x10"
+        ]
+      ]
+    },
+    "tire_shifts": [
+      [
+        "0xcd0",
+        "0x20"
+      ]
+    ],
+    "node": {
+      "stride": "0x120",
+      "shifts": [
+        [
+          "0x60",
+          "0x10"
+        ]
+      ]
+    },
+    "cell_stride": "0x70",
+    "thermal_coefficients": 6,
+    "puncture_coefficients": 8,
+    "row": {
+      "stride": "0x1cd0",
+      "shifts": [
+        [
+          "0x1b0",
+          "0x8"
+        ]
+      ]
+    },
+    "vehicle": {
+      "OWNER_PHYSICS": "0x159f8",
+      "VEH_EXPORT": "0x15a38",
+      "VEH_EXPORT_MASS": "0x15aa0",
+      "VEH_COLLISION_BODY": "0x16d50",
+      "VEH_OVERLAP": "0x16d49",
+      "VEH_PENDING": "0x16d4a",
+      "VEH_ROAD": "0x17c28",
+      "VEH_SCORING": "0x1cfd8",
+      "VEH_FAILURE": "0x1d0ac",
+      "VEH_FUEL_INITIAL": "0x441e8"
+    },
+    "_help": "physics_shifts: non-wheel physics fields (wheels are at base + w*stride). Each shift [from, delta]: Sector's offsets (Steam 25661166) at or above 'from' move by 'delta'; the highest matching entry wins. Vehicle and data values are this build's own.",
+    "pit_limiter": "0x4622"
+  },
+  "files": [
+    {
+      "relative_path": "Le Mans Ultimate.exe",
+      "size": 32706048,
+      "sha256": "E3550310CFFE57B8ABDEF8A78AD5A40416AB777F1E328B0CBDE7EF7B2D345A3F"
+    },
+    {
+      "relative_path": "PluginsAdapter.exe",
+      "size": 162744,
+      "sha256": "174195390B168BF6215C560F1AFAC96AB890577BFE20D387FE736D5295B079F9"
+    },
+    {
+      "relative_path": "Support\\SharedMemoryInterface\\SharedMemoryInterface.hpp",
+      "size": 12695,
+      "sha256": "A82833D5E9E277A7C3AF8802518E35EA62F4EC7C7C7C9083650282E4EDF1F8BF"
+    },
+    {
+      "relative_path": "Support\\SharedMemoryInterface\\InternalsPlugin.hpp",
+      "size": 57631,
+      "sha256": "18E27FB025DA54EA358E84B4DC7627018CC635A7F50322174D9859AA015EDF52"
+    },
+    {
+      "relative_path": "Support\\SharedMemoryInterface\\PluginObjects.hpp",
+      "size": 3551,
+      "sha256": "F65F1D2226AF1ACB277F8337FB10D8955DB384118FC36EEF95EA446BE058E247"
+    }
+  ],
+  "ui_contract": {
+    "member": "start/assets/app-CYiwzsOo.js",
+    "size": 5806694,
+    "sha256": "76e48326cb3e0aa3ef679516caccd9d9c81159e53632ffe866c2d2cab01fb837"
+  }
+}
