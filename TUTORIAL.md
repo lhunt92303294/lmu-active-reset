@@ -1,4 +1,4 @@
-# LMU Active Reset v0.15.9 – Tutorial
+# LMU Active Reset v0.16.0 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -204,7 +204,7 @@ A checkpoint normally belongs to the session you saved it in. On the **Saved** p
    there at once, and **Restore** (key, wheel button) takes you back to it from then on. Saving a new checkpoint
    replaces it as usual.
 
-**Exact saved checkpoints:** with **Exact restore after the pits** switched on (Restore → Options) when you save and
+**Exact saved checkpoints:** with **Exact restore after the pits** switched on (Restore → Options, on by default) when you save and
 keep a checkpoint, Sector's exact copy is kept too (the list shows "exact (Sector)"). **Drive here** then restores it
 exactly - tyres, brakes, fuel, energy, engine - like a restore after the pits: the suspension follows the setup you
 drive now. It needs the same LMU version (and car and track); otherwise, or when Sector refuses it (another tyre
@@ -242,6 +242,9 @@ once, so this should not happen again. Use one reset tool at a time.
 - The **keys** only work while LMU is the active window. **Wheel buttons** work while connected, whatever window is active.
   Every button of a wheel or button box can be used. The app only reads the buttons; LMU uses the wheel as normal.
 - Save with a healthy car, and wait until a crash is over before you restore. Damage repair is experimental.
+- **A car that lost a wheel or a part can't be restored** - the restore is rejected (restoring it could crash LMU).
+  Damage the restore can't undo is rejected too: bodywork damage since the save on LMU versions without the bodywork
+  restore, and a flat tyre with the position restore. Repair the car in the pits (or restart the session) and save again.
 - A checkpoint is lost when the session changes or the game rebuilds your car (for example after going to the garage).
   Save a new one.
 - Don't run Sector and LMU Active Reset at the same time. If LMU already has Sector's module loaded, restart LMU.

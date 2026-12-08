@@ -56,3 +56,7 @@ player in control, writes only on command. Only the player's car is saved and re
    of those objects that the observer (v28) now adds to its frame. Shows which written fields change with the setup.
    v0.15.8: reset_host_runner.py plays no rejected sound and publishes no rejection while the app's exact restore of a
    carried checkpoint is asked for (AR_CARRY_FLAG): the app goes on with the position restore when it is refused.
+   v0.16.0: ar_pit.app_damage() reads AR_DAMAGE_FLAG (written by the app from LMU's telemetry: a wheel or part off, or
+   damage the restore can't undo). physical_reset_hotkeys.py refuses the restore key / app restore with that reason before
+   preparing, and again before issuing the restore after the preparation (notice_damage: the rejected sound plays even
+   during the app's carried restore).

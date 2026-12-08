@@ -86,3 +86,5 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   preparation refuses a saved clock ahead of the car's; the elapsed time since the shift event is kept, as Sector's
   own shift preparation does). vehicle_checkpoint_prepare tags its refusals with the stage (checkpoint_fail 901-906,
   bank preparations 911-917), shown in the carry result's detail.
+  v0.16.0: Build-SectorPack.ps1 writes "bodywork" into build.json (false for a layout with no_bodywork): the app then
+  rejects restores after bodywork damage on that build, as the module can't undo it.

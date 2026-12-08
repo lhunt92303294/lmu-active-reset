@@ -193,9 +193,13 @@ WriteJson (Join-Path $pack 'files\compatibility\steam-25661166-telemetry.json') 
         files = $files; observation_build = [int]$spec.app_build; physics_compatible = $telemetry.physics_compatible
         diagnostic_sha256 = $telemetry.diagnostic_sha256; ui_contract = $contract
         reset_permitted = $telemetry.reset_permitted; continuous_capture = $telemetry.continuous_capture })
+$bodywork = $true
+if (-not $own) { $bodywork = -not [bool]$spec.layout.no_bodywork }
 $buildInfo = [ordered]@{
         name = $spec.name; exe_sha256 = $spec.exe_sha256; app_build = [int]$spec.app_build; ready = $true
-        opt_in = $own; revision = 28; dll_sha256 = $dllHash; zig = "$zigVersion"; built_utc = (Get-Date).ToUniversalTime().ToString('o') }
+        opt_in = $own; revision = 28; dll_sha256 = $dllHash; zig = "$zigVersion"; built_utc = (Get-Date).ToUniversalTime().ToString('o')
+        # v0.16.0: can the module undo bodywork damage and lost wheels? (no on a build without the bodywork port)
+        bodywork = $bodywork }
 if ($AppVersion) { $buildInfo.app_version = $AppVersion }   # an imported pack: only for this app version
 WriteJson (Join-Path $pack 'build.json') $buildInfo
 # Car-state starting places for the position restore on this build (proven on Sector's build, moved with this layout)

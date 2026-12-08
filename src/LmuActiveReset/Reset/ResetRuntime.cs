@@ -29,7 +29,7 @@ public static class ResetRuntime
     /// <summary>A build pack: Sector's runtime adapted to another LMU build (reset-runtime\builds\&lt;id&gt;\). Its
     /// files\ folder replaces files of the runtime copy; ar-build.json gives the Python side that build's appBuild.</summary>
     public sealed record BuildPack(string Id, string Name, string ExeSha256, int AppBuild, bool Ready, string Dir, bool OptIn = false,
-                                   bool Imported = false, string Note = "");
+                                   bool Imported = false, string Note = "", bool Bodywork = false);
 
     /// <summary>v0.15.0: build packs imported by the user (Restore -> Build packs), next to the app's data. They are made
     /// for one app version (build.json "app_version") and only used with that version.</summary>
@@ -77,7 +77,9 @@ public static class ResetRuntime
                 optIn = false;
             }
             return new BuildPack(Path.GetFileName(d), r.GetProperty("name").GetString() ?? Path.GetFileName(d), sha,
-                r.GetProperty("app_build").GetInt32(), ready, d, optIn, imported, note);
+                r.GetProperty("app_build").GetInt32(), ready, d, optIn, imported, note,
+                // v0.16.0: older packs don't say - taken as without, so damage blocks the restore there
+                r.TryGetProperty("bodywork", out var bw) && bw.ValueKind == JsonValueKind.True);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
         {

@@ -21,3 +21,17 @@ def app_carry_restore():
     carried one or refuses, and the app then falls back to the position restore."""
     path = os.environ.get("AR_CARRY_FLAG")
     return bool(path) and os.path.exists(path)
+
+
+def app_damage():
+    """v0.16.0: why the car can't be restored right now (a wheel or part came off, or damage the restore can't undo),
+    or None. The app watches LMU's telemetry and keeps the reason in the file named by AR_DAMAGE_FLAG."""
+    path = os.environ.get("AR_DAMAGE_FLAG")
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read().strip()
+    except OSError:
+        return None
+    return text or "Restore rejected: the car is damaged."

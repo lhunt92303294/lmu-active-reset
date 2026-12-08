@@ -94,6 +94,7 @@ class HotkeyCommands:
         self.pending = None
         self.next_id = 0
         self.notice = None
+        self.notice_damage = False
         self.desktop_pending = False
 
     def rebind(self):
@@ -112,6 +113,7 @@ class HotkeyCommands:
         self, focused, allowed, save, restore, modifiers, now, report=None, desktop_action=None
     ):
         self.notice = None
+        self.notice_damage = False
         if not self.pending:
             self.desktop_pending = False
         keyboard_eligible = focused and allowed and not modifiers
@@ -146,6 +148,13 @@ class HotkeyCommands:
                     self.saved = True
                 elif action == 2:
                     if preparation_ready(report, self.expected_fields):
+                        # Active Reset: the car may have been damaged while the restore was being prepared
+                        from sector.ar_pit import app_damage
+
+                        damage = app_damage()
+                        if damage:
+                            self.notice, self.notice_damage = damage, True
+                            return {}
                         return self.issue(3, now)
                     self.notice = rejection_reason(report) or (
                         "Restore preparation rejected: "
@@ -162,6 +171,15 @@ class HotkeyCommands:
             edge = 1 if desktop_action == "save" else 2
         if edge == 1:
             return self.issue(1, now)
+        if edge == 2 and self.saved:
+            # Active Reset: no restore of a car that lost a wheel or part (or has damage the restore can't undo).
+            # Without a checkpoint of this listener's own the app restores and checks this itself.
+            from sector.ar_pit import app_damage
+
+            damage = app_damage()
+            if damage:
+                self.notice, self.notice_damage = damage, True
+                return {}
         if edge == 2 and self.saved:
             return self.issue(2, now)
         if edge == 2:

@@ -178,6 +178,8 @@ public sealed class BasicReset
 
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "basic-reset");
     private static string Offsets => Path.Combine(Root, "offsets");
+    /// <summary>v0.16.0: LMU's shared-memory layout (for the damage check), once Basic reset has set it up.</summary>
+    public static string SharedMemoryLayout => Path.Combine(Offsets, "shared-memory.json");
     private static string Data => Path.Combine(Root, "data");
     private static string BundledLayout => Path.Combine(AppInfo.AppDir, "basic-reset", "shared-memory.json");
 

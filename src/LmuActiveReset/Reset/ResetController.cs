@@ -41,6 +41,9 @@ public sealed class ResetController : IDisposable
 
     // Basic reset (Inactive Reset's engine) on LMU builds that Sector's module does not support
     private readonly BasicReset _basic = new();
+    // v0.16.0: no restore of a car that lost a wheel or part, or with damage the restore can't undo
+    private readonly DamageGuard _damage = new(() => BasicReset.SharedMemoryLayout,
+                                               () => ResetRuntime.SelectedPack is not { } p || p.Bodywork);
     private readonly PitProbe _pitProbe = new();          // v0.12.0-test: the read-only pit test
 
     /// <summary>Read-only scan of an LMU build Basic reset could not recognise (for Copy log), or null.</summary>
@@ -319,7 +322,8 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"Basic car state: {_settings.BasicCarState} - " + string.Join("; ", _basic.CarStatusView().Select(r => $"{r["label"]}: {r["status"]}")));
             sb.AppendLine($"Through the pits: {_settings.ThroughPits}   copy ready for this LMU: {_basic.ReadyFor(_enginePid)}   copy kept: {_pitCopy}   in use: {IsTrue(_state["pit_checkpoint"])}");
             var carry = SectorCarry.Read(_enginePid);
-            sb.AppendLine($"Exact restore after the pits (test): {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { } sp ? $"Active Reset build ({sp.Id})" : "Sector's original")}   "
+            sb.AppendLine("Damage check: " + (_damage.Current ?? "nothing blocks the restore"));
+            sb.AppendLine($"Exact restore after the pits: {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { } sp ? $"Active Reset build ({sp.Id})" : "Sector's original")}   "
                           + $"carried: {(carry == null ? "no section" : $"#{carry.Sequence}{(carry.Ready ? "" : " not ready")}, paired #{_carrySeq}, adoptions {carry.Adoptions}, last {SectorCarry.Describe(carry.Result, carry.Detail)}")}   last restore: {_carryLast ?? "-"}");
             if (SectorCarry.ReadDiag(_enginePid) is { } dg && carry is { Result: > 0 })
             {
@@ -618,6 +622,7 @@ public sealed class ResetController : IDisposable
             speed = _settings.BasicRestoreSpeed;
         }
         if (_basic.Busy) return Fail("A reset is already in progress.");
+        if (action == "restore" && _damage.Check(exact: false) is { } damaged) return Rejected(damaged, sound);
         if (action == "restore") await WaitForCountdown();
         bool pitTest = _settings.PitTest;
         if (action == "restore") Publish(new JsonObject { ["readiness"] = ReleasedHint("Restoring") });
@@ -635,6 +640,7 @@ public sealed class ResetController : IDisposable
         }
         if (action == "save")
         {
+            _damage.MarkSave();
             _attempts.Saved(now, r.SpeedKmh);
             Publish(new JsonObject
             {
@@ -950,8 +956,10 @@ public sealed class ResetController : IDisposable
         {
             // not in the garage / pit menu: otherwise the full reset would be stopped for nothing
             if (!await DrivingOnTrack()) return Rejected("Drive out of the garage first - then Restore puts you back at the checkpoint.", sound);
+            if (_damage.Check(exact: true) is { } damaged) return Rejected(damaged, sound);
             await WaitForCountdown();
             if (await CarryRestore(sound) is { } exact) return exact;
+            if (_damage.Check(exact: false) is { } damagedNow) return Rejected(damagedNow, sound);
             Publish(new JsonObject { ["readiness"] = ReleasedHint("Restoring your checkpoint from before the pits") });
             Process? child;
             lock (_lock) child = _child;
@@ -1237,6 +1245,7 @@ public sealed class ResetController : IDisposable
                 exactNote = " Position restore: " + loadWhy + ".";
         }
         lock (_lock) { _pitCopy = true; _savedInUse = true; _savedExact = seq > 0; _keptExactSeq = -1; _state["pit_restores"] = 0; _carrySeq = seq; }
+        _damage.ResetBaseline();
         Note(r.Message + exactNote, "save");
         return await PitRestore();
     }
@@ -1290,6 +1299,7 @@ public sealed class ResetController : IDisposable
         psi.Environment["AR_RESET_ALL_SESSIONS"] = _settings.AllSessions ? "1" : "0";     // read by sector\ar_sessions.py
         psi.Environment["AR_PIT_FLAG"] = Path.Combine(session, "ar-pit-restore");           // read by sector\ar_pit.py
         psi.Environment["AR_CARRY_FLAG"] = Path.Combine(session, "ar-carry-restore");       // v0.14.0, read by sector\ar_pit.py
+        psi.Environment["AR_DAMAGE_FLAG"] = DamageGuard.FlagPath(session);                  // v0.16.0, read by sector\ar_pit.py
 
         var log = new StreamWriter(Path.Combine(logs, $"gui-{Path.GetFileName(session)}.log"), true) { AutoFlush = true };
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -1320,6 +1330,7 @@ public sealed class ResetController : IDisposable
         }
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
+        _damage.Start(session);
         Publish("waiting", "LMU detected. " + DriveText, true);
     }
 
@@ -1328,6 +1339,7 @@ public sealed class ResetController : IDisposable
         lock (_lock)
             if (_child != p) return;
         ReadStatus();
+        _damage.Stop();
         FinishRequest(Fail("Reset listener disconnected."));
         int code;
         try { code = p.ExitCode; } catch { code = -1; }
@@ -1407,6 +1419,7 @@ public sealed class ResetController : IDisposable
             double? speed = value["saved_speed_kmh"] is JsonValue sv && sv.TryGetValue(out double kmh) ? kmh : null;
             _attempts.Saved(written, speed);
             Flash("save");
+            _damage.MarkSave();
             _basic.LapEvent("save (exact restore)");
             _basic.MarkLap();
             PitSectorSaved();
@@ -1605,6 +1618,7 @@ public sealed class ResetController : IDisposable
     {
         try { _pitProbe.Stop(); } catch (Exception e) when (e is not OutOfMemoryException) { }
         _timer?.Dispose();
+        _damage.Dispose();
         _keyTimer?.Dispose();
         _telemetry.Dispose();
         _wheel.Dispose();

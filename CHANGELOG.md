@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.16.0
+
+- **No restore of a car that lost a wheel or a part.** Restoring a car with a wheel off could make the force feedback
+  go wild and crash LMU. The app now watches LMU's own telemetry and rejects the restore (with the rejected sound) while
+  a wheel or a part of the car is off - for every kind of restore, also when the damage happens while the restore is
+  being prepared. Damage the restore can't undo is rejected too: bodywork damage since the save where the exact restore
+  has no bodywork restore, and a flat tyre with the position restore. Repair the car in the pits, then save again.
+- **Exact restore after the pits is on by default** (also for settings saved with an earlier version, once). It is no
+  longer marked as a test.
+- Build packs record whether their module restores bodywork damage.
+
 ## v0.15.9
 
 - Lap probe (fuel "laps left" after restores): the place 0.15.8 logged turned out to be a table of constants. The

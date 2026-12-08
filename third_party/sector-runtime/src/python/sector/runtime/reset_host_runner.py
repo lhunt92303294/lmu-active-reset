@@ -549,7 +549,8 @@ def run(args):
                         )
                     if hotkeys.notice:
                         print(hotkeys.notice, flush=True)
-                        if not _app_carry_restore():  # Active Reset: see above (the app falls back)
+                        # Active Reset: see above (the app falls back) - except a damage refusal, which is final
+                        if not _app_carry_restore() or getattr(hotkeys, "notice_damage", False):
                             desktop.publish(message=hotkeys.notice, last_event="rejected")
                             feedback.play("rejected")
                     # Do not queue input while a previous native request is in flight.
