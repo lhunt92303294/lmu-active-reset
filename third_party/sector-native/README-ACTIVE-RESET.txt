@@ -88,6 +88,3 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   bank preparations 911-917), shown in the carry result's detail.
   v0.16.0: Build-SectorPack.ps1 writes "bodywork" into build.json (false for a layout with no_bodywork): the app then
   rejects restores after bodywork damage on that build, as the module can't undo it.
-  v0.16.1: layouts/build-41cf2d95.json - LMU V1.5 (public). Hook targets, data addresses, vehicle offsets and the
-  structure shifts from lmuport.py against Sector's build, each hook target confirmed by a second, independent
-  function match; the wheel inertia, fuel mass and tyre inertia partition code matches the layout. No bodywork port.
