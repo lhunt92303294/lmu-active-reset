@@ -31,6 +31,8 @@ public sealed class DamageGuard : IDisposable
     {
         _layout = layout;
         _bodywork = bodywork;
+        // v0.16.4: always watching while the app runs - the lap record (LapRecord) needs every lap, whatever the engine
+        _timer = new Timer(_ => Tick(), null, 1000, 100);
     }
 
     /// <summary>For the Copy log: what the listener is told now (null = nothing blocks the restore).</summary>
@@ -46,18 +48,14 @@ public sealed class DamageGuard : IDisposable
             _flag = FlagPath(session);
             _written = null;
             ResetBaseline();
-            _timer ??= new Timer(_ => Tick(), null, 100, 100);
         }
     }
 
+    /// <summary>The listener stopped: no flag file any more (the watch itself goes on for the lap record).</summary>
     public void Stop()
     {
         lock (_lock)
         {
-            _timer?.Dispose();
-            _timer = null;
-            _reader?.Dispose();
-            _reader = null;
             WriteFlag(null);
             _flag = null;
         }
@@ -112,8 +110,10 @@ public sealed class DamageGuard : IDisposable
         if (!Monitor.TryEnter(_lock)) return;
         try
         {
+            var t = ReadNow();
+            if (t != null) LapRecord.Observe(t);
             if (_flag == null) return;
-            WriteFlag(Reason(ReadNow(), exact: true));
+            WriteFlag(Reason(t, exact: true));
         }
         catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Damage check: " + e.Message); }
         finally { Monitor.Exit(_lock); }
@@ -161,5 +161,16 @@ public sealed class DamageGuard : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            _timer?.Dispose();
+            _timer = null;
+            WriteFlag(null);
+            _flag = null;
+            _reader?.Dispose();
+            _reader = null;
+        }
+    }
 }

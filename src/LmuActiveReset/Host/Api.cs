@@ -38,6 +38,16 @@ public sealed class Api
             case "licences": return AppState.LicenceText();
             case "support/log": return SupportLog.Copy(_reset);
             case "support/reveal": SupportLog.Reveal(); return Empty();
+            case "motec/fix":   // v0.16.4: rebuild the lap beacons of a MoTeC log recorded with restores
+            {
+                var r = MotecLapFix.Fix(Req(b, "path"));
+                return new Dictionary<string, object?>
+                {
+                    ["output"] = r.Output, ["restores"] = r.Restores, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["splits"] = r.Splits,
+                    ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
+                        { ["n"] = l.Number, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
+                };
+            }
             // ---------------------------------------------------------------- Active Reset
             case "reset/state": return _reset.View();
             case "reset/enable": _reset.SetEnabled(J.Bool(J.Get(b, "on"))); return _reset.View();

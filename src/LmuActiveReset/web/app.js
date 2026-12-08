@@ -690,8 +690,38 @@ function renderResetRestore() {
           rows.map(r => h('div', { class: 'rs-carrow' + (r.learned ? ' ok' : '') },
             h('span', null, r.label), h('span', { class: 'muted' }, r.status)))) : null,
         h('p', { class: 'hint' }, 'While you drive, the app learns (read-only) where this LMU version keeps each value by following LMU\'s own telemetry; ',
-          'what one car taught it is used for every car. Each value is checked again at every save and restore. A damaged car can\'t be saved.'))));
+          'what one car taught it is used for every car. Each value is checked again at every save and restore. A damaged car can\'t be saved.')),
+      motecCard()));
   stackCols($('#pane-reset-restore .rs-grid.two'), [0, 1]);
+}
+
+/* v0.16.4: MoTeC lap fix - rebuilds the lap beacons of a log recorded with restores */
+function motecCard() {
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-title' }, h('span', null, 'MoTeC laps')),
+    h('p', { class: 'hint' }, 'MoTeC loggers mark the laps late or not at all after a restore, so full laps show cut in MoTeC. ',
+      'This writes a copy of a log with every lap starting where LMU timed it, and every restore as the end of a lap. ',
+      'The original stays as it is; the copy is saved next to it as "… (laps fixed).ld". Lap times are exact to the thousandth: ',
+      'they come from the logger\'s own beacons (also the late ones), or from LMU\'s lap start times, which this app keeps while it runs.'),
+    h('div', { style: { display: 'flex', gap: '8px' } },
+      h('button', { class: 'btn', onclick: fixMotec }, 'Fix a MoTeC log…')));
+}
+
+async function fixMotec() {
+  const path = await browse({ mode: 'motec', title: 'Choose the MoTeC log to fix' });
+  if (!path) return;
+  toast('Fixing the laps…');
+  let r;
+  try { r = await api('motec/fix', { path }); } catch (e) { toast(e.message, 'error'); return; }
+  const fmt = v => { const m = Math.floor(v / 60), sec = v - m * 60; return (m ? m + ':' + (sec < 10 ? '0' : '') : '') + sec.toFixed(3); };
+  const full = r.laps.filter(l => l.full);
+  const body = h('div', null,
+    h('p', null, `${full.length} full lap${full.length === 1 ? '' : 's'}, ${r.restores} restore${r.restores === 1 ? '' : 's'}. `,
+      r.estimated ? `${r.estimated} line crossing${r.estimated === 1 ? ' was' : 's were'} estimated (±0.02 s): no exact time was found for ${r.estimated === 1 ? 'it' : 'them'}.` : 'Every lap start is exact.'),
+    full.length ? h('div', { class: 'rs-carstate' }, full.map(l => h('div', { class: 'rs-carrow ok' },
+      h('span', null, 'Lap ' + l.n), h('span', null, fmt(l.length) + (l.source.startsWith('estimated') ? ' (estimated)' : ''))))) : null,
+    h('p', { class: 'hint' }, 'Saved as ' + r.output.split(/[\\/]/).pop() + '. Open that file in MoTeC; the short laps are the restores.'));
+  openModal('MoTeC laps fixed', body, [h('button', { class: 'btn primary', onclick: () => $('#modal-root').replaceChildren() }, 'OK')]);
 }
 
 /* one sound of Active Reset: default tone or an imported file */
@@ -975,7 +1005,7 @@ function openModal(title, bodyEl, footEls) {
   return close;
 }
 
-/* mode: 'folder' (pick a folder) | 'sound' (pick one sound file) */
+/* mode: 'folder' (pick a folder) | 'sound' (pick one sound file) | 'motec' (pick one MoTeC .ld log) */
 function browse({ mode, title, start = '', filename = '' }) {
   return new Promise(resolve => {
     let cur = null; const sel = new Set(); let closeFn = null; let finished = false;
@@ -987,12 +1017,12 @@ function browse({ mode, title, start = '', filename = '' }) {
     function sep(p) { return p.includes('\\') ? '\\' : '/'; }
     function confirmPick() {
       if (mode === 'files') finish([...sel]);
-      else if (mode === 'sound' || mode === 'pack') finish([...sel][0] || null);
+      else if (mode === 'sound' || mode === 'pack' || mode === 'motec') finish([...sel][0] || null);
       else if (mode === 'folder') finish(cur.path);
       else { let n = nameInput.value.trim() || 'report.pdf'; if (!/\.pdf$/i.test(n)) n += '.pdf'; finish(cur.path.replace(/[\\/]$/, '') + sep(cur.path) + n); }
     }
     async function load(path) {
-      try { cur = await api('fs', { path, show_all: mode === 'save', kind: mode === 'sound' || mode === 'pack' ? mode : '' }); } catch (e) { toast(e.message, 'error'); return; }
+      try { cur = await api('fs', { path, show_all: mode === 'save', kind: mode === 'sound' || mode === 'pack' || mode === 'motec' ? mode : '' }); } catch (e) { toast(e.message, 'error'); return; }
       sel.clear(); draw();
     }
     function draw() {
@@ -1013,15 +1043,15 @@ function browse({ mode, title, start = '', filename = '' }) {
         row.addEventListener('click', () => {
           if (e.dir) return load(e.path);
           if (mode === 'save') { nameInput.value = e.name; return; }
-          if (mode === 'sound' || mode === 'pack') { sel.clear(); sel.add(e.path); draw(); return; }
+          if (mode === 'sound' || mode === 'pack' || mode === 'motec') { sel.clear(); sel.add(e.path); draw(); return; }
           sel.has(e.path) ? sel.delete(e.path) : sel.add(e.path); draw();
         });
         return row;
-      }), entries.length ? '' : h('div', { class: 'empty', style: { margin: '30px 10px' } }, mode === 'files' ? 'No .xml files in this folder.' : mode === 'sound' ? 'No sound files (WAV, MP3, M4A, AAC, WMA, FLAC) in this folder.' : mode === 'pack' ? 'No .bin or .zip files in this folder.' : 'Empty folder.'));
+      }), entries.length ? '' : h('div', { class: 'empty', style: { margin: '30px 10px' } }, mode === 'files' ? 'No .xml files in this folder.' : mode === 'sound' ? 'No sound files (WAV, MP3, M4A, AAC, WMA, FLAC) in this folder.' : mode === 'pack' ? 'No .bin or .zip files in this folder.' : mode === 'motec' ? 'No MoTeC logs (.ld) in this folder.' : 'Empty folder.'));
       info.textContent = mode === 'files' ? `${sel.size} file${sel.size === 1 ? '' : 's'} selected`
-        : mode === 'sound' || mode === 'pack' ? (sel.size ? [...sel][0].split(/[\\/]/).pop() : mode === 'pack' ? 'Pick the build pack file' : 'Pick a sound file') : cur.path;
-      okBtn.replaceChildren(mode === 'sound' ? 'Use this sound' : mode === 'pack' ? 'Use this file' : mode === 'files' ? `Add ${sel.size || ''} file${sel.size === 1 ? '' : 's'}`.replace('  ', ' ') : mode === 'folder' ? 'Use this folder' : 'Save here');
-      okBtn.disabled = (mode === 'files' || mode === 'sound' || mode === 'pack') && !sel.size;
+        : mode === 'sound' || mode === 'pack' || mode === 'motec' ? (sel.size ? [...sel][0].split(/[\\/]/).pop() : mode === 'pack' ? 'Pick the build pack file' : mode === 'motec' ? 'Pick a MoTeC log (.ld)' : 'Pick a sound file') : cur.path;
+      okBtn.replaceChildren(mode === 'sound' ? 'Use this sound' : mode === 'pack' ? 'Use this file' : mode === 'motec' ? 'Fix this log' : mode === 'files' ? `Add ${sel.size || ''} file${sel.size === 1 ? '' : 's'}`.replace('  ', ' ') : mode === 'folder' ? 'Use this folder' : 'Save here');
+      okBtn.disabled = (mode === 'files' || mode === 'sound' || mode === 'pack' || mode === 'motec') && !sel.size;
     }
     const body = h('div', { class: 'fb-main' }, crumbs, list);
     const wrap = h('div', { style: { display: 'flex', width: '100%', minHeight: '0' } }, side, body);

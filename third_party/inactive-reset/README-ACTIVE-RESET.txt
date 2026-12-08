@@ -265,3 +265,7 @@ Active Reset patch 33 (v0.15.8) - virtual energy needs the physics
     and restores (the fuel used in the last lap lives at +0x328 there), to find LMU's fuel at the start of the lap.
   v0.15.9: DumpLapObject logs physics +0x400..+0x600 (f64) instead (vehicle->[0x358] was a table of constants); Report
     names up to 24 possible places while a lap search has not proven one yet.
+
+Active Reset patch 34 (v0.16.4) - lap start times
+  ActiveResetCarTelemetry.cs: CarTelemetry gets LapNumber (mLapNumber), LapStartET (TelemInfoV01.mLapStartET, the
+    double right after mLapNumber at +24) and TrackName (mTrackName), for the app's lap record (MoTeC lap fix).

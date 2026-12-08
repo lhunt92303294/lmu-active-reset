@@ -78,11 +78,14 @@ public sealed class AppState
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         bool sound = kind == "sound";
         bool pack = kind == "pack";   // v0.15.0: a build pack file to import (.bin, or the downloaded .zip)
+        bool motec = kind == "motec";  // v0.16.4: a MoTeC log (.ld) to fix
         if (path.Length == 0)
         {
             string music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
             string downloads = Path.Combine(home, "Downloads");
-            path = sound && Directory.Exists(music) ? music : pack && Directory.Exists(downloads) ? downloads : home;
+            string motecDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MoTeC");
+            path = sound && Directory.Exists(music) ? music : pack && Directory.Exists(downloads) ? downloads
+                 : motec && Directory.Exists(motecDir) ? motecDir : home;
         }
         try { path = Path.GetFullPath(path); } catch { throw new UserError("That folder does not exist."); }
         if (!Directory.Exists(path)) throw new UserError("That folder does not exist.");
@@ -97,7 +100,8 @@ public sealed class AppState
             string n = it.Name;
             if ((n.StartsWith('.') || it.Attributes.HasFlag(FileAttributes.Hidden)) && !showAll) continue;
             if (!isDir && !showAll && !(sound && Sounds.Extensions.Contains(Path.GetExtension(n).ToLowerInvariant()))
-                && !(pack && Path.GetExtension(n).ToLowerInvariant() is ".bin" or ".zip")) continue;
+                && !(pack && Path.GetExtension(n).ToLowerInvariant() is ".bin" or ".zip")
+                && !(motec && Path.GetExtension(n).ToLowerInvariant() == ".ld")) continue;
             double mtime;
             long size = 0;
             try

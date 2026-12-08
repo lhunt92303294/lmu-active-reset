@@ -10,7 +10,7 @@ public sealed record CarTelemetry(
     double WaterCelsius, double OilCelsius,
     double[] BrakeCelsius, double[] Wear, double[] SurfaceCelsius, double[] CarcassCelsius,
     byte[] Dents, bool Detached, bool[] Flat, bool[] WheelDetached, double SpeedLimiter = 0, double[]? BrakePressure = null,
-    double[]? TyrePressure = null)
+    double[]? TyrePressure = null, int LapNumber = 0, double LapStartET = 0, string TrackName = "")
 {
     /// <summary>Bodywork damage, a detached part, a flat or a lost wheel (null = undamaged).</summary>
     public string? DamageIssue =>
@@ -25,6 +25,8 @@ public sealed partial class SharedMemoryReader
     // Not in shared-memory.json: TelemInfoV01 / TelemWheelV01 of the rF2-style SDK header (#pragma pack 4), placed
     // between fields that are in the json (mGear 352 .. mUnfilteredThrottle 388; wheel mSuspForce 16 .. mRotation 40).
     private const int EngineWaterTemp = 364, EngineOilTemp = 372, WheelBrakeTemp = 24, WheelBrakePressure = 32;
+    // Active Reset patch 34 (v0.16.4): TelemInfoV01.mLapStartET (double) follows mLapNumber (long at 20)
+    private const int TelemLapStartET = 24;
 
     /// <summary>The player's car state, or null without a player car.</summary>
     public CarTelemetry? ReadCar()
@@ -68,7 +70,11 @@ public sealed partial class SharedMemoryReader
                 // TelemWheelV01.mBrakePressure (0-1), right after mBrakeTemp
                 BrakePressure: PerWheel(w => ReadDouble(w + WheelBrakePressure)),
                 // Active Reset patch 28 (v0.11.8): TelemWheelV01.mPressure (kPa), right before mTemperature[3]
-                TyrePressure: PerWheel(w => ReadDouble(w + I(wheelLayout, "mTemperature") - 8)));
+                TyrePressure: PerWheel(w => ReadDouble(w + I(wheelLayout, "mTemperature") - 8)),
+                // Active Reset patch 34 (v0.16.4): for the lap record (exact lap times for MoTeC files)
+                LapNumber: ReadInt32(t + I(info, "mLapNumber")),
+                LapStartET: ReadDouble(t + TelemLapStartET),
+                TrackName: ReadAscii(t + I(info, "mTrackName"), I(info, "mTrackNameSize")));
         }
     }
 

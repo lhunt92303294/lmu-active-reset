@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.16.4
+
+- **MoTeC laps** (Restore → MoTeC laps → Fix a MoTeC log…): MoTeC loggers mark the laps late or not at all after a
+  restore, so full laps showed cut in MoTeC. The fix writes a copy of a log (".. (laps fixed).ld", the original stays)
+  with every lap starting where LMU timed it - exact to the thousandth, from the logger's own lap beacons (also the late
+  ones) or from LMU's lap start times, which the app now keeps while it runs - and every restore as the end of a lap.
+- The damage check keeps watching LMU's telemetry while the app runs (also with the position restore), for the lap
+  start times.
+
 ## v0.16.3
 
 - When the exact restore refuses a save with code 93008, the message and the Copy log now name the check that refused
