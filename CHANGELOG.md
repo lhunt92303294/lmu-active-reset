@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.15.9
+
+- Lap probe (fuel "laps left" after restores): the place 0.15.8 logged turned out to be a table of constants. The
+  probe now logs the car's physics next to the fuel and the energy store at the line and around saves and restores,
+  and names the possible places of the lap's starting fuel while it is still looking.
+
 ## v0.15.8
 
 - **Saved checkpoints restore exactly in a later session.** After rejoining a session, the exact restore of a saved

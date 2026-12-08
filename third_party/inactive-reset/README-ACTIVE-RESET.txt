@@ -263,3 +263,5 @@ Active Reset patch 33 (v0.15.8) - virtual energy needs the physics
     copies only (older saved checkpoints).
   ActiveResetLapProbe.cs: DumpLapObject - vehicle->[0x358] +0x200..0x480 (f64) at every line crossing and around saves
     and restores (the fuel used in the last lap lives at +0x328 there), to find LMU's fuel at the start of the lap.
+  v0.15.9: DumpLapObject logs physics +0x400..+0x600 (f64) instead (vehicle->[0x358] was a table of constants); Report
+    names up to 24 possible places while a lap search has not proven one yet.

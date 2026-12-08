@@ -207,19 +207,20 @@ public sealed partial class CarStateService
         ProbeWrite(sb.Append('\n').ToString());
     }
 
-    /// <summary>v0.15.8: the object LMU keeps the fuel used in the last lap in (vehicle-&gt;[0x358], +0x328 in the logs so far), around
-    /// that value: at the line and around saves and restores - LMU's fuel at the start of the lap is looked for there (the
-    /// fuel "laps left" estimate came out far too long after restores).</summary>
+    /// <summary>v0.15.9: the physics around the fuel (+0x448) and the energy store (+0x4F8..+0x528), at the line and around
+    /// saves and restores. The exact restore restores the energy store and the virtual energy "laps left" stays right; the
+    /// fuel's comes out far too long after restores - LMU's lap record for the fuel is looked for next to the fuel.
+    /// (v0.15.8 dumped vehicle-&gt;[0x358] instead: a table of constants, its "fuel used in the last lap" match was chance.)</summary>
     private void DumpLapObject(CarMemory memory, string when)
     {
-        const int pointer = 0x358, from = 0x200, to = 0x480;
-        var sb = new StringBuilder($"{DateTime.Now:HH:mm:ss.f}    lap object vehicle->[0x{pointer:X}]+0x{from:X}..0x{to:X} {when} (f64):");
+        const int from = 0x400, to = 0x600;
+        var sb = new StringBuilder($"{DateTime.Now:HH:mm:ss.f}    physics+0x{from:X}..0x{to:X} {when} (f64):");
         bool any = false;
         for (int o = from; o < to; o += 8)
         {
-            bool ok = memory.TryValue(new CarSlot(0, pointer, o, 8, 1, 0), out var v);
+            bool ok = memory.TryValue(new CarSlot(1, -1, o, 8, 1, 0), out var v);
             any |= ok;
-            sb.Append(ok ? " " + (double.IsFinite(v) && Math.Abs(v) < 1e7 ? F(v, "0.####") : "x") : " ?");
+            sb.Append(ok ? " " + (double.IsFinite(v) && Math.Abs(v) < 1e12 ? F(v, "0.#####") : "x") : " ?");
         }
         if (any) ProbeWrite(sb.Append('\n').ToString());
     }
@@ -292,7 +293,13 @@ public sealed partial class CarStateService
             sb.Append("no place left - starting again at the next lap");
             search.Places = null;
         }
-        else if (proven.Count == 0) sb.Append($"{search.Places.Count} possible places, need another lap");
+        else if (proven.Count == 0)
+        {
+            sb.Append($"{search.Places.Count} possible places, need another lap");
+            // v0.15.9: name them (few enough): a place that keeps coming back lap after lap shows in the Copy log
+            if (search.Places.Count <= 24)
+                sb.Append(": " + string.Join(", ", search.Places.Select(p => p.Slot.Describe() + (p.Scale != 1 || p.Bias != 0 ? $" (x{F(p.Scale, "0.######")}{(p.Bias != 0 ? " +" + F(p.Bias) : "")})" : "") + " = " + F(p.Value, "0.####"))));
+        }
         else
         {
             sb.Append($"{proven.Count} place(s) held it for {proven.Max(p => p.Laps)} laps: ");
