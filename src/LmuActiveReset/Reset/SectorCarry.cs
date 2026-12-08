@@ -170,10 +170,29 @@ public static class SectorCarry
         11 => "armed too long ago",
         20 => detail switch { 1 => "a wheel is detached", 2 => "a tyre is flat", 3 => "the aero setup changed and the car's aero is damaged", _ => $"a wheel is deformed (wheel {detail - 10})" },
         30 => $"the tyres differ from the checkpoint ({new[] { "FL", "FR", "RL", "RR" }[(int)Math.Min(detail, 3)]}: another compound or tyre model)",
-        40 => $"Sector's preparation refused it (check {detail})",
+        40 => $"Sector's preparation refused it ({PrepareText(detail)})",
         41 => $"the car's configuration differs: {ConfigText(detail)}",
         50 => detail switch { 2 => "the aero setup differs (wing / radiator)", 3 => "contacts or lap state not ready", 4 => "the tyre contact settings differ", 1 => "the tyre model could not be planned", _ => $"planning refused ({detail})" },
         60 => $"the rebuilt car could not be read (cause {detail})",
         _ => $"result {result} ({detail})",
+    };
+
+    /// <summary>v0.15.8: the stage of Sector's preparation that refused (900s), or an engine check number.</summary>
+    private static string PrepareText(ulong d) => d switch
+    {
+        901 => "check 901: the checkpoint itself",
+        902 => "check 902: the rebuilt car's state",
+        903 => "check 903: taken as a new checkpoint (clock or configuration went back)",
+        904 => "check 904: planning",
+        905 => "check 905: binding",
+        906 => "check 906: the car changed while preparing",
+        911 => "check 911: tyre thermal history",
+        912 => "check 912: wheel phase",
+        913 => "check 913: brakes",
+        914 => "check 914: driveline cache",
+        915 => "check 915: driveline outputs",
+        916 => "check 916: powertrain control",
+        917 => "check 917: gear shift timing",
+        _ => $"check {d}",
     };
 }

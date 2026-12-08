@@ -54,3 +54,5 @@ player in control, writes only on command. Only the player's car is saved and re
    v0.15.5: research/ar_pit_probe.py - setup check: every garage rebuild is compared with the previous one, field by field,
    for the fields Sector's exact restore writes (physics, wheels, tyres, engine, gearbox, body masses), from raw copies
    of those objects that the observer (v28) now adds to its frame. Shows which written fields change with the setup.
+   v0.15.8: reset_host_runner.py plays no rejected sound and publishes no rejection while the app's exact restore of a
+   carried checkpoint is asked for (AR_CARRY_FLAG): the app goes on with the position restore when it is refused.

@@ -115,6 +115,7 @@ public sealed partial class CarStateService
                 // v0.11.7: what the places found so far hold right now (does a restore put the lap's start values back?)
                 var (vehicle, physics) = Car();
                 var memory = CarMemory.Read(_session.Memory, vehicle, physics);
+                DumpLapObject(memory, "at the " + what.Split(' ')[0]);
                 foreach (var s in Searches().Append(_fuelSector).Append(_energySector))
                 {
                     var proven = s.Places?.Where(p => p.Laps >= 2).Take(6).ToList();
@@ -190,6 +191,7 @@ public sealed partial class CarStateService
                 $" in {F((sample.At - _lapStarts[^1].At).TotalSeconds, "0.0")} s (LMU's last lap {F(sample.Sdk.LastLapTime, "0.000")})\n");
         }
         Dump(memory);
+        DumpLapObject(memory, "at the line");
         _lapStarts.Add((sample.At, (fuelLo + fuelHi) / 2, (veLo + veHi) / 2));
         if (_lapStarts.Count > 20) _lapStarts.RemoveAt(0);
         foreach (var s in Searches()) Report(s);
@@ -203,6 +205,23 @@ public sealed partial class CarStateService
         for (int o = from; o < to; o += 4)
             sb.Append(memory.TryValue(new CarSlot(0, -1, o, 4, 1, 0), out var v) ? " " + F(v, "0.####") : " ?");
         ProbeWrite(sb.Append('\n').ToString());
+    }
+
+    /// <summary>v0.15.8: the object LMU keeps the fuel used in the last lap in (vehicle-&gt;[0x358], +0x328 in the logs so far), around
+    /// that value: at the line and around saves and restores - LMU's fuel at the start of the lap is looked for there (the
+    /// fuel "laps left" estimate came out far too long after restores).</summary>
+    private void DumpLapObject(CarMemory memory, string when)
+    {
+        const int pointer = 0x358, from = 0x200, to = 0x480;
+        var sb = new StringBuilder($"{DateTime.Now:HH:mm:ss.f}    lap object vehicle->[0x{pointer:X}]+0x{from:X}..0x{to:X} {when} (f64):");
+        bool any = false;
+        for (int o = from; o < to; o += 8)
+        {
+            bool ok = memory.TryValue(new CarSlot(0, pointer, o, 8, 1, 0), out var v);
+            any |= ok;
+            sb.Append(ok ? " " + (double.IsFinite(v) && Math.Abs(v) < 1e7 ? F(v, "0.####") : "x") : " ?");
+        }
+        if (any) ProbeWrite(sb.Append('\n').ToString());
     }
 
     private IEnumerable<LapSearch> Searches() { yield return _fuelStart; yield return _energyStart; yield return _fuelUsed; yield return _energyUsed; }

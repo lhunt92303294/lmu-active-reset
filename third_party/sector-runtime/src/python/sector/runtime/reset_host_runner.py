@@ -26,6 +26,7 @@ from sector.research.probe_contacts_14200 import context
 from sector.observers.run_physics_observer import k, modules, read_process, load_observer
 from sector.runtime.resident_identity import HOST_REVISION
 from sector.ar_sessions import waiting_text  # Active Reset: also race-weekend sessions
+from sector.ar_pit import app_carry_restore as _app_carry_restore  # Active Reset: through the pits
 
 MAGIC = 0x4C4D555253543031
 
@@ -506,7 +507,10 @@ def run(args):
                         event = report_feedback(row)
                         if hotkeys and event:
                             print(event[1], flush=True)
-                            feedback.play(event[0])
+                            # Active Reset: a refused exact restore for the app (carried checkpoint) is quiet - the app
+                            # goes on with the position restore, so a rejected sound would be wrong
+                            if not (event[0] == "rejected" and _app_carry_restore()):
+                                feedback.play(event[0])
                         last_completed = completed
                         prepared_at = (
                             time.monotonic() if preparation_ready(row, expected_fields) else 0.0
@@ -545,8 +549,9 @@ def run(args):
                         )
                     if hotkeys.notice:
                         print(hotkeys.notice, flush=True)
-                        desktop.publish(message=hotkeys.notice, last_event="rejected")
-                        feedback.play("rejected")
+                        if not _app_carry_restore():  # Active Reset: see above (the app falls back)
+                            desktop.publish(message=hotkeys.notice, last_event="rejected")
+                            feedback.play("rejected")
                     # Do not queue input while a previous native request is in flight.
                     if command and ipc.completed_id != sent_id:
                         hotkeys.pending = None

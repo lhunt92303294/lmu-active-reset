@@ -134,43 +134,43 @@ struct VehicleCheckpointWorkspace {
                     &thermal_bank,
                     checkpoint_bank.prior.state.state.vehicle.mechanical.base.saved.sequence,
                     &f.thermal_grid, &f.tread_history, &thermal_prepared, &tread_prepared))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(911, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !wheel_phase_prepare_detached(
                     &phase_bank, &checkpoint_bank.prior.state.state.vehicle.mechanical.base.saved,
                     f.wheel_phase, current_deformation, f.bodies, f.total_count, phase_prepared,
                     detached_mask))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(912, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !brake_state_prepare(
                     &brake_bank,
                     checkpoint_bank.prior.state.state.vehicle.mechanical.base.saved.sequence,
                     f.brake_state, brake_prepared))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(913, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !driveline_cache_prepare(
                     &driveline_bank,
                     checkpoint_bank.prior.state.state.vehicle.mechanical.base.saved.sequence,
                     &f.driveline_cache, &driveline_prepared))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(914, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !driveline_outputs_prepare(
                     &outputs_bank,
                     checkpoint_bank.prior.state.state.vehicle.mechanical.base.saved.sequence,
                     &f.driveline_outputs, &outputs_prepared))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(915, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !powertrain_control_prepare(
                     &control_bank,
                     checkpoint_bank.prior.state.state.vehicle.mechanical.base.saved.sequence,
                     &f.powertrain_control, &control_prepared))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(916, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !shift_transient_prepare(
                     &shift_bank,
                     checkpoint_bank.prior.state.state.vehicle.mechanical.base.saved.sequence,
                     &f.shift_observed, &shift_prepared))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(917, CHECKPOINT_INVALID_STATE);
             if (!status)
                 ++bank_preparations;
         }
@@ -324,16 +324,23 @@ int vehicle_checkpoint_prepare(VehicleCheckpointWorkspace *work, const SnapshotF
     work->scratch = *saved;
     work->prepare_native_bank(work->scratch);
     if (work->scratch.bank_status)
-        return RESTORE_BAD_PLAN;
+        return checkpoint_fail(901, RESTORE_BAD_PLAN); // Active Reset: the checkpoint itself was not accepted
     work->scratch = *current;
     // Never trust statuses copied from a previous observer frame.
     work->scratch.plan_fields = work->scratch.plan_bytes = 0;
     work->scratch.plan_status = RESTORE_BAD_PLAN;
     work->scratch.binding_status = RESTORE_BAD_PLAN;
     work->prepare_native_bank(work->scratch);
-    if (work->scratch.bank_status || work->scratch.plan_status || work->scratch.binding_status ||
-        !work->scratch.plan_fields || work->bank_epoch != bindings->epoch ||
-        !backend->context(backend->user, bindings->epoch))
-        return RESTORE_BAD_PLAN;
+    // Active Reset: which stage refused (the Copy log's "check" number when no engine check said more)
+    if (work->scratch.bank_status)
+        return checkpoint_fail(902, RESTORE_BAD_PLAN);
+    if (!work->scratch.bank_preparations)
+        return checkpoint_fail(903, RESTORE_BAD_PLAN); // the car was taken as a new checkpoint, not prepared
+    if (work->scratch.plan_status)
+        return checkpoint_fail(904, RESTORE_BAD_PLAN);
+    if (work->scratch.binding_status || !work->scratch.plan_fields)
+        return checkpoint_fail(905, RESTORE_BAD_PLAN);
+    if (work->bank_epoch != bindings->epoch || !backend->context(backend->user, bindings->epoch))
+        return checkpoint_fail(906, RESTORE_BAD_PLAN);
     return restore_joint_prepare(&work->native_plan, flags, output);
 }

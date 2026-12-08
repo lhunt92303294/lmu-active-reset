@@ -70,6 +70,7 @@ public sealed class ResetController : IDisposable
     private static readonly TimeSpan PitPairing = TimeSpan.FromSeconds(5);
     private bool _savedInUse;                // a saved checkpoint was loaded: Restore uses the copy, whatever the setting
     private bool _savedExact;                // v0.15.6: ... with Sector's exact copy loaded into the carry section
+    private long _keptExactSeq = -1;         // v0.15.8: the current checkpoint was kept with Sector's exact copy (carry sequence)
 
     // launcher
     private bool _gameRunning, _gameEac, _launching;
@@ -528,7 +529,7 @@ public sealed class ResetController : IDisposable
             _state["engine"] = engine;
         }
         _basic.DropCheckpoint();
-        lock (_lock) { _pitCopy = false; _pitConfirmedId = -1; _savedInUse = false; _savedExact = false; _pitFallbackActive = false; }
+        lock (_lock) { _pitCopy = false; _pitConfirmedId = -1; _savedInUse = false; _savedExact = false; _keptExactSeq = -1; _pitFallbackActive = false; }
         // places proven on Sector's build, moved to this build with its layout (only for builds with Sector support)
         _basic.SeedFile = engine == "sector"
             ? Path.Combine(ResetRuntime.SelectedPack?.Dir ?? ResetRuntime.BundledDir, "car-seeds.json") : null;
@@ -813,7 +814,7 @@ public sealed class ResetController : IDisposable
             var carry = fallback ? null : SectorCarry.Read(pid);
             lock (_lock)
             {
-                _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _savedExact = false; _pitFallbackActive = fallback;
+                _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _savedExact = false; _keptExactSeq = -1; _pitFallbackActive = fallback;
                 _carrySeq = carry is { Ready: true } ? carry.Sequence : -1;
             }
             if (fallback)
@@ -856,7 +857,9 @@ public sealed class ResetController : IDisposable
             // every build pack is the Active Reset build of the module (built from source, with the carry section); only
             // Sector's original module (no pack) has none. v0.14.10: also packs for other LMU builds (update day).
             // v0.15.6: a saved checkpoint with Sector's exact copy (loaded into the carry section) - whatever the switch
-            saved = _savedInUse && _savedExact;
+            // v0.15.8: a checkpoint kept on disk with Sector's exact copy is a saved checkpoint too: after a rejoin (a new
+            // session) its exact copy - still in the carry section - restores it, as when it is loaded from the list
+            saved = (_savedInUse && _savedExact) || (_keptExactSeq > 0 && _keptExactSeq == _carrySeq);
             if (ResetRuntime.SelectedPack is null || _pitFallbackActive) return null;
             if (!saved && (!_settings.ExactAfterPits || _savedInUse)) return null;
             pid = _enginePid;
@@ -1093,6 +1096,7 @@ public sealed class ResetController : IDisposable
             _blockedIdentity = null;
             _nextDiscovery = DateTime.MinValue;
             _carrySeq = -1;
+            _keptExactSeq = -1;
         }
         Note(on ? "Exact restore after the pits (test) on: the reset reconnects with the Active Reset module. Save a new checkpoint."
                 : "Exact restore after the pits off: the reset reconnects with Sector's original module. Save a new checkpoint.", "info");
@@ -1177,6 +1181,7 @@ public sealed class ResetController : IDisposable
         try
         {
             SectorSaved.Write(Path.ChangeExtension(path, ".sector"), d.Data, exe, car.Track, car.Vehicle);
+            lock (_lock) if (_carrySeq == seq) _keptExactSeq = seq;
             return "With Sector's exact copy.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1231,7 +1236,7 @@ public sealed class ResetController : IDisposable
             else
                 exactNote = " Position restore: " + loadWhy + ".";
         }
-        lock (_lock) { _pitCopy = true; _savedInUse = true; _savedExact = seq > 0; _state["pit_restores"] = 0; _carrySeq = seq; }
+        lock (_lock) { _pitCopy = true; _savedInUse = true; _savedExact = seq > 0; _keptExactSeq = -1; _state["pit_restores"] = 0; _carrySeq = seq; }
         Note(r.Message + exactNote, "save");
         return await PitRestore();
     }

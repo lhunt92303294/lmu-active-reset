@@ -366,6 +366,17 @@ static bool adopt_carry(VehicleRestoreAdapter *a, const ResetIdentity *identity)
     // The token hashes object addresses, so a rebuilt car always differs; the structure itself is compared by
     // Sector's own preparation (body and joint counts, joint kinds and bodies, configuration token, masses).
     a->saved.topology_token = a->current.topology_token;
+    // A checkpoint kept in an earlier session carries that session's physics clock, which is ahead of the clock
+    // that restarted with the new session. Sector's preparation reads a clock going back as a new session (it
+    // clears its bank) and the gear-shift bank refuses a saved clock ahead of the car's. Rebase both onto the
+    // rebuilt car's clocks, keeping the elapsed shift time, as Sector's own shift preparation does.
+    if (a->saved.simulation_time > a->current.simulation_time)
+        a->saved.simulation_time = a->current.simulation_time;
+    if (a->saved.shift_observed.clock_a8 > a->current.shift_observed.clock_a8) {
+        const double elapsed = a->saved.shift_observed.clock_a8 - a->saved.shift_observed.event_50;
+        a->saved.shift_observed.clock_a8 = a->current.shift_observed.clock_a8;
+        a->saved.shift_observed.event_50 = a->current.shift_observed.clock_a8 - elapsed;
+    }
     std::memcpy(a->saved_deformation, d.deformation, sizeof(a->saved_deformation));
     std::memcpy(a->saved_deformed, d.deformed, sizeof(a->saved_deformed));
     a->saved_sector = d.sector;

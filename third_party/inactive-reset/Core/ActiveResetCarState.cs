@@ -222,6 +222,7 @@ public sealed class CarStateLearner
                                 .Where(s => !IsRejected(id, s)).ToList();
                             if (learned.Count == 0) continue;                                    // only places that don't hold: learn again
                             if (id == "battery" && !learned.Any(s => s.Region == 1)) continue;   // display copies only: learn again
+                            if (id == "energy" && !learned.Any(s => s.Region == 1)) continue;    // patch 33: the same for the energy
                             p.Learned = learned;
                             p.Status = "learned";
                         }
@@ -472,6 +473,14 @@ public sealed class CarStateLearner
                 if (q.Id.StartsWith("brake", StringComparison.Ordinal) && !slotsProven.Any(s => s.Region == 1))
                 {
                     if (p.Candidates.Any(c => c.Slot.Region == 1)) { p.Status = "found the display copies, waiting for the brake itself"; continue; }
+                    p.Candidates = null; p.Status = "found only display copies, still looking"; continue;
+                }
+                // Active Reset patch 33 (v0.15.8): the same for the virtual energy - its vehicle values are LMU's display
+                // copies of the energy kept in the physics; restored there it went straight back (after a rejoin it showed
+                // the pit menu's value)
+                if (q.Id == "energy" && !slotsProven.Any(s => s.Region == 1))
+                {
+                    if (p.Candidates.Any(c => c.Slot.Region == 1)) { p.Status = "found the display copies, waiting for the energy itself"; continue; }
                     p.Candidates = null; p.Status = "found only display copies, still looking"; continue;
                 }
                 p.Learned = slotsProven;
@@ -909,7 +918,8 @@ public sealed partial class CarStateService : IDisposable
             {
                 if (learner.Learned(q.Id) is not { } slots) { snapshot.Skipped.Add(q.Label + " (not learned yet)"); continue; }
                 // Active Reset patch 31 (v0.15.2): brake temperatures learned before at LMU's display copies only: learn again
-                if (q.Id.StartsWith("brake", StringComparison.Ordinal) && !slots.Any(s => s.Region == 1))
+                // Active Reset patch 33 (v0.15.8): the virtual energy too
+                if ((q.Id.StartsWith("brake", StringComparison.Ordinal) || q.Id == "energy") && !slots.Any(s => s.Region == 1))
                 {
                     learner.Forget(q.Id);
                     snapshot.Skipped.Add(q.Label + " (only LMU's display copies were known, learning again)");
@@ -1228,6 +1238,12 @@ public sealed class CarStateRestore : IDirectResetExtension
             List<(ulong, byte[], bool)>? writes = new();
             var guarded = new List<GuardWrite>();
             bool hasPhysics = value.Slots.Any(x => x.Slot.Region == 1);
+            // Active Reset patch 33 (v0.15.8): energy or brakes kept (e.g. in a saved checkpoint) at display copies only
+            if (!hasPhysics && (q.Id == "energy" || q.Id.StartsWith("brake", StringComparison.Ordinal)))
+            {
+                Skipped.Add(q.Label + " (only LMU's display copies were known when it was saved)");
+                continue;
+            }
             var fitting = new List<(CarSlot Slot, byte[] Bytes)>();
             double lo = Math.Min(q.Read(now), q.Read(after)), hi = Math.Max(q.Read(now), q.Read(after));
             foreach (var (s, bytes) in value.Slots)

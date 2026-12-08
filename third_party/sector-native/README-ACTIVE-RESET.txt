@@ -80,3 +80,9 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   the EXTRA_LAYOUTS secret (base64 of a zip of layout files) into one encrypted file (EXTRA_KEY, format ARX1, see
   src/LmuActiveReset/Reset/PackImport.cs); the app imports it (Restore -> Build packs). Build-SectorPack.ps1 takes
   -LayoutDir / -OutDir / -AppVersion / -NoOwn for that; with no layouts it builds Sector's own build only.
+  v0.15.8: adopt_carry rebases a carried checkpoint's clocks onto the rebuilt car's when they are ahead (a checkpoint
+  kept in an earlier session; LMU's physics clock restarts with every session): simulation_time (the native bank
+  takes a clock going back as a new session and clears itself) and the shift transient's clock_a8 / event_50 (its
+  preparation refuses a saved clock ahead of the car's; the elapsed time since the shift event is kept, as Sector's
+  own shift preparation does). vehicle_checkpoint_prepare tags its refusals with the stage (checkpoint_fail 901-906,
+  bank preparations 911-917), shown in the carry result's detail.

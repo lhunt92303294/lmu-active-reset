@@ -255,3 +255,11 @@ Active Reset patch 32 (v0.15.7) - lap count before the position restore
     back to the checkpoint's lap before the position restore, not after it: lowering it after the car crossed the line
     left LMU's record of the lower lap with an old start, and LMU's lap timer jumped to many minutes. Undone when the
     restore throws. LapFix.Apply after the restore then only refines the lap start (or finds nothing to do).
+
+Active Reset patch 33 (v0.15.8) - virtual energy needs the physics
+  ActiveResetCarState.cs: like the battery and the brake temperatures, the virtual energy is only learned with a
+    place in the physics (its vehicle places are LMU's display copies; restored there it did not hold). Capture
+    forgets virtual energy learned at vehicle places only; a restore skips energy or brake values saved with display
+    copies only (older saved checkpoints).
+  ActiveResetLapProbe.cs: DumpLapObject - vehicle->[0x358] +0x200..0x480 (f64) at every line crossing and around saves
+    and restores (the fuel used in the last lap lives at +0x328 there), to find LMU's fuel at the start of the lap.

@@ -15,7 +15,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <Version>0.15.7</Version>
+    <Version>0.15.8</Version>
     <Product>LMU Active Reset Setup</Product>
     <Company>Anonymous developer</Company>
     <Copyright>© 2026 anonymous developer</Copyright>

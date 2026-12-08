@@ -2,6 +2,23 @@
 
 Newest first.
 
+## v0.15.8
+
+- **Saved checkpoints restore exactly in a later session.** After rejoining a session, the exact restore of a saved
+  checkpoint was refused (a rejected sound, then a position restore about 3 seconds later): LMU's physics clock starts
+  again with every session, and Sector's preparation took the earlier session's clock for a checkpoint from the
+  future. The checkpoint's clocks now follow the new session's (the time since the last gear shift is kept).
+- A checkpoint you **Keep** with Sector's exact copy is restored exactly after a rejoin too, without loading it from
+  the list first.
+- When the exact restore is refused and the app goes on with the position restore, there is no rejected sound any
+  more. The Copy log names the stage of Sector's preparation that refused it.
+- **Virtual energy and the position restore.** The places the position restore knew for the virtual energy were LMU's
+  display copies, so the restored value did not hold (after a rejoin it showed the pit menu's value). The position
+  restore now restores the virtual energy only from the real place in the physics, and keeps looking for it; until
+  it is found the car state says the virtual energy was not restored. The exact restore restores it as before.
+- Lap probe: LMU's lap record (where it keeps the fuel used in the last lap) is logged at the line and around saves
+  and restores, to find why the fuel "laps left" estimate comes out too long after restores.
+
 ## v0.15.7
 
 - **Lap timer after a position restore just before the start/finish line.** The restore takes about 2 seconds, so the
