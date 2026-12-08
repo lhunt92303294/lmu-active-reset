@@ -91,3 +91,6 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   v0.16.2: layouts/build-e3550310.json - LMU V1.5 (public). Hook targets, data addresses, vehicle offsets and the
   structure shifts from lmuport.py against Sector's build; the vtable addresses also checked by their contents; the
   wheel inertia, fuel mass and tyre inertia partition code matches the layout. No bodywork port.
+  v0.16.3: a save refused with VehicleCaptureCause::checkpoint (93008) reports checkpoint_diag in the save report's
+  flow_result (vehicle_restore_adapter_capture_detail); the bank saves are tagged 921-929 (thermal history, wheel
+  phase, brakes, driveline cache, driveline outputs, powertrain control, shift transient, energy store, pit limiter).

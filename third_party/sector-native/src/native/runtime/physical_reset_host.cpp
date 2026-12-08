@@ -535,9 +535,13 @@ static void WINAPI boundary(uint64_t input) {
                                                          report.recovery_writes);
                         report.flow_result = runtime->report.result;
                         report.cause = runtime->report.cause;
-                        if (action == HOST_SAVE && result.control_result == CONTROL_SAVE_FAILED)
+                        if (action == HOST_SAVE && result.control_result == CONTROL_SAVE_FAILED) {
                             report.cause = static_cast<uint64_t>(
                                 vehicle_restore_adapter_capture_cause(adapter));
+                            // Active Reset: which check refused it (flow_result is unused for saves)
+                            report.flow_result = static_cast<uint64_t>(
+                                vehicle_restore_adapter_capture_detail(adapter));
+                        }
                         if (action == HOST_RESTORE && result.control_result == CONTROL_REJECTED &&
                             !report.cause)
                             report.cause = static_cast<uint64_t>(

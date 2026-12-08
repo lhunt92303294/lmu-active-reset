@@ -99,26 +99,26 @@ struct VehicleCheckpointWorkspace {
                                             f.tire_mass_cache, &f.history, &f.integration);
             if (!status && !thermal_history_save(&thermal_bank, current.sequence, &f.thermal_grid,
                                                  &f.tread_history))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(921, CHECKPOINT_INVALID_STATE);
             if (!status && !wheel_phase_save(&phase_bank, &current, f.wheel_phase))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(922, CHECKPOINT_INVALID_STATE);
             if (!status && !brake_state_save(&brake_bank, current.sequence, f.brake_state))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(923, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !driveline_cache_save(&driveline_bank, current.sequence, &f.driveline_cache))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(924, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !driveline_outputs_save(&outputs_bank, current.sequence, &f.driveline_outputs))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(925, CHECKPOINT_INVALID_STATE);
             if (!status &&
                 !powertrain_control_save(&control_bank, current.sequence, &f.powertrain_control))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(926, CHECKPOINT_INVALID_STATE);
             if (!status && !shift_transient_save(&shift_bank, current.sequence, &f.shift_observed))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(927, CHECKPOINT_INVALID_STATE);
             if (!status && !energy_store_save(&energy_bank, current.sequence, &f.energy))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(928, CHECKPOINT_INVALID_STATE);
             if (!status && !pit_limiter_save(&limiter_bank, current.sequence, &f.pit_limiter))
-                status = CHECKPOINT_INVALID_STATE;
+                status = checkpoint_fail(929, CHECKPOINT_INVALID_STATE);
             if (!status) {
                 saved_cache = f.native_cache;
                 saved_cache.sequence = current.sequence;

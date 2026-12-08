@@ -18,6 +18,7 @@ struct VehicleRestoreAdapter {
     uint64_t saved_epoch;
     uint64_t bound_tick_ms;
     VehicleCaptureCause capture_cause = VehicleCaptureCause::none;
+    int capture_detail = 0; // Active Reset: the check that refused a save (checkpoint_diag), for the report
     bool bound, occupied, held, quarantined;
     SnapshotFrame saved, current;
     WheelDeformation saved_deformation[4], current_deformation[4];
@@ -404,6 +405,7 @@ static bool adopt_carry(VehicleRestoreAdapter *a, const ResetIdentity *identity)
 static int capture(void *user, const ResetIdentity *identity) {
     auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
     adapter->capture_cause = VehicleCaptureCause::none;
+    adapter->capture_detail = 0;
     if (!identity || !same_identity(*identity, adapter->context.identity))
         return capture_failed(adapter, VehicleCaptureCause::identity);
     if (!read_current(adapter))
@@ -418,8 +420,11 @@ static int capture(void *user, const ResetIdentity *identity) {
     } catch (const std::bad_alloc &) {
         return capture_failed(adapter, VehicleCaptureCause::puncture_state);
     }
-    if (vehicle_checkpoint_validate(adapter->workspace, &adapter->current))
+    checkpoint_diag = 0;
+    if (vehicle_checkpoint_validate(adapter->workspace, &adapter->current)) {
+        adapter->capture_detail = checkpoint_diag;
         return capture_failed(adapter, VehicleCaptureCause::checkpoint);
+    }
     sector_attachment::SuspensionCheckpoint next_suspension;
     if (adapter->host.restore_detached_wheels) {
         // An unrecognized suspension retains ordinary attached-wheel reset.
@@ -976,6 +981,10 @@ bool vehicle_restore_adapter_carry_armed(const VehicleRestoreAdapter *adapter) {
     // HOST_RESTORE reaches the host)
     return adapter && (sector_carry::armed(adapter->carry) ||
                        (adapter->carried && adapter->occupied && adapter->saved_epoch == adapter->context.epoch));
+}
+
+int vehicle_restore_adapter_capture_detail(const VehicleRestoreAdapter *adapter) {
+    return adapter ? adapter->capture_detail : 0;
 }
 
 VehicleCaptureCause vehicle_restore_adapter_capture_cause(const VehicleRestoreAdapter *adapter) {

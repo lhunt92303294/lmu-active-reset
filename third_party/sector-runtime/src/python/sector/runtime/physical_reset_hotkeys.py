@@ -57,8 +57,11 @@ def rejection_reason(report):
         reason = capture_reasons[cause]
         if report.get("action") in (2, 3):
             reason = reason.replace("Save rejected:", "Restore rejected:", 1)
+        # Active Reset: the module names the check that refused a save in flow_result
+        check = report.get("flow_result") if report.get("action") == 1 else 0
+        code = f"{cause}, check {check}" if cause == 93008 and check else f"{cause}"
         return (
-            f"{reason} Code {cause}. "
+            f"{reason} Code {code}. "
             "If it keeps happening, press Copy log in the app and share it."
         )
     if cause in (91001, 91002, 91003, 91004):

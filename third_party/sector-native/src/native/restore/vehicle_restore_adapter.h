@@ -72,6 +72,8 @@ ResetNativeAdapter vehicle_restore_adapter_ops(VehicleRestoreAdapter *);
 ContactBatchReport vehicle_restore_adapter_contact_report(const VehicleRestoreAdapter *);
 sector_bodywork::Report vehicle_restore_adapter_bodywork_report(const VehicleRestoreAdapter *);
 VehicleCaptureCause vehicle_restore_adapter_capture_cause(const VehicleRestoreAdapter *);
+// Active Reset: the check that refused the last save with VehicleCaptureCause::checkpoint (0 = none named)
+int vehicle_restore_adapter_capture_detail(const VehicleRestoreAdapter *);
 // Active Reset: the app armed a restore of the checkpoint carried across a car rebuild (sector_carry.h).
 bool vehicle_restore_adapter_carry_armed(const VehicleRestoreAdapter *);
 

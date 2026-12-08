@@ -60,3 +60,5 @@ player in control, writes only on command. Only the player's car is saved and re
    damage the restore can't undo). physical_reset_hotkeys.py refuses the restore key / app restore with that reason before
    preparing, and again before issuing the restore after the preparation (notice_damage: the rejected sound plays even
    during the app's carried restore).
+   v0.16.3: physical_reset_hotkeys.py names the refusing check of a 93008 save ("Code 93008, check N", from the
+   report's flow_result).

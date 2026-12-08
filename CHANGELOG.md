@@ -2,6 +2,11 @@
 
 Newest first.
 
+## v0.16.3
+
+- When the exact restore refuses a save with code 93008, the message and the Copy log now name the check that refused
+  it ("Code 93008, check N"), so saves that keep failing for one car can be fixed.
+
 ## v0.16.2
 
 - **LMU V1.5 support** (released 8 December 2026, exe e3550310): the exact restore, the exact restore after the pits,
