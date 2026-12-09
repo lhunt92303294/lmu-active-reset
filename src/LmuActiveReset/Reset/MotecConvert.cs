@@ -15,7 +15,7 @@ namespace LmuActiveReset.Reset;
 /// about half a second); the gap holds the first values after the restore, so the restore is where the data change.</item>
 /// <item>Channels at their own rate. Rows of a slower channel are taken every round(400 / rate) physics steps (LMU runs
 /// 400 steps a second; 7 Hz is every 57 steps), else spread evenly over the recording. Event channels (ts, value) are
-/// held at 100 Hz. Known channels keep the names, units and scales MoTeC workbooks for LMU use; the rest keep LMU's
+/// held at 100 Hz. Channels DAMPlugin (the team's MoTeC logger) also logs get its names, units and values; the rest keep LMU's
 /// names (four-wheel tables get FL/FR/RL/RR).</item>
 /// <item>Laps: a lap beacon at every line crossing and at every restore (an attempt cut short by a restore is a lap of
 /// its own), split beacons from LMU's sector times. The line crossings are LMU's lap start times: exact from the app's
@@ -35,40 +35,104 @@ public static class MotecConvert
 
     private static readonly string[] Wheels = ["FL", "FR", "RL", "RR"];
 
-    // the names, units and scales LMU workbooks know: table -> (MoTeC name, '{}' = the corner; short name; unit; scale)
-    private static readonly Dictionary<string, (string Name, string Short, string Unit, double Scale)> Known = new()
+    // v0.17.4: DAMPlugin's channel names, short names and units (the MoTeC logger the team uses), so workbooks made for
+    // its logs work on converted recordings. Each pair was checked against a DAMPlugin log of the same session; the scale
+    // and offset make the values match too. table -> (name, short name, unit, scale, offset, kind); "{w}" = the corner,
+    // "{L}"/"{R}" = the tyre side of LMU's left/right temperature (outside on the left wheels, inside on the right).
+    // Kind: "time" = no time is -1 (DAMPlugin) instead of 0 (LMU); "cur" = also -1 from the line until the sector is
+    // done; "sector" = DAMPlugin's sector numbers (0, 1, 2 for sectors 1, 2, 3; LMU: 1, 2, 0).
+    private static readonly Dictionary<string, (string Name, string Short, string Unit, double Scale, double Offset, string Kind)> Dam = new()
     {
-        ["Engine RPM"] = ("Engine RPM", "RPM", "rpm", 1),
-        ["Throttle Pos"] = ("Throttle Pos", "Thr", "%", 1),
-        ["Brake Pos"] = ("Brake Pos", "Brk", "%", 1),
-        ["Steering Pos"] = ("Steering Pos", "Str", "%", 1),
-        ["Ground Speed"] = ("Ground Speed", "Spd", "km/h", 1),
-        // LMU's "G Force Lat" is the lateral one (it follows steering x speed^2; "G Force Long" follows the brake)
-        ["G Force Lat"] = ("G Force Lat", "GLat", "G", 1),
-        ["G Force Long"] = ("G Force Long", "GLng", "G", 1),
-        ["G Force Vert"] = ("G Force Vert", "GVrt", "G", 1),
-        ["Fuel Level"] = ("Fuel Level", "Fuel", "l", 1),
-        ["Engine Water Temp"] = ("Water Temp", "WTmp", "C", 1),
-        ["Engine Oil Temp"] = ("Oil Temp", "OTmp", "C", 1),
-        ["GPS Latitude"] = ("GPS Lat", "Lat", "deg", 1),
-        ["GPS Longitude"] = ("GPS Lon", "Lon", "deg", 1),
-        ["Susp Pos"] = ("Susp Pos {}", "SPos", "mm", 1000),
-        ["RideHeights"] = ("Ride Height {}", "RHgt", "mm", 1000),
-        ["Wheel Speed"] = ("Wheel Speed {}", "WSpd", "km/h", 3.6),
-        ["Brakes Temp"] = ("Brake Temp {}", "BrkT", "C", 1),
-        ["TyresTempLeft"] = ("Tyre Temp {} Inner", "TTIn", "C", 1),
-        ["TyresTempCentre"] = ("Tyre Temp {} Mid", "TTMd", "C", 1),
-        ["TyresTempRight"] = ("Tyre Temp {} Outer", "TTOt", "C", 1),
-        ["TyresPressure"] = ("Tyre Pressure {}", "TyrP", "kPa", 1),
-        ["Tyres Wear"] = ("Tyre Wear {}", "TWr", "%", 1),
-        ["Gear"] = ("Gear", "Gear", "", 1),
-        ["TC"] = ("TC", "TC", "", 1),
-        ["ABS"] = ("ABS", "ABS", "", 1),
-        ["In Pits"] = ("In Pits", "Pits", "", 1),
-        ["Speed Limiter"] = ("Speed Limiter", "SpdL", "", 1),
+        ["GPS Time"] = ("Session Elapsed Time", "SessET", "s", 1, 0, ""),
+        ["Lap Dist"] = ("Lap Distance", "LapDist", "m", 1, 0, ""),
+        ["Ground Speed"] = ("Ground Speed", "Grd Spd", "km/h", 1, 0, ""),
+        ["Engine RPM"] = ("Engine RPM", "Eng RPM", "rpm", 1, 0, ""),
+        ["Clutch RPM"] = ("Clutch RPM", "Cltch R", "rpm", 1, 0, ""),
+        ["Throttle Pos"] = ("Throttle Pos Filtered", "ThrttlF", "%", 1, 0, ""),
+        ["Throttle Pos Unfiltered"] = ("Throttle Pos", "Thrttle", "%", 1, 0, ""),
+        ["Brake Pos"] = ("Brake Pos Filtered", "BrakeF", "%", 1, 0, ""),
+        ["Brake Pos Unfiltered"] = ("Brake Pos", "Brake", "%", 1, 0, ""),
+        ["Clutch Pos"] = ("Clutch Pos Filtered", "ClutchF", "%", 1, 0, ""),
+        ["Clutch Pos Unfiltered"] = ("Clutch Pos", "Clutch", "%", 1, 0, ""),
+        ["Steering Pos"] = ("Steering Filtered", "SteerF", "%", 1, 0, ""),
+        ["Steering Pos Unfiltered"] = ("Steering", "Steer", "%", 1, 0, ""),
+        ["Steering Shaft Torque"] = ("Steering Shaft Torque", "Str Tq", "N.m", 1, 0, ""),
+        ["FFB Output"] = ("FFB Output", "FFBOut", "%", 1, 0, ""),
+        ["Gear"] = ("Gear", "Gear", "", 1, 0, ""),
+        ["G Force Lat"] = ("G Force Lat", "G Lat", "G", 1, 0, ""),
+        ["G Force Long"] = ("G Force Long", "G Long", "G", -1, 0, ""),     // DAMPlugin: positive when braking
+        ["G Force Vert"] = ("G Force Vert", "G Vert", "G", 1, 0, ""),
+        ["Engine Water Temp"] = ("Eng Water Temp", "Eng Wtr", "C", 1, 0, ""),
+        ["Engine Oil Temp"] = ("Eng Oil Temp", "Eng Oil", "C", 1, 0, ""),
+        ["Fuel Level"] = ("Fuel Level", "Fuel", "l", 1, 0, ""),
+        ["SoC"] = ("Battery Charge Level", "Bat Lev", "%", 1, 0, ""),
+        ["Brakes Temp"] = ("Brake Temp {w}", "Brke {w}", "C", 1, 0, ""),
+        ["Brakes Force"] = ("Brake Pressure {w}", "Brake{w}", "%", 100, 0, ""),
+        ["Tyres Wear"] = ("Tyre Wear {w}", "Wear {w}", "%", -1, 100, ""),  // DAMPlugin: worn away, LMU: left
+        ["TyresPressure"] = ("Tyre Pressure {w}", "TPrs{w}", "kPa", 1, 0, ""),
+        ["TyresCarcassTemp"] = ("Tyre Carcass Temp {w}", "TCT {w}", "C", 1, 0, ""),
+        ["TyresTempLeft"] = ("Tyre Rubber Temp {w} {L}", "TRT{w} {L}", "C", 1, 0, ""),
+        ["TyresTempCentre"] = ("Tyre Rubber Temp {w} C", "TRT{w} C", "C", 1, 0, ""),
+        ["TyresTempRight"] = ("Tyre Rubber Temp {w} {R}", "TRT{w} {R}", "C", 1, 0, ""),
+        ["RideHeights"] = ("Ride Height {w}", "Ride {w}", "mm", 1000, 0, ""),
+        ["FrontRideHeight"] = ("Front Ride Height", "FRideH", "mm", 1000, 0, ""),
+        ["RearRideHeight"] = ("Rear Ride Height", "RRideH", "mm", 1000, 0, ""),
+        ["Front3rdDeflection"] = ("Front 3rd Pos", "F 3rd", "mm", 1000, 0, ""),
+        ["Rear3rdDeflection"] = ("Rear 3rd Pos", "R 3rd", "mm", 1000, 0, ""),
+        ["Susp Pos"] = ("Susp Pos {w}", "Susp {w}", "mm", 1000, 0, ""),
+        ["GPS Latitude"] = ("GPS Latitude", "GPS Lat", "deg", 1, 0, ""),
+        ["GPS Longitude"] = ("GPS Longitude", "GPS Lon", "deg", 1, 0, ""),
+        ["Ambient Temperature"] = ("Ambient Temperature", "Ambient", "C", 1, 0, ""),
+        ["Track Temperature"] = ("Track Temperature", "Track", "C", 1, 0, ""),
+        ["Path Lateral"] = ("Path Lateral", "PathLat", "m", 1, 0, ""),
+        ["Track Edge"] = ("Track Edge", "TrkEdge", "m", 1, 0, ""),
+        ["Current Sector"] = ("Current Sector", "CurSect", "", 1, 0, "sector"),
+        ["In Pits"] = ("In Pits", "In Pits", "", 1, 0, ""),
+        ["Finish Status"] = ("Finish Status", "Finish", "", 1, 0, ""),
+        ["Best LapTime"] = ("Best Laptime", "BestLap", "s", 1, 0, "time"),
+        ["Last Sector1"] = ("Last Sector 1", "LstSec1", "s", 1, 0, "time"),
+        ["Last Sector2"] = ("Last Sector 2", "LstSec2", "s", 1, 0, "time"),
+        ["Lap Time"] = ("Last Laptime", "LastLap", "s", 1, 0, "time"),
+        ["Current Sector1"] = ("Cur Sector 1", "CurSec1", "s", 1, 0, "cur"),
+        ["Current Sector2"] = ("Cur Sector 2", "CurSec2", "s", 1, 0, "cur"),
+        ["Yellow Flag State"] = ("Yellow Flag State", "Yellow", "", 1, 0, ""),
+        ["Sector1 Flag"] = ("Sector Flag 1", "SecFlg1", "", 1, 0, ""),
+        ["Sector2 Flag"] = ("Sector Flag 2", "SecFlg2", "", 1, 0, ""),
+        ["Sector3 Flag"] = ("Sector Flag 3", "SecFlg3", "", 1, 0, ""),
+        ["Time Behind Next"] = ("Time Behind Next", "TimeBN", "s", 1, 0, ""),
+        ["SurfaceTypes"] = ("Surface Type {w}", "Srfce{w}", "", 1, 0, ""),
+        ["Brake Bias Rear"] = ("Brake Bias Rear", "BBias R", "%", 100, 0, ""),
+        ["Turbo Boost Pressure"] = ("Turbo Boost Pressure", "Turbo", "kPa", 0.001, 0, ""),
+        ["Engine Max RPM"] = ("Engine Max RPM", "MaxRPM", "rpm", 1, 0, ""),
+        ["OverheatingState"] = ("Overheating State", "Ovheat", "", 1, 0, ""),
+        ["Headlights State"] = ("Headlights State", "Hlights", "", 1, 0, ""),
+        ["Speed Limiter"] = ("Speed Limiter On", "Limiter", "", 1, 0, ""),
+        ["FrontFlapActivated"] = ("Front Flap Activated", "FFlap", "", 1, 0, ""),
+        ["RearFlapActivated"] = ("Rear Flap Activated", "RFlap", "", 1, 0, ""),
+        ["RearFlapLegalStatus"] = ("Rear Flap Legal Status", "RFlapLg", "", 1, 0, ""),
+        ["AntiStall Activated"] = ("Anti Stall Activated", "AStall", "", 1, 0, ""),
+        ["CloudDarkness"] = ("Cloud Darkness", "Cloud", "%", 1, 0, ""),
+        ["Minimum Path Wetness"] = ("Min Path Wetness", "MinPWet", "%", 1, 0, ""),
+        ["OffpathWetness"] = ("Off Path Wetness", "OffPWet", "%", 1, 0, ""),
+        ["Wind Speed"] = ("Wind Speed", "WindSpd", "m/s", 1, 0, ""),
+        ["Wind Heading"] = ("Wind Heading", "WindHdg", "rad", Math.PI / 180, 0, ""),
+        ["WheelsDetached"] = ("Wheel Detached {w}", "WDet {w}", "", 1, 0, ""),
+        ["TyresCompound"] = ("{compound}", "", "", 1, 0, ""),   // front and rear compound (DAMPlugin logs one per axle)
+        // no DAMPlugin channel (it logs the wheel rotation in rad/s): wheel speed in km/h
+        ["Wheel Speed"] = ("Wheel Speed {w}", "WSpd{w}", "km/h", 3.6, 0, ""),
     };
 
-    private static readonly HashSet<string> NotChannels = new(StringComparer.OrdinalIgnoreCase) { "channelsList", "eventsList", "metadata" };
+    /// <summary>A channel's name and short name from the DAMPlugin map, for corner w of a four-wheel table.</summary>
+    private static (string Name, string Short) DamName((string Name, string Short, string Unit, double Scale, double Offset, string Kind) m, string w)
+    {
+        if (m.Name == "{compound}")
+            return w == "FL" ? ("Front Tyre Compound", "FTComp") : w == "RL" ? ("Rear Tyre Compound", "RTComp") : ("TyresCompound " + w, "TCmp" + w);
+        string l = w is "FL" or "RL" ? "O" : "I", r = w is "FL" or "RL" ? "I" : "O";
+        string F(string x) => x.Replace("{w}", w).Replace("{L}", l).Replace("{R}", r);
+        return (F(m.Name), F(m.Short));
+    }
+
+    private static readonly HashSet<string> NotChannels = new(StringComparer.OrdinalIgnoreCase) { "channelsList", "eventsList", "metadata", "Lap" };   // Lap: the Lap Number channel
     private const int LapId = 100, SplitId = 56, BeaconHz = 5;
 
     private sealed class Chan
@@ -77,6 +141,8 @@ public static class MotecConvert
         public int Freq, Id = -1, Shift, Flag;
         public bool Ints;
         public float[] Data = [];
+        public string Kind = "";
+        public double[]? EventTs;   // event channels: the time of the event each sample shows
     }
 
     private sealed record Column(string Name, string Type);
@@ -151,10 +217,12 @@ public static class MotecConvert
             var values = cols.Where(c => c.Name != "ts" && IsNumeric(c.Type)).ToList();
             if (values.Count == 0) continue;
             bool ints = values.All(c => IsInteger(c.Type));
-            Known.TryGetValue(table, out var known);
-            string unit = known.Name != null ? known.Unit
+            bool isDam = Dam.TryGetValue(table, out var dam);
+            string unit = isDam ? dam.Unit
                         : isEvent ? eventUnits.GetValueOrDefault(table, "") : listed.TryGetValue(table, out var l) ? l.Unit : "";
-            double scale = known.Name != null ? known.Scale : 1;
+            double scale = isDam ? dam.Scale : 1, offset = isDam ? dam.Offset : 0;
+            string kind = isDam ? dam.Kind : "";
+            double[]? evTs = null;
 
             string sql = $"SELECT {(isEvent ? "ts, " : "")}{string.Join(", ", values.Select(c => Quote(c.Name)))} FROM {Quote(table)} ORDER BY rowid";
             var data = Read(con, sql, values.Count + (isEvent ? 1 : 0));
@@ -172,6 +240,7 @@ public static class MotecConvert
                 freq = 100;
                 pick = new int[n100];
                 for (int k = 0; k < n100; k++) pick[k] = Math.Max(0, UpperBound(ts, g[frame100[k]] + 0.005) - 1);
+                evTs = pick.Select(i => ts[i]).ToArray();
             }
             else
             {
@@ -195,16 +264,22 @@ public static class MotecConvert
             {
                 double[] col = data[v + (isEvent ? 1 : 0)];
                 var outv = new float[pick.Length];
-                for (int k = 0; k < pick.Length; k++) outv[k] = (float)(col[pick[k]] * scale);
+                for (int k = 0; k < pick.Length; k++)
+                {
+                    double raw = col[pick[k]];
+                    double x = kind == "sector" ? ((int)Math.Round(raw) + 2) % 3 : raw * scale + offset;
+                    if ((kind is "time" or "cur") && raw <= 0) x = -1;
+                    outv[k] = (float)x;
+                }
                 string corner = values.Count == 4 ? Wheels[v] : values.Count > 1 ? values[v].Name : "";
-                string name = known.Name != null
-                    ? (known.Name.Contains("{}") ? known.Name.Replace("{}", corner) : (corner.Length > 0 ? known.Name + " " + corner : known.Name))
-                    : (corner.Length > 0 ? table + " " + corner : table);
-                string shortName = known.Name != null ? known.Short + corner : ShortName(table) + corner;
+                string name, shortName;
+                if (isDam && values.Count == 4) (name, shortName) = DamName(dam, corner);
+                else if (isDam) (name, shortName) = (dam.Name, dam.Short);
+                else (name, shortName) = (corner.Length > 0 ? table + " " + corner : table, ShortName(table) + corner);
                 chans.Add(new Chan
                 {
-                    Name = Unique(name), Short = Ascii(shortName, 8), Unit = Ascii(unit, 12), Freq = freq,
-                    Ints = ints && scale == 1 && outv.All(x => x >= -32768 && x <= 32767), Data = outv,
+                    Name = Unique(name), Short = Ascii(shortName, 8), Unit = Ascii(unit, 12), Freq = freq, Kind = kind, EventTs = evTs,
+                    Ints = ints && scale == 1 && offset == 0 && (kind is "" or "sector") && outv.All(x => x >= -32768 && x <= 32767), Data = outv,
                 });
             }
         }
@@ -342,7 +417,39 @@ public static class MotecConvert
         var packets = new short[nb];
         var placed = MotecLapFix.PlaceBeacons(packets, BeaconHz, events.Select(e => (e.T - t0, e.Id, e.Kind, e.Source)));
         var beacon = packets.Select(x => (float)x).ToArray();
-        chans.Add(new Chan { Name = Unique("Beacon"), Unit = "", Freq = BeaconHz, Id = 110, Ints = true, Data = beacon });
+        chans.Add(new Chan { Name = Unique("Beacon"), Short = "Beacon", Unit = "", Freq = BeaconHz, Id = 110, Ints = true, Data = beacon });
+
+        // DAMPlugin's lap channels. Cur Sector 1/2: -1 from the line until LMU writes the sector's time. Best Sector 1/2:
+        // the best sector 1 (and sector 1+2) time of any lap so far - LMU's own "Best Sector1/2" are those of the best lap,
+        // and stay as they are. Lap Start Elapsed Time: LMU's lap start of the lap being driven.
+        var sortedStarts = starts.OrderBy(x => x).ToArray();
+        double LastStart(double t)
+        {
+            int i = UpperBound(sortedStarts, t + 1e-9) - 1;
+            return i >= 0 ? sortedStarts[i] : double.NegativeInfinity;
+        }
+        foreach (var c in chans.Where(c => c.Kind == "cur" && c.EventTs != null))
+            for (int k = 0; k < c.Data.Length; k++)
+                if (c.EventTs![k] < LastStart(t0 + (double)k / c.Freq) - 0.03) c.Data[k] = -1;
+        foreach (var (table, best) in new[] { ("Current Sector1", "Best Sector 1"), ("Current Sector2", "Best Sector 2") })
+        {
+            if (!tables.ContainsKey(table)) continue;
+            var ev = ReadPairs(con, table);
+            var evT = ev.Select(e => e.T).ToArray();
+            var run = new double[ev.Count];
+            double b = double.PositiveInfinity;
+            for (int i = 0; i < ev.Count; i++) { if (ev[i].V > 0) b = Math.Min(b, ev[i].V); run[i] = double.IsFinite(b) ? b : -1; }
+            var data = new float[n100];
+            for (int k = 0; k < n100; k++)
+            {
+                int i = UpperBound(evT, g[frame100[k]] + 0.005) - 1;
+                data[k] = i >= 0 ? (float)run[i] : -1f;
+            }
+            chans.Add(new Chan { Name = Unique(best), Short = best == "Best Sector 1" ? "BstSec1" : "BstSec2", Unit = "s", Freq = 100, Data = data });
+        }
+        var lapStart = new float[n100];
+        for (int k = 0; k < n100; k++) { double s0 = LastStart(t0 + k / 100.0); lapStart[k] = double.IsFinite(s0) ? (float)s0 : 0f; }
+        chans.Add(new Chan { Name = Unique("Lap Start Elapsed Time"), Short = "LapET", Unit = "s", Freq = 100, Data = lapStart });
 
         // the lap number, changing at LMU's lap start times
         var lapNum = new float[n100];
@@ -354,8 +461,8 @@ public static class MotecConvert
             while (ci < cross.Count && starts[ci] <= t + 1e-9) { if (cross[ci].Lap is { } ln) lapNow = ln; ci++; }
             lapNum[k] = lapNow - 32760;
         }
-        chans.Add(new Chan { Name = Unique("Lap Number"), Freq = 100, Id = 2101, Shift = 32760, Flag = 0x0100, Ints = true, Data = lapNum });
-        chans.Add(new Chan { Name = Unique("Marker"), Freq = 1, Id = 310, Flag = 0x0100, Ints = true, Data = new float[(int)Math.Floor(span) + 1] });
+        chans.Add(new Chan { Name = Unique("Lap Number"), Short = "Lap N", Freq = 100, Id = 2101, Shift = 32760, Flag = 0x0100, Ints = true, Data = lapNum });
+        chans.Add(new Chan { Name = Unique("Marker"), Short = "Marker", Freq = 1, Id = 310, Flag = 0x0100, Ints = true, Data = new float[(int)Math.Floor(span) + 1] });
 
         // ------------------------------------------------------------------------------------------- the file
         string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MoTeC");

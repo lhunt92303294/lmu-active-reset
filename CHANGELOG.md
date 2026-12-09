@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.17.4
+
+- **Converted LMU recordings use DAMPlugin's channel names:** every channel DAMPlugin also logs gets its name, short
+  name and unit, and the same values - checked against a DAMPlugin log of the same session. For example LMU's tyre
+  temperatures are "Tyre Rubber Temp FL O/C/I", brake force is "Brake Pressure FL" in %, ride heights and suspension
+  are in mm, G Force Long is positive under braking, tyre wear is the wear, a missing lap or sector time is -1, and
+  Current Sector, Cur Sector 1/2, Best Sector 1/2 and Lap Start Elapsed Time work like DAMPlugin's. Channels DAMPlugin
+  doesn't log (wheel speed, rim and brake air temperatures, TC and ABS levels, virtual energy and more) keep LMU's names.
+
 ## v0.17.3
 
 - **Telemetry page** (left side): the MoTeC lap fix and the LMU recording converter moved here from the Restore page.

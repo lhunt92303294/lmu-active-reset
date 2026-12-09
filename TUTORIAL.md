@@ -1,4 +1,4 @@
-# LMU Active Reset v0.17.3 – Tutorial
+# LMU Active Reset v0.17.4 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -268,7 +268,8 @@ The results (laps with LMU's lap number, where they start in the log, and their 
   the end of a lap.
 - **Convert an LMU recording…** - LMU can record telemetry itself (a `.duckdb` file in LMU's `UserData\Telemetry`
   folder). The converter turns a recording into a MoTeC log with **every channel LMU recorded**, a lap at every line
-  crossing and at every restore, and the sector splits. Valid laps show LMU's own lap time to the thousandth. The file
+  crossing and at every restore, and the sector splits. Channels DAMPlugin also logs get DAMPlugin's names, units and
+  values (for example "Tyre Rubber Temp FL O", "Brake Pressure FL" in %, "Susp Pos FL" in mm), so its workbooks work. Valid laps show LMU's own lap time to the thousandth. The file
   is saved in `Documents\MoTeC` (or next to the recording) with the recording's name. Convert after the session: LMU
   keeps the file open while it records.
 - Both use LMU's lap start times, which the app keeps while it runs. With the app running during the session every lap
