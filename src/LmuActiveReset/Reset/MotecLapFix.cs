@@ -150,23 +150,7 @@ public static class MotecLapFix
 
         // rebuild the Beacon channel
         var nb = new short[beacon.Length];
-        int counter = 1;
-        var placed = new List<(double T, int Id, string Kind, string Source)>();
-        foreach (var e in events)
-        {
-            int s = (int)Math.Ceiling(e.T * bhz - 1e-9);
-            if (s < 0) s = 0;
-            while (s + 3 < nb.Length && (nb[s] != 0 || nb[s + 1] != 0 || nb[s + 2] != 0 || nb[s + 3] != 0 || (s > 0 && nb[s - 1] != 0))) s++;
-            if (s + 3 >= nb.Length || s / bhz - e.T >= 0.95) continue;   // too close to the previous beacon to be told apart
-            int ms = (int)Math.Round((e.T - Math.Floor(e.T)) * 1000);
-            double tt = e.T;
-            if (ms == 1000) { ms = 0; tt = Math.Floor(e.T) + 1; if (s / bhz < tt) s = (int)Math.Ceiling(tt * bhz); }
-            nb[s] = PacketMark;
-            nb[s + 1] = unchecked((short)(0x8000 | (counter++ & 0x7FFF)));
-            nb[s + 2] = (short)(0x4000 | ms);
-            nb[s + 3] = (short)e.Id;
-            placed.Add((Math.Floor(tt) + ms / 1000.0, e.Id, e.Kind, e.Source));
-        }
+        var placed = PlaceBeacons(nb, bhz, events);
         var outBytes = (byte[])f.Clone();
         Buffer.BlockCopy(nb, 0, outBytes, beaconC.DataPtr, nb.Length * 2);
 
@@ -192,6 +176,55 @@ public static class MotecLapFix
                     $"{exact} exact and {estimated} estimated line crossings, {splits} splits kept" +
                     (diffs.Count > 0 ? $"; logger vs lap record {diffs.Min():0.#}..{diffs.Max():0.#} ms over {diffs.Count}." : "."));
         return new Result(output, laps, restores, exact, estimated, splits);
+    }
+
+    /// <summary>
+    /// v0.17.1: writes beacon packets (0xE000, 0x8000 + counter, 0x4000 | ms, id) for the events (times in log seconds)
+    /// into an empty beacon channel and returns where they landed (time, id, kind, source), in time order.
+    /// i2 reads a packet's time as the whole second its packet sits in plus the milliseconds in it. So a packet goes in
+    /// the same second as its moment - its first sample at or after the moment, or before it if that sample is already
+    /// in the next second (a moment in the last 0.2 s of a second; loggers put the packet in the next second there,
+    /// and i2 then shows the lap a second off). Line crossings are placed first, then restores and splits; a moment
+    /// with no free room in its second is left out. The counters run in time order.
+    /// </summary>
+    internal static List<(double T, int Id, string Kind, string Source)> PlaceBeacons(
+        short[] nb, double hz, IEnumerable<(double T, int Id, string Kind, string Source)> events)
+    {
+        int per = Math.Max(1, (int)Math.Round(hz));
+        var used = new bool[nb.Length];
+        var got = new List<(int S, double T, int Ms, int Id, string Kind, string Source)>();
+        bool Free(int s)
+        {
+            if (s < 0 || s + 3 >= nb.Length) return false;
+            for (int k = Math.Max(0, s - 1); k <= Math.Min(nb.Length - 1, s + 4); k++) if (used[k]) return false;
+            return true;
+        }
+        foreach (var e in events.Where(e => e.T >= 0).OrderBy(e => e.Kind == "line" ? 0 : 1).ThenBy(e => e.T))
+        {
+            double tt = Math.Round(e.T, 3, MidpointRounding.AwayFromZero);
+            double sec = Math.Floor(tt + 1e-9);
+            int ms = (int)Math.Round((tt - sec) * 1000);
+            if (ms >= 1000) { sec += 1; ms -= 1000; }
+            int first = (int)sec * per;                              // the samples of that second: first .. first + per - 1
+            int last = first + Math.Max(0, per - 3);                 // keep the milliseconds word (third sample) in it too
+            int after = Math.Max(first, (int)Math.Ceiling(tt * hz - 1e-9));
+            int at = -1;
+            for (int s = after; s <= last && at < 0; s++) if (Free(s)) at = s;
+            for (int s = Math.Min(after - 1, last); s >= first && at < 0; s--) if (Free(s)) at = s;
+            if (at < 0) continue;
+            for (int k = at; k < at + 4; k++) used[k] = true;
+            got.Add((at, sec + ms / 1000.0, ms, e.Id, e.Kind, e.Source));
+        }
+        got.Sort((a, b) => a.S.CompareTo(b.S));
+        int counter = 1;
+        foreach (var g in got)
+        {
+            nb[g.S] = PacketMark;
+            nb[g.S + 1] = unchecked((short)(0x8000 | (counter++ & 0x7FFF)));
+            nb[g.S + 2] = (short)(0x4000 | g.Ms);
+            nb[g.S + 3] = (short)g.Id;
+        }
+        return got.Select(g => (g.T, g.Id, g.Kind, g.Source)).OrderBy(g => g.T).ToList();
     }
 
     private static bool WrapNear(double[] dist, int i, int n, double length, int window)

@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.17.1
+
+- **MoTeC lap times a second off:** MoTeC reads a lap beacon's time as the second it sits in plus its milliseconds.
+  A line crossing in the last 0.2 s of a second got its beacon in the next second, so that lap showed a second short
+  (3:29.181 for a 3:30.181) - in the logger's own file, and still after the lap fix. The lap fix and the converter now
+  put every beacon in the second of its moment, so the lap shows LMU's time. Line crossings get room first.
+
 ## v0.17.0
 
 - **Convert an LMU recording** (Restore → MoTeC laps → Convert an LMU recording…): turns LMU's own telemetry

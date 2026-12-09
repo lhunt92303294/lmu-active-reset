@@ -339,25 +339,9 @@ public static class MotecConvert
 
         // the beacon channel
         int nb = (int)Math.Floor(span * BeaconHz) + 1 + 8;
-        var beacon = new float[nb];
-        var placed = new List<(double T, int Id, string Kind, string Source)>();
-        int counter = 1;
-        foreach (var e in events)
-        {
-            double tl = e.T - t0;
-            int s = Math.Max(0, (int)Math.Ceiling(tl * BeaconHz - 1e-9));
-            while (s + 3 < nb && (beacon[s] != 0 || beacon[s + 1] != 0 || beacon[s + 2] != 0 || beacon[s + 3] != 0 || (s > 0 && beacon[s - 1] != 0))) s++;
-            if (s + 3 >= nb || (double)s / BeaconHz - tl >= 0.95) continue;   // too close to the previous beacon to be told apart
-            int ms = (int)Math.Round((tl - Math.Floor(tl)) * 1000);
-            double tt = tl;
-            if (ms == 1000) { ms = 0; tt = Math.Floor(tl) + 1; if ((double)s / BeaconHz < tt) s = (int)Math.Ceiling(tt * BeaconHz); }
-            if (s + 3 >= nb) continue;
-            beacon[s] = unchecked((short)0xE000);
-            beacon[s + 1] = unchecked((short)(0x8000 | (counter++ & 0x7FFF)));
-            beacon[s + 2] = (short)(0x4000 | ms);
-            beacon[s + 3] = e.Id;
-            placed.Add((Math.Floor(tt) + ms / 1000.0, e.Id, e.Kind, e.Source));
-        }
+        var packets = new short[nb];
+        var placed = MotecLapFix.PlaceBeacons(packets, BeaconHz, events.Select(e => (e.T - t0, e.Id, e.Kind, e.Source)));
+        var beacon = packets.Select(x => (float)x).ToArray();
         chans.Add(new Chan { Name = Unique("Beacon"), Unit = "", Freq = BeaconHz, Id = 110, Ints = true, Data = beacon });
 
         // the lap number, changing at LMU's lap start times
