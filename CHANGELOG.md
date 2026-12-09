@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.16.5
+
+- **LMU V1.5 hotfix support** (9 December 2026, exe 24cb5ac9): the exact restore, the exact restore after the pits,
+  tyre pressures and rims, and the pit limiter work on the hotfixed game. Without it the hotfix fell back to the
+  position restore.
+
 ## v0.16.4
 
 - **MoTeC laps** (Restore → MoTeC laps → Fix a MoTeC log…): MoTeC loggers mark the laps late or not at all after a
