@@ -12,7 +12,7 @@
     <RootNamespace>LmuActiveReset</RootNamespace>
     <AssemblyName>LmuActiveReset</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.16.5</Version>
+    <Version>0.17.0</Version>
     <Product>LMU Active Reset</Product>
     <Authors>Anonymous developer</Authors>
     <Copyright>© 2026 anonymous developer</Copyright>
@@ -41,6 +41,8 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <!-- NAudio (MIT): converts custom Active Reset sounds (MP3, M4A, WMA, ...) to WAV with Windows Media Foundation -->
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <!-- DuckDB (MIT) and DuckDB.NET (MIT): reads LMU's telemetry recordings (.duckdb) for the MoTeC converter -->
+    <PackageReference Include="DuckDB.NET.Data.Full" Version="1.5.5" />
   </ItemGroup>
 
   <ItemGroup>

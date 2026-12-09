@@ -32,7 +32,7 @@ public sealed class Api
             case "update/state": return _updates.View();
             case "update/check": _updates.CheckSoon(true); return _updates.View();
             case "update/install": _updates.Install(); return _updates.View();
-            case "fs": return _st.ListDir(J.Str(J.Get(b, "path")), J.Bool(J.Get(b, "show_all")), J.Str(J.Get(b, "kind")));
+            case "fs": return _st.ListDir(J.Str(J.Get(b, "path")), J.Bool(J.Get(b, "show_all")), J.Str(J.Get(b, "kind")), _reset.LmuFolder);
             case "settings": _st.UpdateSettings(b); return Empty();
             case "log": return AppState.OpenLogFolder();
             case "licences": return AppState.LicenceText();
@@ -44,6 +44,17 @@ public sealed class Api
                 return new Dictionary<string, object?>
                 {
                     ["output"] = r.Output, ["restores"] = r.Restores, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["splits"] = r.Splits,
+                    ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
+                        { ["n"] = l.Number, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
+                };
+            }
+            case "motec/convert":   // v0.17.0: an LMU telemetry recording (.duckdb) to a MoTeC log (.ld)
+            {
+                var r = MotecConvert.Convert(Req(b, "path"));
+                return new Dictionary<string, object?>
+                {
+                    ["output"] = r.Output, ["channels"] = r.Channels, ["duration"] = r.Duration, ["restores"] = r.Restores,
+                    ["splits"] = r.Splits, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["lap_record"] = r.LapRecord,
                     ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
                         { ["n"] = l.Number, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
                 };

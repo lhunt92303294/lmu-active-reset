@@ -1,8 +1,9 @@
-# LMU Active Reset  v0.16.5
+# LMU Active Reset  v0.17.0
 
 A Windows app for **Le Mans Ultimate**: save the state of your car in an **offline** session and jump back to it with
 one key or wheel button, so you can practise the same corner or sector again and again. With sounds, an attempt timer
-and practice log, saved checkpoints for another day and a small status overlay on top of the game.
+and practice log, saved checkpoints for another day, a small status overlay on top of the game, and MoTeC tools (a lap
+fix for logs recorded with restores and a converter for LMU's own telemetry recordings).
 
 - **Offline only.** Active Reset works in offline sessions with LMU started without Easy Anti-Cheat, and refuses while
   Easy Anti-Cheat is loaded. Only your own car is reset.

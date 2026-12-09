@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.17.0
+
+- **Convert an LMU recording** (Restore → MoTeC laps → Convert an LMU recording…): turns LMU's own telemetry
+  recording (.duckdb, UserData\Telemetry) into a MoTeC log with every channel LMU recorded, at each channel's own
+  rate and on LMU's session clock. A lap starts at every line crossing and at every restore, with the sector splits.
+  Valid laps show LMU's lap time to the thousandth; with the app running during the session every lap start is exact.
+  Known channels have the usual LMU MoTeC names; "G Force Lat" is the lateral one.
+- **MoTeC lap fix:** logs whose Lap Distance or Session Elapsed Time are stored as scaled 32-bit values (newer logger
+  versions) were read wrongly, so no line crossing was found. They are read correctly now, and LMU's lap start times
+  from the app are used for them too.
+
 ## v0.16.5
 
 - **LMU V1.5 hotfix support** (9 December 2026, exe 24cb5ac9): the exact restore, the exact restore after the pits,

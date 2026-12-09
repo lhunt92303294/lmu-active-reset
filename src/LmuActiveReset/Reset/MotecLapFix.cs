@@ -265,7 +265,10 @@ public static class MotecLapFix
                 8 => real ? BitConverter.ToDouble(f, at) : BitConverter.ToInt64(f, at),
                 _ => double.NaN,
             };
-            v[i] = real ? raw : (raw / scale * pow + c.Shift) * c.Mul;
+            // v0.17.0: the multiplier scales the raw value only, the shift is added after it (loggers write channels such
+            // as Lap Distance and Session Elapsed Time as 32-bit values with mul 2 or 5; scaling the shift too put them
+            // tens of thousands off, so no line crossing was found)
+            v[i] = real ? raw : raw / scale * pow * c.Mul + c.Shift;
         }
         return v;
     }

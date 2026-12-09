@@ -20,6 +20,16 @@ https://github.com/naudio/NAudio/blob/master/license.txt
 Used to convert custom Active Reset sounds to WAV with Windows Media Foundation.
 
 -------------------------------------------------------------------------------
+DuckDB (duckdb.dll)                                  MIT licence
+Copyright 2018-2025 Stichting DuckDB Foundation
+https://github.com/duckdb/duckdb/blob/main/LICENSE
+
+  DuckDB.NET (DuckDB.NET.Data, DuckDB.NET.Bindings)  MIT licence
+  Copyright (c) 2020 Giorgi Dalakishvili
+  https://github.com/Giorgi/DuckDB.NET/blob/develop/LICENSE.md
+Used to read LMU's telemetry recordings (.duckdb) for the MoTeC converter.
+
+-------------------------------------------------------------------------------
 Microsoft Edge WebView2 SDK                          BSD-style licence
 Copyright (C) Microsoft Corporation. All rights reserved.
 https://www.nuget.org/packages/Microsoft.Web.WebView2/ (see "License Info")
