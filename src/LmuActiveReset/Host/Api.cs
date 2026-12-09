@@ -43,7 +43,7 @@ public sealed class Api
                 var r = MotecLapFix.Fix(Req(b, "path"));
                 return new Dictionary<string, object?>
                 {
-                    ["output"] = r.Output, ["restores"] = r.Restores, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["splits"] = r.Splits,
+                    ["output"] = r.Output, ["restores"] = r.Restores, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["splits"] = r.Splits, ["notes"] = r.Notes,
                     ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
                         { ["n"] = l.Number, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
                 };

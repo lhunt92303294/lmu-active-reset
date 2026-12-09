@@ -745,6 +745,7 @@ async function fixMotec() {
       r.estimated ? `${r.estimated} line crossing${r.estimated === 1 ? ' was' : 's were'} estimated (±0.02 s): no exact time was found for ${r.estimated === 1 ? 'it' : 'them'}.` : 'Every lap start is exact.'),
     full.length ? h('div', { class: 'rs-carstate' }, full.map(l => h('div', { class: 'rs-carrow ok' },
       h('span', null, 'Lap ' + l.n), h('span', null, fmt(l.length) + (l.source.startsWith('estimated') ? ' (estimated)' : ''))))) : null,
+    (r.notes || []).map(t => h('p', { class: 'hint' }, t)),
     h('p', { class: 'hint' }, 'Saved as ' + r.output.split(/[\\/]/).pop() + '. Open that file in MoTeC; the short laps are the restores.'));
   openModal('MoTeC laps fixed', body, [h('button', { class: 'btn primary', onclick: () => $('#modal-root').replaceChildren() }, 'OK')]);
 }

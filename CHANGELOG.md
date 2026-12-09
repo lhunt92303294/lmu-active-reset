@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.17.2
+
+- **MoTeC lap fix - last laps cut short:** MoTeC ends a log where its fastest channel ends. The logger can drop
+  samples of FFB Output (400 Hz), which then ends seconds before the rest of the log, so MoTeC cut the laps after it
+  (a 3:30.181 lap showed as a 3:29.475 "In Lap"). The fix now extends such channels to the end of the log and says so.
+- Fixing a file that was already fixed gives the same laps again.
+
 ## v0.17.1
 
 - **MoTeC lap times a second off:** MoTeC reads a lap beacon's time as the second it sits in plus its milliseconds.

@@ -23,13 +23,13 @@ public static class MotecLapFix
     private sealed class Channel
     {
         public string Name = "";
-        public int DataPtr, Count, TypeA, Type, Freq;
+        public int Head, DataPtr, Count, TypeA, Type, Freq;
         public short Shift, Mul, Scale, Dec;
     }
 
     public sealed record Lap(int Number, double Start, double Length, string Source, bool Full);
 
-    public sealed record Result(string Output, List<Lap> Laps, int Restores, int Exact, int Estimated, int Splits);
+    public sealed record Result(string Output, List<Lap> Laps, int Restores, int Exact, int Estimated, int Splits, List<string> Notes);
 
     private const short PacketMark = unchecked((short)0xE000);
     private const int LapId = 100, SplitId = 56;
@@ -61,15 +61,16 @@ public static class MotecLapFix
         Buffer.BlockCopy(f, beaconC.DataPtr, beacon, 0, beaconC.Count * 2);
         double bhz = beaconC.Freq;
 
-        // the logger's own packets: (decoded beacon time in log seconds, id)
+        // the packets already in the file: (time, id, sample). i2 reads a packet as the second it sits in plus its
+        // milliseconds; loggers put the packet after the moment, so for a moment late in a second it sits in the next
+        // one. Each packet gives both readings (that second, and the second before); the use picks the one that fits.
         var own = new List<(double T, int Id, int Sample)>();
         for (int s = 0; s + 3 < beacon.Length; s++)
             if (beacon[s] == PacketMark && (beacon[s + 1] & 0x8000) != 0)
             {
-                double pt = s / bhz;
-                int ms = beacon[s + 2] & 0x3FF;
-                int pms = (int)Math.Round(pt * 1000) % 1000;
-                own.Add((pt - ((pms - ms + 1000) % 1000) / 1000.0, beacon[s + 3], s));
+                double t1 = Math.Floor(s / bhz + 1e-9) + (beacon[s + 2] & 0x3FF) / 1000.0;
+                own.Add((t1, beacon[s + 3], s));
+                own.Add((t1 - 1, beacon[s + 3], s));
                 s += 3;
             }
 
@@ -105,7 +106,7 @@ public static class MotecLapFix
                 double guess = (i + 1) / hz;   // the lap number changes on the first telemetry update after the line
                 double? t = null; string source = "";
                 // 1. the logger's own beacon, if it came on time (its time is LMU's lap start)
-                var o = own.Where(p => p.Id == LapId && p.T <= guess + 0.01 && p.T >= guess - 0.3 && p.Sample / bhz - guess < 0.5)
+                var o = own.Where(p => p.Id == LapId && p.T <= guess + 0.01 && p.T >= guess - 0.3 && p.Sample / bhz - guess < 0.5 && guess - p.Sample / bhz < 1)
                            .OrderBy(p => Math.Abs(p.T - guess)).Select(p => (double?)p.T).FirstOrDefault();
                 if (o != null) { t = o; source = "logger"; }
                 // 2. the logger's beacon that came late: its milliseconds are still those of the crossing (taken in order)
@@ -136,15 +137,17 @@ public static class MotecLapFix
         }
         // the logger's split beacons that came on time (within 0.3 s after a sector change that is not a restore)
         int splits = 0;
+        var splitSamples = new HashSet<int>();
         if (sector != null)
             foreach (var p in own.Where(p => p.Id == SplitId))
             {
+                if (splitSamples.Contains(p.Sample) || Math.Abs(p.Sample / bhz - p.T) >= 1 || p.T < 0) continue;
                 int i = (int)Math.Round(p.T * hz);
                 bool real = false;
                 for (int j = Math.Max(0, i - 2); j < Math.Min(n - 1, i + (int)(hz * 0.3)); j++)
                     if (sector[j + 1] == sector[j] + 1 && Math.Abs(dist[j + 1] - dist[j]) < 60) { real = true; break; }
                 if (real && p.Sample / bhz - p.T < 0.5 && !events.Any(e => Math.Abs(e.T - p.T) < 0.9))
-                { events.Add((p.T, SplitId, "split", "logger")); splits++; }
+                { events.Add((p.T, SplitId, "split", "logger")); splits++; splitSamples.Add(p.Sample); }
             }
         events.Sort((x, y) => x.T.CompareTo(y.T));
 
@@ -153,6 +156,29 @@ public static class MotecLapFix
         var placed = PlaceBeacons(nb, bhz, events);
         var outBytes = (byte[])f.Clone();
         Buffer.BlockCopy(nb, 0, outBytes, beaconC.DataPtr, nb.Length * 2);
+
+        // v0.17.2: i2 ends the log where its fastest channel ends. A logger can drop samples of a fast channel (FFB
+        // Output at 400 Hz), which then ends seconds early and cuts the last laps (a full lap showed as an "In Lap"
+        // 0.7 s short). Channels that end before the lap channels are extended to their length with their last value
+        // (the beacon with nothing); their samples before stay as the logger wrote them.
+        var notes = new List<string>();
+        double length = lapC.Count / (double)lapC.Freq;
+        var extra = new List<byte>();
+        foreach (var c in chans)
+        {
+            if (c.Freq <= 0 || c.Type <= 0 || c.Count <= 0) continue;
+            int want = (int)Math.Ceiling(length * c.Freq - 1e-6);
+            if (c.Count >= want) continue;
+            int at = outBytes.Length + extra.Count;
+            for (int k = 0; k < c.Count * c.Type; k++) extra.Add(outBytes[c.DataPtr + k]);
+            for (int k = c.Count; k < want; k++)
+                for (int b = 0; b < c.Type; b++) extra.Add(c == beaconC ? (byte)0 : outBytes[c.DataPtr + (c.Count - 1) * c.Type + b]);
+            BitConverter.TryWriteBytes(outBytes.AsSpan(c.Head + 8, 4), (uint)at);
+            BitConverter.TryWriteBytes(outBytes.AsSpan(c.Head + 12, 4), (uint)want);
+            double missing = (want - c.Count) / (double)c.Freq;
+            if (missing >= 0.5) notes.Add($"{c.Name} ended {missing:0.0} s before the rest of the log (the logger dropped samples), so MoTeC cut the laps after it. It was extended to the end; its data before is as the logger wrote it.");
+        }
+        if (extra.Count > 0) outBytes = [.. outBytes, .. extra];
 
         string dir = Path.GetDirectoryName(path) ?? ".";
         string output = Path.Combine(dir, Path.GetFileNameWithoutExtension(path) + " (laps fixed).ld");
@@ -175,7 +201,8 @@ public static class MotecLapFix
         AppInfo.Log($"MoTeC lap fix: {Path.GetFileName(path)} - {laps.Count(l => l.Full)} full laps, {restores} restores, " +
                     $"{exact} exact and {estimated} estimated line crossings, {splits} splits kept" +
                     (diffs.Count > 0 ? $"; logger vs lap record {diffs.Min():0.#}..{diffs.Max():0.#} ms over {diffs.Count}." : "."));
-        return new Result(output, laps, restores, exact, estimated, splits);
+        foreach (var note in notes) AppInfo.Log("MoTeC lap fix: " + note);
+        return new Result(output, laps, restores, exact, estimated, splits, notes);
     }
 
     /// <summary>
@@ -268,7 +295,7 @@ public static class MotecLapFix
         {
             var c = new Channel
             {
-                DataPtr = (int)BitConverter.ToUInt32(f, p + 8), Count = (int)BitConverter.ToUInt32(f, p + 12),
+                Head = p, DataPtr = (int)BitConverter.ToUInt32(f, p + 8), Count = (int)BitConverter.ToUInt32(f, p + 12),
                 TypeA = BitConverter.ToUInt16(f, p + 18), Type = BitConverter.ToUInt16(f, p + 20), Freq = BitConverter.ToUInt16(f, p + 22),
                 Shift = BitConverter.ToInt16(f, p + 24), Mul = BitConverter.ToInt16(f, p + 26),
                 Scale = BitConverter.ToInt16(f, p + 28), Dec = BitConverter.ToInt16(f, p + 30),
