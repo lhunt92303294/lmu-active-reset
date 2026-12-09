@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.17.5
+
+- **Converted recordings: the tyre temperature channels are back.** DAMPlugin's "Tyre Temp FL Inner/Centre/Outer" are
+  the tyre surface temperatures, which LMU doesn't record, so converted files had none. They now carry LMU's tyre
+  temperatures (like the converter workbooks were made with), on the right side of each tyre (outer and inner are no
+  longer swapped on the left wheels).
+- The names that converter used are written too where DAMPlugin's differ (Water Temp, Oil Temp, GPS Lat, GPS Lon,
+  Steering Pos, Speed Limiter, Tyre Temp FL Mid ...), so workbooks made for either kind of file find their channels.
+
 ## v0.17.4
 
 - **Converted LMU recordings use DAMPlugin's channel names:** every channel DAMPlugin also logs gets its name, short

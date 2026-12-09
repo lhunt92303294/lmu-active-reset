@@ -284,6 +284,31 @@ public static class MotecConvert
             }
         }
 
+        // v0.17.5: the same values under more names that workbooks look for.
+        // - DAMPlugin's "Tyre Temp {w} Outer/Centre/Inner" are the tyre surface temperatures, which LMU doesn't record;
+        //   like the converter MoTeC workbooks for LMU were made with, they get LMU's tyre temperatures (the values of
+        //   "Tyre Rubber Temp"), on the right side of the tyre.
+        // - The names that converter used, where DAMPlugin's differ.
+        void Alias(string from, string name, string shortName, string unit)
+        {
+            var c = chans.FirstOrDefault(x => x.Name == from);
+            if (c == null || names.Contains(name)) return;
+            chans.Add(new Chan { Name = Unique(name), Short = Ascii(shortName, 8), Unit = unit, Freq = c.Freq, Ints = c.Ints, Data = c.Data, Kind = c.Kind, EventTs = c.EventTs });
+        }
+        foreach (var w in Wheels)
+        {
+            Alias($"Tyre Rubber Temp {w} O", $"Tyre Temp {w} Outer", $"TT {w} O", "C");
+            Alias($"Tyre Rubber Temp {w} C", $"Tyre Temp {w} Centre", $"TT {w} C", "C");
+            Alias($"Tyre Rubber Temp {w} I", $"Tyre Temp {w} Inner", $"TT {w} I", "C");
+            Alias($"Tyre Rubber Temp {w} C", $"Tyre Temp {w} Mid", $"TTMd{w}", "C");
+        }
+        Alias("Steering Filtered", "Steering Pos", "Str", "%");
+        Alias("Eng Water Temp", "Water Temp", "WTmp", "C");
+        Alias("Eng Oil Temp", "Oil Temp", "OTmp", "C");
+        Alias("GPS Latitude", "GPS Lat", "Lat", "deg");
+        Alias("GPS Longitude", "GPS Lon", "Lon", "deg");
+        Alias("Speed Limiter On", "Speed Limiter", "SpdL", "");
+
         // ---------------------------------------------------------------------------------------------- laps
         var lapRows = tables.ContainsKey("Lap") ? ReadPairs(con, "Lap") : new List<(double T, double V)>();
         var lapTimes = tables.ContainsKey("Lap Time") ? ReadPairs(con, "Lap Time") : new List<(double T, double V)>();
