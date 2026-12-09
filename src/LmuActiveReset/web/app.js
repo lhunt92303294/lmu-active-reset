@@ -186,6 +186,7 @@ function setTab(t) {
   if (S) renderPane(t);
 }
 function renderPane(t) {
+  if (t === 'reset-telemetry') { renderTelemetry(); return; }   // needs nothing from the reset state
   if (t.startsWith('reset-') && !RS) { resetRefresh(); return; }
   if (t === 'settings-general' && !RS) resetRefresh();
   ({ 'reset-home': renderResetHome, 'reset-log': renderResetLog, 'reset-controls': renderResetControls, 'reset-restore': renderResetRestore,
@@ -690,64 +691,140 @@ function renderResetRestore() {
           rows.map(r => h('div', { class: 'rs-carrow' + (r.learned ? ' ok' : '') },
             h('span', null, r.label), h('span', { class: 'muted' }, r.status)))) : null,
         h('p', { class: 'hint' }, 'While you drive, the app learns (read-only) where this LMU version keeps each value by following LMU\'s own telemetry; ',
-          'what one car taught it is used for every car. Each value is checked again at every save and restore. A damaged car can\'t be saved.')),
-      motecCard()));
+          'what one car taught it is used for every car. Each value is checked again at every save and restore. A damaged car can\'t be saved.'))));
   stackCols($('#pane-reset-restore .rs-grid.two'), [0, 1]);
 }
 
-/* v0.16.4: MoTeC lap fix - rebuilds the lap beacons of a log recorded with restores */
-function motecCard() {
-  return h('section', { class: 'card' },
-    h('div', { class: 'card-title' }, h('span', null, 'MoTeC laps')),
-    h('p', { class: 'hint' }, 'MoTeC loggers mark the laps late or not at all after a restore, so full laps show cut in MoTeC. ',
-      'This writes a copy of a log with every lap starting where LMU timed it, and every restore as the end of a lap. ',
-      'The original stays as it is; the copy is saved next to it as "… (laps fixed).ld". Lap times are exact to the thousandth: ',
-      'they come from the logger\'s own beacons (also the late ones), or from LMU\'s lap start times, which this app keeps while it runs.'),
-    h('div', { style: { display: 'flex', gap: '8px' } },
-      h('button', { class: 'btn', onclick: fixMotec }, 'Fix a MoTeC log…')),
-    h('p', { class: 'hint', style: { marginTop: '14px' } }, 'LMU can record telemetry itself (a .duckdb file in LMU\'s UserData\\Telemetry folder). ',
-      'This turns a recording into a MoTeC log with every channel LMU recorded, a lap at every line crossing (exact LMU lap times) ',
-      'and at every restore, and the sector splits. It is saved in Documents\\MoTeC (or next to the recording).'),
-    h('div', { style: { display: 'flex', gap: '8px' } },
-      h('button', { class: 'btn', onclick: convertRecording }, 'Convert an LMU recording…')));
+/* ------------------------------------------------------------------ v0.17.3: Telemetry page
+   The MoTeC lap fix (a log recorded with restores) and the converter for LMU's own recordings (.duckdb). Files can be
+   picked or dropped anywhere on the window; the window hands the dropped files' paths to the page (see wireDrop). */
+const TEL = { results: [], running: false, queue: [] };
+const telKind = path => /\.ld$/i.test(path) ? 'fix' : /\.duckdb$/i.test(path) ? 'convert' : '';
+const baseName = p => String(p || '').split(/[\\/]/).pop();
+function fmtLogTime(v) {
+  const hh = Math.floor(v / 3600), m = Math.floor((v % 3600) / 60), sec = v - hh * 3600 - m * 60;
+  const ss = (sec < 10 ? '0' : '') + sec.toFixed(3);
+  return hh ? `${hh}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+function fmtLap(v) { const m = Math.floor(v / 60), sec = v - m * 60; return (m ? m + ':' + (sec < 10 ? '0' : '') : '') + sec.toFixed(3); }
+
+function renderTelemetry() {
+  const pane = $('#pane-reset-telemetry');
+  if (!pane) return;
+  const keep = pane.scrollTop;
+  put(pane,
+    h('div', { class: 'pane-head' }, h('h2', null, 'Telemetry'),
+      h('p', { class: 'lead' }, 'Fix the laps of a MoTeC log recorded with restores, or turn LMU\'s own telemetry recording into a MoTeC log. ',
+        'Drop the files anywhere in this window, or pick them below. The original files are never changed.')),
+    h('section', { class: 'card tel-drop', id: 'telDrop' },
+      h('div', { class: 'tel-drop-icon' }, ic('download')),
+      h('div', { class: 'tel-drop-text' },
+        h('b', null, 'Drop MoTeC logs (.ld) or LMU recordings (.duckdb) here'),
+        h('span', null, 'Several files at once are fine; they are done one after another.')),
+      h('div', { class: 'tel-drop-btns' },
+        ibtn('btn', 'file', 'Fix a MoTeC log…', () => pickTelemetry('motec')),
+        ibtn('btn', 'file', 'Convert an LMU recording…', () => pickTelemetry('duckdb')))),
+    h('div', { class: 'rs-grid two tel-info' },
+      h('section', { class: 'card' },
+        h('div', { class: 'card-title' }, h('span', null, 'MoTeC lap fix'), h('span', { class: 'muted small' }, '.ld')),
+        h('p', { class: 'hint' }, 'MoTeC loggers mark the laps late or not at all after a restore, and a lap crossed in the last 0.2 s of a second ',
+          'shows a second off, so full laps show cut or wrong in MoTeC. The fix writes a copy, "… (laps fixed).ld" next to the log, with every lap ',
+          'starting where LMU timed it and every restore as the end of a lap. Channels the logger ended early are extended so MoTeC ',
+          'doesn\'t cut the last laps.')),
+      h('section', { class: 'card' },
+        h('div', { class: 'card-title' }, h('span', null, 'LMU recording to MoTeC'), h('span', { class: 'muted small' }, '.duckdb')),
+        h('p', { class: 'hint' }, 'LMU can record telemetry itself (a .duckdb file in LMU\'s UserData\\Telemetry folder). The converter writes a ',
+          'MoTeC log with every channel LMU recorded, a lap at every line crossing (exact LMU lap times) and at every restore, and the ',
+          'sector splits. It is saved in Documents\\MoTeC (or next to the recording). Convert after the session: LMU keeps the file open while it records.'))),
+    h('p', { class: 'hint tel-note' }, 'Both use LMU\'s lap start times, which this app keeps while it runs: with the app running during the session every ',
+      'lap start is exact.'),
+    TEL.results.length ? h('section', { class: 'card tel-results' },
+      h('div', { class: 'card-title' }, h('span', null, 'Results'),
+        TEL.running ? h('span', { class: 'rs-pill wait' }, 'Working…') : h('button', { class: 'btn small', onclick: () => { TEL.results = []; renderTelemetry(); } }, 'Clear')),
+      TEL.results.map(telResult)) : null);
+  pane.scrollTop = keep;
 }
 
-/* v0.17.0: an LMU telemetry recording (.duckdb) to a MoTeC log */
-async function convertRecording() {
-  const path = await browse({ mode: 'duckdb', title: 'Choose the LMU telemetry recording' });
-  if (!path) return;
-  toast('Converting the recording…');
-  let r;
-  try { r = await api('motec/convert', { path }); } catch (e) { toast(e.message, 'error'); return; }
-  const fmt = v => { const m = Math.floor(v / 60), sec = v - m * 60; return (m ? m + ':' + (sec < 10 ? '0' : '') : '') + sec.toFixed(3); };
+function telResult(x) {
+  const r = x.result;
+  const state = x.state === 'busy' ? ['wait', x.kind === 'fix' ? 'Fixing…' : 'Converting…'] : x.state === 'error' ? ['bad', 'Failed']
+    : ['ok', x.kind === 'fix' ? 'Laps fixed' : 'Converted'];
+  const head = h('div', { class: 'tel-res-head' }, h('b', { title: x.path }, baseName(x.path)), h('span', { class: 'rs-pill ' + state[0] }, state[1]));
+  if (x.state === 'busy') return h('div', { class: 'tel-res' }, head);
+  if (x.state === 'error') return h('div', { class: 'tel-res' }, head, h('p', { class: 'hint bad' }, x.error));
   const full = r.laps.filter(l => l.full);
-  const body = h('div', null,
-    h('p', null, `${r.channels} channels, ${fmt(r.duration)} of driving. ${full.length} full lap${full.length === 1 ? '' : 's'}, `,
-      `${r.restores} restore${r.restores === 1 ? '' : 's'}, ${r.splits} split${r.splits === 1 ? '' : 's'}. `,
-      r.estimated ? `${r.estimated} full lap${r.estimated === 1 ? '' : 's'} had no LMU lap time (invalid laps); ${r.estimated === 1 ? 'its' : 'their'} time is estimated (±0.02 s).`
-        : 'Every full lap time is exact.'),
-    full.length ? h('div', { class: 'rs-carstate' }, full.map(l => h('div', { class: 'rs-carrow ok' },
-      h('span', null, 'Lap ' + l.n), h('span', null, fmt(l.length) + (l.source === 'estimated' ? ' (estimated)' : ''))))) : null,
-    h('p', { class: 'hint' }, 'Saved as ' + r.output + '. Open it in MoTeC; the short laps are the restores.'));
-  openModal('LMU recording converted', body, [h('button', { class: 'btn primary', onclick: () => $('#modal-root').replaceChildren() }, 'OK')]);
-}
-
-async function fixMotec() {
-  const path = await browse({ mode: 'motec', title: 'Choose the MoTeC log to fix' });
-  if (!path) return;
-  toast('Fixing the laps…');
-  let r;
-  try { r = await api('motec/fix', { path }); } catch (e) { toast(e.message, 'error'); return; }
-  const fmt = v => { const m = Math.floor(v / 60), sec = v - m * 60; return (m ? m + ':' + (sec < 10 ? '0' : '') : '') + sec.toFixed(3); };
-  const full = r.laps.filter(l => l.full);
-  const body = h('div', null,
-    h('p', null, `${full.length} full lap${full.length === 1 ? '' : 's'}, ${r.restores} restore${r.restores === 1 ? '' : 's'}. `,
-      r.estimated ? `${r.estimated} line crossing${r.estimated === 1 ? ' was' : 's were'} estimated (±0.02 s): no exact time was found for ${r.estimated === 1 ? 'it' : 'them'}.` : 'Every lap start is exact.'),
-    full.length ? h('div', { class: 'rs-carstate' }, full.map(l => h('div', { class: 'rs-carrow ok' },
-      h('span', null, 'Lap ' + l.n), h('span', null, fmt(l.length) + (l.source.startsWith('estimated') ? ' (estimated)' : ''))))) : null,
+  const summary = (x.kind === 'convert' ? `${r.channels} channels, ${fmtLogTime(r.duration)} recorded. ` : '') +
+    `${full.length} full lap${full.length === 1 ? '' : 's'}, ${r.restores} restore${r.restores === 1 ? '' : 's'}, ${r.splits} split${r.splits === 1 ? '' : 's'}. ` +
+    (r.estimated ? (x.kind === 'fix' ? `${r.estimated} line crossing${r.estimated === 1 ? ' was' : 's were'} estimated (±0.02 s): no exact time was found.`
+                                     : `${r.estimated} full lap${r.estimated === 1 ? '' : 's'} had no LMU lap time (invalid laps): estimated (±0.02 s).`)
+                 : 'Every full lap time is exact.');
+  return h('div', { class: 'tel-res' }, head,
+    h('p', { class: 'tel-sum' }, summary),
+    full.length ? h('div', { class: 'tel-laps' },
+      h('span', { class: 'th' }, 'Lap'), h('span', { class: 'th' }, 'Starts in the log'), h('span', { class: 'th num' }, 'Lap time'),
+      full.map(l => [
+        h('span', null, l.lmu_lap ? 'Lap ' + l.lmu_lap : 'Lap'),
+        h('span', { class: 'muted' }, fmtLogTime(l.start)),
+        h('span', { class: 'num' }, fmtLap(l.length), (l.source || '').startsWith('estimated') ? h('span', { class: 'muted small' }, ' est.') : null)])) : null,
     (r.notes || []).map(t => h('p', { class: 'hint' }, t)),
-    h('p', { class: 'hint' }, 'Saved as ' + r.output.split(/[\\/]/).pop() + '. Open that file in MoTeC; the short laps are the restores.'));
-  openModal('MoTeC laps fixed', body, [h('button', { class: 'btn primary', onclick: () => $('#modal-root').replaceChildren() }, 'OK')]);
+    h('div', { class: 'tel-res-foot' },
+      h('span', { class: 'muted small', title: r.output }, 'Saved as ' + baseName(r.output)),
+      ibtn('btn small', 'folder', 'Show in folder', () => api('telemetry/reveal', { path: r.output }).catch(e => toast(e.message, 'error')))));
+}
+
+async function pickTelemetry(mode) {
+  const path = await browse({ mode, title: mode === 'motec' ? 'Choose the MoTeC log to fix' : 'Choose the LMU telemetry recording' });
+  if (path) runTelemetry([path]);
+}
+
+/* fix or convert the files one after another; newest result on top */
+async function runTelemetry(paths) {
+  for (const p of paths) {
+    const kind = telKind(p);
+    if (!kind) { toast(baseName(p) + ': only MoTeC logs (.ld) and LMU recordings (.duckdb) can be used here.', 'error'); continue; }
+    TEL.queue.push({ path: p, kind });
+  }
+  if (UI.tab !== 'reset-telemetry') { if (UI.section !== 'reset') setSection('reset'); setTab('reset-telemetry'); }
+  if (TEL.running) { renderTelemetry(); return; }
+  TEL.running = true;
+  while (TEL.queue.length) {
+    const job = TEL.queue.shift();
+    const x = { ...job, state: 'busy' };
+    TEL.results.unshift(x);
+    renderTelemetry();
+    try { x.result = await api(job.kind === 'fix' ? 'motec/fix' : 'motec/convert', { path: job.path }); x.state = 'done'; }
+    catch (e) { x.state = 'error'; x.error = e.message; }
+    renderTelemetry();
+  }
+  TEL.running = false;
+  renderTelemetry();
+}
+
+/* drag & drop: the page only sees a dropped file's name, so the files go to the window (WebView2), which answers with
+   their paths. Dropping anywhere works; files that aren't MoTeC logs or LMU recordings are refused. */
+function wireDrop() {
+  const hasFiles = e => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  let depth = 0;
+  const off = () => { depth = 0; document.body.classList.remove('dragging-files'); };
+  document.addEventListener('dragenter', e => { if (hasFiles(e)) { depth++; document.body.classList.add('dragging-files'); } });
+  document.addEventListener('dragleave', e => { if (hasFiles(e) && --depth <= 0) off(); });
+  document.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  document.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); off();
+    const files = [...e.dataTransfer.files];
+    const bad = files.filter(f => !telKind(f.name)), good = files.filter(f => telKind(f.name));
+    if (bad.length) toast((bad.length === 1 ? bad[0].name + ' is' : bad.length + ' files are') + ' not a MoTeC log (.ld) or an LMU recording (.duckdb).', 'error');
+    if (!good.length) return;
+    const wv = window.chrome && window.chrome.webview;
+    if (!wv || !wv.postMessageWithAdditionalObjects) { toast('Drag and drop works in the app window. Use the buttons on the Telemetry page.', 'error'); return; }
+    wv.postMessageWithAdditionalObjects('telemetry-files', good);
+  });
+  const wv = window.chrome && window.chrome.webview;
+  if (wv) wv.addEventListener('message', e => {
+    const d = e.data;
+    if (d && d.type === 'telemetry-files' && Array.isArray(d.paths) && d.paths.length) runTelemetry(d.paths);
+  });
 }
 
 /* one sound of Active Reset: default tone or an imported file */
@@ -1023,9 +1100,11 @@ function openModal(title, bodyEl, footEls) {
   const close = () => { root.replaceChildren(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
+  const feet = [footEls].flat().filter(Boolean);
+  if (feet.length === 1) feet.unshift(h('span'));   // one button: on the right, like every other dialog
   const modal = h('div', { class: 'modal' },
     h('div', { class: 'modal-head' }, h('span', null, title), h('button', { class: 'icon-btn', onclick: close, title: 'Close' }, ic('x'))),
-    h('div', { class: 'modal-body' }, bodyEl), h('div', { class: 'modal-foot' }, footEls));
+    h('div', { class: 'modal-body' }, bodyEl), h('div', { class: 'modal-foot' }, feet));
   const overlay = h('div', { class: 'overlay', onmousedown: e => { if (e.target === overlay) close(); } }, modal);
   root.replaceChildren(overlay);
   return close;
@@ -1122,6 +1201,7 @@ function wire() {
     b.addEventListener('click', () => setTab(b.dataset.tab));
   });
   renderHomeBtn();
+  wireDrop();
   fitZoom();
   window.addEventListener('resize', () => { clearTimeout(fitZoom.t); fitZoom.t = setTimeout(fitZoom, 80); });
   { const b = $('#sideCopyLog'); if (b) { b.prepend(ic('copy')); b.onclick = copySupportLog; } }

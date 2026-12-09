@@ -28,7 +28,7 @@ namespace LmuActiveReset.Reset;
 /// </summary>
 public static class MotecConvert
 {
-    public sealed record Lap(int Number, double Start, double Length, bool Full, string Source);
+    public sealed record Lap(int Number, double Start, double Length, bool Full, string Source, int LmuLap = 0);
 
     public sealed record Result(string Output, int Channels, double Duration, List<Lap> Laps, int Restores, int Splits,
         int Exact, int Estimated, bool LapRecord);
@@ -384,7 +384,8 @@ public static class MotecConvert
                 src = k >= 0 && linked[k] ? "LMU lap time" : marks[i].Source == "lap record" && marks[i + 1].Source == "lap record" ? "lap record" : "estimated";
                 if (src == "estimated") estimated++;
             }
-            laps.Add(new Lap(i + 1, marks[i].T, marks[i + 1].T - marks[i].T, full, src));
+            int at = Math.Clamp((int)Math.Ceiling(marks[i].T * 100) + 1, 0, n100 - 1);   // LMU's lap number just after the start
+            laps.Add(new Lap(i + 1, marks[i].T, marks[i + 1].T - marks[i].T, full, src, (int)Math.Round(lapNum[at] + 32760)));
         }
         AppInfo.Log($"MoTeC convert: {Path.GetFileName(path)} -> {Path.GetFileName(output)} - {chans.Count} channels, {span:0.0} s, " +
                     $"{cross.Count} line crossings ({exact} from the lap record), {restores.Count} restores, {splitTimes.Count} splits, " +

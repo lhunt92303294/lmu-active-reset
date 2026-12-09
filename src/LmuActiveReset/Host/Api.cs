@@ -45,7 +45,7 @@ public sealed class Api
                 {
                     ["output"] = r.Output, ["restores"] = r.Restores, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["splits"] = r.Splits, ["notes"] = r.Notes,
                     ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
-                        { ["n"] = l.Number, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
+                        { ["n"] = l.Number, ["lmu_lap"] = l.LmuLap, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
                 };
             }
             case "motec/convert":   // v0.17.0: an LMU telemetry recording (.duckdb) to a MoTeC log (.ld)
@@ -56,8 +56,15 @@ public sealed class Api
                     ["output"] = r.Output, ["channels"] = r.Channels, ["duration"] = r.Duration, ["restores"] = r.Restores,
                     ["splits"] = r.Splits, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["lap_record"] = r.LapRecord,
                     ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
-                        { ["n"] = l.Number, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
+                        { ["n"] = l.Number, ["lmu_lap"] = l.LmuLap, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
                 };
+            }
+            case "telemetry/reveal":   // v0.17.3: show a fixed or converted MoTeC file in Explorer
+            {
+                string f = Req(b, "path");
+                if (!File.Exists(f)) throw new UserError("That file is no longer there.");
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + Path.GetFullPath(f) + "\"") { UseShellExecute = true });
+                return Empty();
             }
             // ---------------------------------------------------------------- Active Reset
             case "reset/state": return _reset.View();

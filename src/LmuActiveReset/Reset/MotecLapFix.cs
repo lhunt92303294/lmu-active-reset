@@ -27,7 +27,7 @@ public static class MotecLapFix
         public short Shift, Mul, Scale, Dec;
     }
 
-    public sealed record Lap(int Number, double Start, double Length, string Source, bool Full);
+    public sealed record Lap(int Number, double Start, double Length, string Source, bool Full, int LmuLap = 0);
 
     public sealed record Result(string Output, List<Lap> Laps, int Restores, int Exact, int Estimated, int Splits, List<string> Notes);
 
@@ -176,7 +176,7 @@ public static class MotecLapFix
             BitConverter.TryWriteBytes(outBytes.AsSpan(c.Head + 8, 4), (uint)at);
             BitConverter.TryWriteBytes(outBytes.AsSpan(c.Head + 12, 4), (uint)want);
             double missing = (want - c.Count) / (double)c.Freq;
-            if (missing >= 0.5) notes.Add($"{c.Name} ended {missing:0.0} s before the rest of the log (the logger dropped samples), so MoTeC cut the laps after it. It was extended to the end; its data before is as the logger wrote it.");
+            if (want - c.Count > 1 && missing >= 0.5) notes.Add($"{c.Name} ended {missing:0.0} s before the rest of the log (the logger dropped samples), so MoTeC cut the laps after it. It was extended to the end; its data before is as the logger wrote it.");
         }
         if (extra.Count > 0) outBytes = [.. outBytes, .. extra];
 
@@ -196,7 +196,8 @@ public static class MotecLapFix
         for (int i = 0; i + 1 < marks.Count; i++)
         {
             bool full = marks[i].Kind == "line" && marks[i + 1].Kind == "line";
-            laps.Add(new Lap(i + 1, marks[i].T, marks[i + 1].T - marks[i].T, full ? marks[i + 1].Source : "", full));
+            int at = Math.Clamp((int)Math.Ceiling(marks[i].T * hz) + 5, 0, n - 1);   // LMU's lap number just after the start
+            laps.Add(new Lap(i + 1, marks[i].T, marks[i + 1].T - marks[i].T, full ? marks[i + 1].Source : "", full, (int)Math.Round(lap[at])));
         }
         AppInfo.Log($"MoTeC lap fix: {Path.GetFileName(path)} - {laps.Count(l => l.Full)} full laps, {restores} restores, " +
                     $"{exact} exact and {estimated} estimated line crossings, {splits} splits kept" +

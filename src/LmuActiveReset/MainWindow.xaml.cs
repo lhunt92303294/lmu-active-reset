@@ -109,6 +109,25 @@ public partial class MainWindow : Window
         core.NewWindowRequested += (_, a) => a.Handled = true;
 
         _host = new WebHost(core, Dispatcher);
+        // v0.17.3: files dropped on the Telemetry page. The page only sees a dropped file's name; it posts the files here and
+        // gets their paths back (only from the app's own page, only MoTeC logs and LMU recordings).
+        core.WebMessageReceived += (_, a) =>
+        {
+            try
+            {
+                if (!a.Source.StartsWith(WebHost.Origin, StringComparison.OrdinalIgnoreCase)) return;
+                string? msg = null;
+                try { msg = a.TryGetWebMessageAsString(); } catch (ArgumentException) { }
+                if (msg != "telemetry-files" || a.AdditionalObjects == null) return;
+                var paths = new List<string>();
+                foreach (var o in a.AdditionalObjects)
+                    if (o is CoreWebView2File f && !string.IsNullOrEmpty(f.Path)
+                        && (f.Path.EndsWith(".ld", StringComparison.OrdinalIgnoreCase) || f.Path.EndsWith(".duckdb", StringComparison.OrdinalIgnoreCase)))
+                        paths.Add(f.Path);
+                core.PostWebMessageAsJson(System.Text.Json.JsonSerializer.Serialize(new { type = "telemetry-files", paths }));
+            }
+            catch (Exception e) { AppInfo.Log("Dropped files: " + e.Message); }
+        };
         // the new setup is running: close (Active Reset detaches from LMU first), the setup waits for that
         _host.Updates.CloseApp = () => Dispatcher.BeginInvoke(() => Close());
         // wheel and button-box buttons for Active Reset (Raw Input, also while LMU is the active window)

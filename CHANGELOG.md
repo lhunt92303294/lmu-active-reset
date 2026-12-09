@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.17.3
+
+- **Telemetry page** (left side): the MoTeC lap fix and the LMU recording converter moved here from the Restore page.
+  Drag MoTeC logs (.ld) and LMU recordings (.duckdb) onto the window, several at once. The results stay on the page:
+  every full lap with LMU's lap number, where it starts in the log and its time, and Show in folder.
+- Dialogs: a single button sits on the right like everywhere else.
+- Narrow window: the icon-only sidebar shows the logo alone, the reset status as a dot and Copy log as an icon (they
+  were cut off or wrapped).
+- The lap fix no longer reports 1 Hz channels as ended early (their last part-second only).
+
 ## v0.17.2
 
 - **MoTeC lap fix - last laps cut short:** MoTeC ends a log where its fastest channel ends. The logger can drop

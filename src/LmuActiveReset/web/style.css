@@ -549,3 +549,41 @@ body { font-variant-numeric: tabular-nums; }
 .update-progress i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .3s; }
 .update-error { color: var(--bad) !important; }
 .update-notes { white-space: pre-wrap; max-height: 50vh; overflow: auto; line-height: 1.5; padding: 14px 18px; }
+
+/* ============================================================ v0.17.3: Telemetry page */
+.tel-drop { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; max-width: 1280px; border: 1.5px dashed var(--line2);
+  transition: border-color .12s, background .12s; }
+.tel-drop-icon { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--tint); color: var(--accent-text); }
+.tel-drop-icon .ic { width: 22px; height: 22px; }
+.tel-drop-text { flex: 1 1 260px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tel-drop-text b { font-size: 14.5px; }
+.tel-drop-text span { font-size: 12.5px; color: var(--muted); }
+.tel-drop-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+body.dragging-files .tel-drop { border-color: var(--accent); background: var(--tint); }
+body.dragging-files::after { content: ''; position: fixed; inset: 6px; border: 2px dashed var(--accent); border-radius: 14px; pointer-events: none; z-index: 60; }
+.tel-info { margin-top: 12px; }
+.tel-info .card .hint:first-of-type { margin-top: 8px; }
+.tel-note { max-width: 1280px; margin: 10px 2px 0; }
+.tel-results { margin-top: 14px; max-width: 1280px; }
+.tel-res { padding: 12px 0 4px; border-top: 1px solid var(--line); }
+.tel-results .card-title + .tel-res { border-top: 0; padding-top: 6px; }
+.tel-res-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.tel-res-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tel-sum { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.tel-laps { display: grid; grid-template-columns: minmax(110px, max-content) 1fr max-content; margin-top: 10px; font-size: 13px; }
+.tel-laps > span { padding: 5px 24px 5px 0; border-bottom: 1px solid var(--line); }
+.tel-laps > span:nth-child(3n) { padding-right: 0; }
+.tel-laps .th { font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--faint); padding-top: 0; }
+.tel-laps .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tel-res-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
+.tel-res-foot .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tel-info .card-title .muted.small, .tel-res-head .muted { text-transform: none; letter-spacing: 0; font-weight: 600; }
+
+/* v0.17.3: the narrow rail (icons only) - the logo alone, the reset badge as a dot on its icon, Copy log as an icon */
+@media (max-width: 1250px) {
+  .brand-text { display: none; }
+  .tab .rs-pill { position: absolute; top: 5px; right: 5px; margin: 0; height: auto; padding: 0; border: 0; background: transparent; font-size: 0; gap: 0; }
+  .tab .rs-pill::before { width: 8px; height: 8px; box-shadow: 0 0 0 2px var(--bg2); }
+  .side-log { font-size: 0; gap: 0; padding: 8px; justify-content: center; width: 40px; height: 36px; }
+  .side-log .ic { width: 17px; height: 17px; }
+}
