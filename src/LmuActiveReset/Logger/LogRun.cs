@@ -366,7 +366,10 @@ internal sealed class LogRun : IDisposable
             };
             if (c.Kind == ChannelKind.Int && (o.Max > 32000 || o.Min < -32000)) ld.Storage = Storage.Int32;
             // the session clock channels keep their milliseconds at any precision (the lap fix and lap analysis need them)
-            if (ld.Storage == Storage.Int16 && c.Name.EndsWith("Elapsed Time", StringComparison.Ordinal)) ld.Storage = Storage.Int32;
+            if (ld.Storage != Storage.Int32 && c.Name.EndsWith("Elapsed Time", StringComparison.Ordinal)) ld.Storage = Storage.Int32;
+            // a 32-bit float far from 0 with little variation (GPS Longitude around -135) loses its detail: scaled 32-bit instead
+            double maxAbs = Math.Max(Math.Abs(o.Min), Math.Abs(o.Max));
+            if (ld.Storage == Storage.Float32 && maxAbs * 1.2e-7 > (o.Max - o.Min) / 50_000) ld.Storage = Storage.Int32;
             ld.ChooseScale();
             if (c.Kind == ChannelKind.Int) { ld.Dec = 0; ld.Mul = 1; ld.Shift = 0; }
             if (c.Name == "Lap Number") { ld.Storage = Storage.Int16; ld.Shift = 32760; }   // as the team's logs store it
