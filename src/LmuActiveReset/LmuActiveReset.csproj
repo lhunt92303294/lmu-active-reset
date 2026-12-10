@@ -24,6 +24,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- ImplicitUsings adds System.Windows.Forms-free WPF usings; keep the names below unambiguous -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- v0.19.0: the telemetry logger reads LMU's shared memory through pointers -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- v0.15.2: the release build passes -p:ExtrasKey=... (from a repository secret) for the build pack file that comes

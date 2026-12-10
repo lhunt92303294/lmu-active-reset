@@ -1,0 +1,22 @@
+name: logger-test
+on:
+  push:
+    branches: [logger-test]
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run
+        shell: pwsh
+        run: dotnet run --project tests/LoggerTest -c Release -- out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logger-test
+          path: out/
+          retention-days: 3

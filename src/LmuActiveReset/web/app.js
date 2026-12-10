@@ -59,6 +59,7 @@ const ICONS = {
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   play: '<polygon points="7 4 19 12 7 20 7 4"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  rec: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
   chart: '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>',
   doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
 };
@@ -197,6 +198,7 @@ function setTab(t) {
 }
 function renderPane(t) {
   if (t === 'reset-telemetry') { renderTelemetry(); return; }   // needs nothing from the reset state
+  if (t === 'reset-logger') { renderLogger(); loggerRefresh(); return; }
   if (t === 'reset-updates') { renderUpdates(); return; }
   if (t === 'reset-settings') { if (!RS) resetRefresh(); renderSettingsGeneral(); return; }
   if (t.startsWith('reset-') && !RS) { resetRefresh(); return; }
@@ -884,6 +886,130 @@ async function runTelemetry(paths) {
   renderTelemetry();
 }
 
+/* ------------------------------------------------------------------ v0.19.0: Logger page
+   The app's own telemetry logger: every run in LMU becomes a MoTeC log with the channel names of the team's logs. */
+let LG = null;
+const LGT = { at: 0, busy: false };
+const LG_RATES = [[1, 'Minimum'], [2, 'Low'], [3, 'Normal'], [4, 'High'], [5, 'Full']];
+const LG_PREC = [[1, 'Normal'], [2, 'Precise'], [3, 'High range']];
+const LG_CAPTURE = ['Every time I get in the car', 'The car moved', 'The car left the pits', 'A timed lap was started', 'A timed lap was completed'];
+const LG_MODS = ['No modifier', 'Shift', 'Ctrl', 'Alt'];
+const lgKeyText = s => (s.modifier ? LG_MODS[s.modifier] + '+' : '') + s.key;
+
+async function loggerRefresh() {
+  if (LGT.busy) return;
+  LGT.busy = true;
+  try { LG = await api('logger/state'); LGT.at = Date.now(); } catch (e) { /* the badge keeps its last state */ }
+  LGT.busy = false;
+  renderLoggerBadge();
+  if (UI.tab === 'reset-logger') renderLogger();
+}
+async function loggerSet(patch) {
+  try { LG = await api('logger/settings', patch); LGT.at = Date.now(); } catch (e) { toast(e.message, 'error'); }
+  renderLoggerBadge();
+  renderLogger(true);
+}
+function renderLoggerBadge() {
+  const b = $('#loggerBadge');
+  if (!b || !LG) return;
+  const [label, cls] = LG.state === 'logging' ? ['Rec', 'ok'] : LG.state === 'off' ? ['Off', 'idle'] : ['On', 'warn'];
+  b.textContent = label; b.className = 'rs-pill ' + cls;
+  b.title = LG.state === 'logging' ? 'Logging this run' : LG.state === 'off' ? 'Logging is off' : 'Logging is on: waiting for a run';
+}
+function fmtDur(v) { v = Math.round(v); const hh = Math.floor(v / 3600), m = Math.floor(v % 3600 / 60), sec = v % 60; return (hh ? hh + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0'); }
+
+function renderLogger(force) {
+  const pane = $('#pane-reset-logger');
+  if (!pane) return;
+  // don't redraw under the cursor of a text field the user is typing in
+  const ae = document.activeElement;
+  if (!force && pane.contains(ae) && ((ae.tagName === 'INPUT' && ae.type === 'text') || ae.tagName === 'SELECT')) return;
+  const keep = pane.scrollTop;
+  const head = h('div', { class: 'pane-head' }, h('h2', null, 'Logger'),
+    h('p', { class: 'lead' }, 'Logs every run in Le Mans Ultimate as a MoTeC file (.ld with its .ldx), with the same channel names as the team\'s logs. ',
+      'Laps start exactly where LMU timed them, and every restore ends a lap.'));
+  if (!LG) { put(pane, head, h('p', { class: 'muted' }, 'Loading…')); return; }
+  const s = LG.settings, on = s.enabled;
+  const status = {
+    off: ['Logging is off', `Switch it on here, or press ${lgKeyText(s)} while LMU is running.`],
+    waiting: ['Waiting for Le Mans Ultimate', 'A run is logged as soon as you drive.'],
+    ready: ['Ready', 'A run is logged as soon as you drive.' + (LG.frame_rate ? ` LMU sends ${LG.frame_rate} frames a second.` : '')],
+    logging: ['Logging', LG.run ? [LG.run.track, LG.run.vehicle, LG.run.session].filter(Boolean).join(' · ') + ` · ${fmtDur(LG.run.duration)} · ${LG.run.laps} lap${LG.run.laps === 1 ? '' : 's'}` : ''],
+  }[LG.state] || [LG.state, ''];
+  const seg = (items, value, onpick, disabled) => h('div', { class: 'seg' }, items.map(([v, label]) =>
+    h('button', { class: v === value ? 'on' : '', disabled, onclick: () => { if (v !== value) onpick(v); } }, label)));
+  const folderRow = h('div', { class: 'lg-folder' },
+    h('span', { class: 'lg-path', title: LG.folder }, LG.folder),
+    h('div', { class: 'rs-actions' },
+      ibtn('btn small', 'folder', 'Change…', async () => {
+        const p = await browse({ mode: 'folder', title: 'Choose the folder for the logs', start: LG.folder });
+        if (p) loggerSet({ folder: p });
+      }),
+      s.folder ? h('button', { class: 'btn small', onclick: () => loggerSet({ folder: '' }) }, 'Default') : null,
+      ibtn('btn small', 'external', 'Open', () => api('logger/folder', {}).catch(e => toast(e.message, 'error')))));
+  const nameInput = h('input', { type: 'text', value: s.filename, spellcheck: 'false',
+    onchange: e => loggerSet({ filename: e.target.value }), onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } });
+  const keyInput = h('input', { type: 'text', class: 'lg-key', value: s.key, maxlength: 1, spellcheck: 'false',
+    onchange: e => { const k = e.target.value.trim().toUpperCase(); if (/^[A-Z0-9]$/.test(k)) loggerSet({ key: k }); else { toast('Use one letter or digit.', 'error'); e.target.value = s.key; } } });
+  const groupRow = g => {
+    const v = s.groups[g.id] ?? 3;
+    const items = g.base ? LG_PREC : [[0, 'Off'], ...LG_PREC];
+    return h('div', { class: 'lg-group' + (v ? '' : ' off') },
+      h('div', { class: 'lg-group-name' }, h('b', null, g.id.replace('_', ' ')), h('span', { class: 'muted small' }, g.about)),
+      h('span', { class: 'muted small lg-group-n' }, `${g.channels} ch · ${g.max_rate} Hz`),
+      seg(items, v, nv => loggerSet({ groups: { [g.id]: nv } })));
+  };
+  put(pane, head,
+    h('section', { class: 'card ov-main' + (LG.state === 'logging' ? ' on' : '') },
+      h('div', { class: 'ov-main-text' },
+        h('b', null, status[0], LG.building ? h('span', { class: 'rs-pill wait lg-building' }, 'Writing the log…') : null),
+        h('span', { class: 'muted small' }, status[1]),
+        LG.problem ? h('span', { class: 'small bad' }, LG.problem) : null,
+        LG.note ? h('span', { class: 'muted small' }, LG.note) : null),
+      rsSwitch(on, v => loggerSet({ enabled: v }), 'Log telemetry')),
+    h('div', { class: 'rs-grid two' },
+      h('section', { class: 'card' },
+        h('div', { class: 'card-title' }, h('span', null, 'Recording')),
+        h('div', { class: 'lg-field' }, h('span', null, 'Data rate'), seg(LG_RATES, s.data_rate, v => loggerSet({ data_rate: v })),
+          h('p', { class: 'hint' }, s.data_rate === 5 ? 'Full: every channel at its full rate (100 Hz, force feedback at 400 Hz).'
+            : 'Channels are logged at different rates, as the team\'s logs do at this setting. Full logs every channel at its full rate.')),
+        h('div', { class: 'lg-field' }, h('span', null, 'Keep a log when'),
+          h('select', { onchange: e => loggerSet({ capture: parseInt(e.target.value, 10) }) },
+            LG_CAPTURE.map((t, i) => h('option', { value: i, selected: i === s.capture }, t)))),
+        h('div', { class: 'lg-field' }, h('span', null, 'Logging on / off key'),
+          h('div', { class: 'lg-keyrow' },
+            h('select', { onchange: e => loggerSet({ modifier: parseInt(e.target.value, 10) }) },
+              LG_MODS.map((t, i) => h('option', { value: i, selected: i === s.modifier }, t))),
+            h('span', { class: 'muted' }, '+'), keyInput),
+          h('p', { class: 'hint' }, `Press ${lgKeyText(s)} while LMU is running to switch logging on or off.`)),
+        rsSwitch(s.sounds, v => loggerSet({ sounds: v }), 'Sounds (logging on / off, log written)')),
+      h('section', { class: 'card' },
+        h('div', { class: 'card-title' }, h('span', null, 'Files')),
+        h('div', { class: 'lg-field' }, h('span', null, 'Folder'), folderRow),
+        rsSwitch(s.class_subfolder, v => loggerSet({ class_subfolder: v }), 'A subfolder per car class'),
+        rsSwitch(s.track_subfolder, v => loggerSet({ track_subfolder: v }), 'A subfolder per track'),
+        h('div', { class: 'lg-field' }, h('span', null, 'File name'), nameInput,
+          h('p', { class: 'hint' }, 'Tokens: <date> <time> <track> <session> <vehicle> <driver>')),
+        rsSwitch(s.local_time, v => loggerSet({ local_time: v }), 'Log time in local time (otherwise UTC)'))),
+    h('section', { class: 'card lg-channels' },
+      h('div', { class: 'card-title' }, h('span', null, 'Channels'),
+        h('button', { class: 'btn small', onclick: () => loggerSet({ groups: Object.fromEntries(LG.groups.map(g => [g.id, 3])) }) }, 'All on, high range')),
+      h('p', { class: 'hint' }, 'Base channels are always logged; the extra channels can be switched off. Normal keeps files small, Precise and High range ',
+        'keep more detail (bigger files).'),
+      h('div', { class: 'lg-sub' }, 'Base channels'), LG.groups.filter(g => g.base).map(groupRow),
+      h('div', { class: 'lg-sub' }, 'Extra channels'), LG.groups.filter(g => !g.base).map(groupRow)),
+    h('section', { class: 'card tel-results' },
+      h('div', { class: 'card-title' }, h('span', null, 'Logs of this session')),
+      LG.recent.length ? LG.recent.map(r => h('div', { class: 'tel-res' },
+        h('div', { class: 'tel-res-head' }, h('b', { title: r.path }, r.name), h('span', { class: 'muted small' }, fmtBytes(r.bytes))),
+        h('p', { class: 'tel-sum' }, [r.track, r.vehicle, r.session].filter(Boolean).join(' · ') + ` · ${fmtDur(r.duration)} · ${r.laps} lap${r.laps === 1 ? '' : 's'}`
+          + (r.fastest ? ` · fastest ${r.fastest}` : '') + ` · ${r.channels} channels`),
+        h('div', { class: 'tel-res-foot' }, h('span', { class: 'muted small' }, r.start),
+          ibtn('btn small', 'folder', 'Show in folder', () => api('telemetry/reveal', { path: r.path }).catch(e => toast(e.message, 'error'))))))
+        : h('p', { class: 'hint' }, 'No logs yet since the app started. They are saved in the folder above.')));
+  pane.scrollTop = keep;
+}
+
 /* drag & drop: the page only sees a dropped file's name, so the files go to the window (WebView2), which answers with
    their paths. Dropping anywhere works; files that aren't MoTeC logs or LMU recordings are refused. */
 function wireDrop() {
@@ -1322,6 +1448,8 @@ function wire() {
   finishSplash();
   setInterval(() => api('ping').catch(() => {}), 5000);
   setInterval(() => { if (!document.hidden) resetRefresh(); }, 500);
+  loggerRefresh();
+  setInterval(() => { if (!document.hidden && (UI.tab === 'reset-logger' || Date.now() - LGT.at > 5000)) loggerRefresh(); }, 1000);
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) api('ping').catch(() => {}); });
   // tell the app that the page was closed (only used when it runs in a normal browser tab)

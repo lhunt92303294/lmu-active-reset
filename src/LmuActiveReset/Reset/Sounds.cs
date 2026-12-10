@@ -46,32 +46,45 @@ public static class Sounds
         lock (Lock)
         {
             if (ToneCache.TryGetValue(name, out var b)) return b;
-            const int rate = 22050;
-            var samples = new List<byte>();
-            foreach (var (freq, dur) in Tones[name])
-            {
-                int count = (int)(rate * dur);
-                for (int i = 0; i < count; i++)
-                {
-                    double env = Math.Min(1, Math.Min(i / (rate * 0.01), (count - 1 - i) / (rate * 0.02)));
-                    short v = (short)(6500 * env * Math.Sin(2 * Math.PI * freq * i / rate));
-                    samples.Add((byte)(v & 0xFF));
-                    samples.Add((byte)((v >> 8) & 0xFF));
-                }
-                samples.AddRange(new byte[2 * (int)(rate * 0.035)]);
-            }
-            using var ms = new MemoryStream();
-            using (var w = new BinaryWriter(ms, System.Text.Encoding.ASCII, true))
-            {
-                w.Write("RIFF"u8.ToArray()); w.Write(36 + samples.Count); w.Write("WAVE"u8.ToArray());
-                w.Write("fmt "u8.ToArray()); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2);
-                w.Write((short)2); w.Write((short)16);
-                w.Write("data"u8.ToArray()); w.Write(samples.Count); w.Write(samples.ToArray());
-            }
-            b = ms.ToArray();
+            b = BuildTones(Tones[name]);
             ToneCache[name] = b;
             return b;
         }
+    }
+
+    /// <summary>A 16-bit mono WAV of a few tones (frequency in Hz, length in seconds).</summary>
+    private static byte[] BuildTones((double Freq, double Dur)[] tones)
+    {
+        const int rate = 22050;
+        var samples = new List<byte>();
+        foreach (var (freq, dur) in tones)
+        {
+            int count = (int)(rate * dur);
+            for (int i = 0; i < count; i++)
+            {
+                double env = Math.Min(1, Math.Min(i / (rate * 0.01), (count - 1 - i) / (rate * 0.02)));
+                short v = (short)(6500 * env * Math.Sin(2 * Math.PI * freq * i / rate));
+                samples.Add((byte)(v & 0xFF));
+                samples.Add((byte)((v >> 8) & 0xFF));
+            }
+            samples.AddRange(new byte[2 * (int)(rate * 0.035)]);
+        }
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms, System.Text.Encoding.ASCII, true))
+        {
+            w.Write("RIFF"u8.ToArray()); w.Write(36 + samples.Count); w.Write("WAVE"u8.ToArray());
+            w.Write("fmt "u8.ToArray()); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2);
+            w.Write((short)2); w.Write((short)16);
+            w.Write("data"u8.ToArray()); w.Write(samples.Count); w.Write(samples.ToArray());
+        }
+        return ms.ToArray();
+    }
+
+    /// <summary>v0.19.0: plays a few tones (the telemetry logger's on / off / log written / error sounds).</summary>
+    public static void PlayTones((double Freq, double Dur)[] tones)
+    {
+        try { new SoundPlayer(new MemoryStream(BuildTones(tones))).PlaySync(); }
+        catch (Exception e) { AppInfo.Log("Sound: " + e.Message); }
     }
 
     /// <summary>The WAV bytes that are played for this event: the custom sound when one is set, otherwise the default tone,
