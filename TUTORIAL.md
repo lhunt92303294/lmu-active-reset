@@ -1,4 +1,4 @@
-# LMU Active Reset v0.18.0 – Tutorial
+# LMU Active Reset v0.18.1 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -276,8 +276,9 @@ The results (laps with LMU's lap number, where they start in the log, and their 
   workbooks for LMU recordings use (Engine RPM, Throttle Pos, Tyre Temp Inner FL, Susp Pos FL, ...) and a lap at every
   line crossing. The file is saved in `Documents\MoTeC` (or next to the recording) with the recording's name. Convert
   after the session: LMU keeps the file open while it records.
-- The lap fix uses LMU's lap start times, which the app keeps while it runs. With the app running during the session
-  every lap start is exact; without it, laps LMU did not time (invalid laps) are within 0.02 s.
+- The lap fix uses LMU's lap start times: from the log itself when the logger records Lap Start Elapsed Time to the
+  millisecond, else the ones the app keeps while it runs. Either way every lap start is exact; with neither, laps LMU
+  did not time (invalid laps) are within 0.02 s.
 
 ---
 

@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.18.1
+
+- **MoTeC lap fix:** works on logs whose channels are recorded at different rates (for example Lap Distance at 5 Hz
+  and the lap channels at 50 Hz). Before, such a log was refused and its laps stayed as the logger marked them, which
+  after restores can be ten seconds or more off.
+- **MoTeC lap fix:** line crossings are placed at LMU's own lap start time from the log's Lap Start Elapsed Time
+  channel when the logger writes it to the millisecond, so the laps in i2 match LMU's lap times. The logger's own
+  beacons, the app's lap record and the estimate are used where it doesn't.
+
 ## v0.18.0
 
 - **Updates page** (left menu, under Copy log for help): check for updates, the switch for the automatic check, and

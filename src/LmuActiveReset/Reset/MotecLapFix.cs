@@ -9,8 +9,9 @@ namespace LmuActiveReset.Reset;
 /// of the log's "Beacon" channel; after a restore the logger writes them late (seconds into the next lap) or not at all,
 /// so full laps show cut. This rewrites the Beacon channel of a copy of the file:
 /// <list type="bullet">
-/// <item>a lap beacon at every line crossing, at LMU's own lap start time - from the app's lap record
-/// (<see cref="LapRecord"/>), else the logger's own on-time beacon, else estimated from the Lap Number channel;</item>
+/// <item>a lap beacon at every line crossing, at LMU's own lap start time - from the log's Lap Start Elapsed Time
+/// channel, else the logger's own beacon, else the app's lap record (<see cref="LapRecord"/>), else estimated from the
+/// Lap Number channel;</item>
 /// <item>a lap beacon at every restore, so an attempt cut short by a restore is a lap of its own;</item>
 /// <item>the logger's own split beacons that came on time.</item>
 /// </list>
@@ -48,13 +49,21 @@ public static class MotecLapFix
         var lapC = Need("Lap Number");
         var distC = Need("Lap Distance");
         var beaconC = Need("Beacon");
-        if (beaconC.Type != 2 || beaconC.Freq <= 0 || lapC.Freq <= 0 || etC.Freq != lapC.Freq || distC.Freq != lapC.Freq)
+        if (beaconC.Type != 2 || beaconC.Freq <= 0 || lapC.Freq <= 0 || etC.Freq <= 0 || distC.Freq <= 0)
             throw new UserError("This MoTeC log's channels don't have the layout this fix knows.");
-        var sec = chans.FirstOrDefault(c => c.Name == "Current Sector");
+        var sec = chans.FirstOrDefault(c => c.Name == "Current Sector" && c.Freq > 0);
+        var lseC = chans.FirstOrDefault(c => c.Name == "Lap Start Elapsed Time" && c.Freq > 0);
 
+        // v0.18.1: loggers can record these channels at different rates (Lap Distance at 5 Hz, the lap channels at
+        // 50 Hz), so all of them are taken onto the Lap Number's samples
         double hz = lapC.Freq;
-        double[] et = Values(f, etC), lap = Values(f, lapC), dist = Values(f, distC);
-        double[]? sector = sec != null && sec.Freq == lapC.Freq ? Values(f, sec) : null;
+        double[] lap = Values(f, lapC);
+        double[] et = OnLap(Values(f, etC), etC.Freq, hz, hold: false);
+        double[] dist = OnLap(Values(f, distC), distC.Freq, hz, hold: true);
+        double[]? sector = sec != null ? OnLap(Values(f, sec), sec.Freq, hz, hold: true) : null;
+        // LMU's own lap start time (session clock) - used when the logger wrote it to the millisecond (some write whole seconds)
+        double[]? lse = lseC != null && (lseC.TypeA == 0x07 || Math.Abs((double)lseC.Mul / (lseC.Scale == 0 ? 1 : lseC.Scale) * Math.Pow(10, -lseC.Dec)) <= 0.001)
+            ? OnLap(Values(f, lseC), lseC.Freq, hz, hold: true) : null;
         int n = Math.Min(et.Length, Math.Min(lap.Length, dist.Length));
         if (n < hz * 10) throw new UserError("This MoTeC log is too short.");
         short[] beacon = new short[beaconC.Count];
@@ -105,8 +114,15 @@ public static class MotecLapFix
             {
                 double guess = (i + 1) / hz;   // the lap number changes on the first telemetry update after the line
                 double? t = null; string source = "";
+                // 0. v0.18.1: LMU's lap start time in the log's Lap Start Elapsed Time channel, mapped onto the log's time.
+                // The logger's own beacons are 0-20 ms off it, so laps between them can be off by that much.
+                if (lse is { Length: > 0 })
+                {
+                    double v = lse[Math.Min(lse.Length - 1, i + 1 + (int)(hz * 0.2))];
+                    if (v >= et[i + 1] - 0.5 && v <= et[i + 1] + 0.02 && LogTime(et, i + 1, v, hz) is { } lt) { t = lt; source = "LMU lap start"; }
+                }
                 // 1. the logger's own beacon, if it came on time (its time is LMU's lap start)
-                var o = own.Where(p => p.Id == LapId && p.T <= guess + 0.01 && p.T >= guess - 0.3 && p.Sample / bhz - guess < 0.5 && guess - p.Sample / bhz < 1)
+                var o = t != null ? (double?)null : own.Where(p => p.Id == LapId && p.T <= guess + 0.01 && p.T >= guess - 0.3 && p.Sample / bhz - guess < 0.5 && guess - p.Sample / bhz < 1)
                            .OrderBy(p => Math.Abs(p.T - guess)).Select(p => (double?)p.T).FirstOrDefault();
                 if (o != null) { t = o; source = "logger"; }
                 // 2. the logger's beacon that came late: its milliseconds are still those of the crossing (taken in order)
@@ -260,6 +276,24 @@ public static class MotecLapFix
         for (int j = Math.Max(0, i - window); j < Math.Min(n - 1, i + window); j++)
             if (dist[j] > length - 300 && dist[j + 1] < 300 && dist[j] - dist[j + 1] > 1000) return true;
         return false;
+    }
+
+    /// <summary>
+    /// v0.18.1: a channel recorded at another rate, on the samples of a channel at <paramref name="hz"/>: held (steps such as
+    /// a lap distance jump stay one step) or interpolated (the session clock).
+    /// </summary>
+    private static double[] OnLap(double[] v, double freq, double hz, bool hold)
+    {
+        if (freq == hz || v.Length == 0) return v;
+        int m = (int)Math.Floor(v.Length * hz / freq + 1e-9);
+        var r = new double[m];
+        for (int i = 0; i < m; i++)
+        {
+            double x = i * freq / hz;
+            int j = Math.Min(v.Length - 1, (int)Math.Floor(x + 1e-9));
+            r[i] = hold || j + 1 >= v.Length ? v[j] : v[j] + (v[j + 1] - v[j]) * (x - j);
+        }
+        return r;
     }
 
     /// <summary>The log time of a session-clock moment, interpolated on the Session Elapsed Time channel near sample i.</summary>
