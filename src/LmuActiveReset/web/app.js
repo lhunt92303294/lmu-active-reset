@@ -100,7 +100,7 @@ function fmtT(sec) {
 
 /* ------------------------------------------------------------------ state */
 let S = null;                     // app name, version and theme (api 'state'); everything about resets is in RS
-const UI = { section: 'reset', tab: 'reset-home', resetTab: 'reset-home', settingsTab: 'settings-general' };
+const UI = { section: 'reset', tab: 'reset-home', resetTab: 'reset-home' };
 
 async function refresh() {
   S = await api('state');
@@ -112,8 +112,17 @@ async function refresh() {
 let updateHidden = '';                 // "Later" hides the card for that version until the app restarts
 let updatePoll = null;
 const fmtMB = n => (n / 1048576).toFixed(1) + ' MB';
+/* release notes (GitHub Markdown, light): **bold** and `code`; the line about downloading the setup is left out */
+function notesView(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').filter(l => !/^\s*\*\*Install:\*\*/.test(l));
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  if (!lines.length) return 'No release notes.';
+  return lines.map((l, i) => [l.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map(part =>
+    /^\*\*[^*]+\*\*$/.test(part) ? h('b', null, part.slice(2, -2)) : /^`[^`]+`$/.test(part) ? h('code', null, part.slice(1, -1)) : part),
+    i < lines.length - 1 ? '\n' : '']);
+}
 function showNotes(u) {
-  openModal('What\'s new in ' + u.version, h('div', { class: 'update-notes' }, u.notes || 'No release notes.'),
+  openModal('What\'s new in ' + u.version, h('div', { class: 'update-notes' }, notesView(u.notes)),
     [h('button', { class: 'btn primary', onclick: () => { $('#modal-root').replaceChildren(); installUpdate(); } }, ic('download'), 'Install update')]);
 }
 async function installUpdate() {
@@ -129,7 +138,8 @@ function renderUpdate(u) {
   const busy = u.status === 'downloading' || u.status === 'starting' || u.status === 'checking';
   clearTimeout(updatePoll);
   updatePoll = setTimeout(pollUpdate, busy ? 400 : 60000);
-  if (UI.tab === 'settings-about' && $('#pane-settings-about').childElementCount) renderSettingsAbout();
+  if (UI.tab === 'reset-updates') renderUpdates();
+  { const b = $('#updateBadge'); if (b) b.hidden = u.status !== 'available'; }
   const show = (u.status === 'available' && updateHidden !== u.version) || u.status === 'downloading' || u.status === 'starting';
   bar.hidden = !show;
   if (!show) return;
@@ -180,40 +190,29 @@ function renderChrome() {
 /* ------------------------------------------------------------------ tabs */
 function setTab(t) {
   UI.tab = t;
-  if (t.startsWith('reset-')) UI.resetTab = t; else if (t.startsWith('settings-')) UI.settingsTab = t;
+  if (t.startsWith('reset-')) UI.resetTab = t;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + t));
   if (S) renderPane(t);
 }
 function renderPane(t) {
   if (t === 'reset-telemetry') { renderTelemetry(); return; }   // needs nothing from the reset state
+  if (t === 'reset-updates') { renderUpdates(); return; }
+  if (t === 'reset-settings') { if (!RS) resetRefresh(); renderSettingsGeneral(); return; }
   if (t.startsWith('reset-') && !RS) { resetRefresh(); return; }
-  if (t === 'settings-general' && !RS) resetRefresh();
   ({ 'reset-home': renderResetHome, 'reset-log': renderResetLog, 'reset-controls': renderResetControls, 'reset-restore': renderResetRestore,
-     'reset-saved': renderResetSaved, 'reset-setup': renderResetSetup, 'reset-overlay': renderResetOverlay,
-     'settings-general': renderSettingsGeneral, 'settings-about': renderSettingsAbout })[t]();
+     'reset-saved': renderResetSaved, 'reset-setup': renderResetSetup, 'reset-overlay': renderResetOverlay })[t]();
 }
 
-/* ------------------------------------------------------------------ two sections: Active Reset and Settings */
-const SECTIONS = {
-  reset: { title: 'Active Reset', nav: '#resetTabs', first: () => UI.resetTab || 'reset-home' },
-  settings: { title: 'Settings', nav: '#settingsTabs', first: () => UI.settingsTab || 'settings-general' },
-};
-/* the button under the logo switches between Active Reset and Settings */
-function renderHomeBtn() {
-  const b = $('#homeBtn');
-  if (UI.section === 'settings') { withIcon(b, 'undo', 'Back to Active Reset'); b.title = ''; }
-  else { withIcon(b, 'gear', 'Settings'); b.title = 'Settings and About'; }
-}
+/* ------------------------------------------------------------------ the menu (v0.18.0: Updates and Settings are tabs at its bottom) */
+const SECTIONS = { reset: { title: 'Active Reset', nav: '#resetTabs', first: () => UI.resetTab || 'reset-home' } };
 function setSection(sec) {
-  UI.section = SECTIONS[sec] ? sec : 'reset';
-  renderHomeBtn();
+  UI.section = 'reset';
   document.body.dataset.section = UI.section;
   fitZoom();
-  for (const [k, v] of Object.entries(SECTIONS)) $(v.nav).hidden = k !== UI.section;
-  $('#sectionTitle').textContent = SECTIONS[UI.section].title;
+  $('#sectionTitle').textContent = SECTIONS.reset.title;
   rsSig = ''; resetRefresh();
-  setTab(SECTIONS[UI.section].first());
+  setTab(SECTIONS.reset.first());
   renderChrome();
 }
 
@@ -227,7 +226,10 @@ function renderSettingsGeneral() {
     if (theme !== value) $('#themeBtn').click();
     setTimeout(renderSettingsGeneral, 30);
   } }, ic(icon), label);
-  put($('#pane-settings-general'),
+  const pane = $('#pane-reset-settings');
+  if (!pane || !S) return;
+  const keep = pane.scrollTop;
+  put(pane,
     h('div', { class: 'pane-head' }, h('h2', null, 'Settings'), h('p', { class: 'lead' }, 'Settings for the whole app. The Active Reset options are on their own pages.')),
     h('div', { class: 'rs-grid two' },
       h('section', { class: 'card' },
@@ -243,13 +245,7 @@ function renderSettingsGeneral() {
         h('label', { class: 'switch-row' },
           h('input', { type: 'checkbox', checked: splashOn, onchange: e => { try { localStorage.setItem('ar.splash', e.target.checked ? 'on' : 'off'); } catch (er) { /* ignore */ } } }),
           h('i', { class: 'switch' }), h('span', null, 'Show the start animation')),
-        h('label', { class: 'switch-row' },
-          h('input', { type: 'checkbox', checked: S.settings.update_check !== false, onchange: async e => {
-            S.settings.update_check = e.target.checked;
-            try { await api('settings', { update_check: e.target.checked }); } catch (er) { /* ignore */ }
-            setTimeout(pollUpdate, 1500);
-          } }),
-          h('i', { class: 'switch' }), h('span', null, 'Check for updates automatically'))),
+        h('p', { class: 'hint' }, 'Updates and the version history are on the Updates page.')),
       h('section', { class: 'card' },
         h('div', { class: 'card-title' }, h('span', null, 'Le Mans Ultimate folder'),
           set ? h('span', { class: 'rs-pill ' + (set.lmu_folder_ok ? 'ok' : 'warn') }, set.lmu_folder_ok ? 'Found' : 'Not found') : null),
@@ -263,7 +259,9 @@ function renderSettingsGeneral() {
         h('p', null, 'Something not working? Press ', h('b', null, 'Copy log'), ' and send it to whoever helps you. It contains the app ',
           'and Windows version, the Active Reset status and the latest log lines - your Windows user name is left out.'),
         h('div', { class: 'rs-actions' }, supportButton(),
-          h('button', { class: 'btn', onclick: () => api('support/reveal', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Show log file')))));
+          h('button', { class: 'btn', onclick: () => api('support/reveal', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Show log file')))),
+    aboutCard());
+  pane.scrollTop = keep;
 }
 
 function updateText(u) {
@@ -280,23 +278,109 @@ const DISCLAIMER = () => (S.app || 'LMU Active Reset') + ' is a fan-made tool. I
   'Studio 397, Le Mans Ultimate, the ACO or the FIA World Endurance Championship. All trademarks belong to their owners.';
 const CREDITS = 'Active Reset uses the reset module of Sector by illandiii and, on other LMU builds, the reset engine of Inactive Reset by Kyraws (both MIT licence).';
 
-function renderSettingsAbout() {
-  put($('#pane-settings-about'),
-    h('div', { class: 'pane-head' }, h('h2', null, 'About')),
-    h('section', { class: 'card about-card' },
-      h('div', { class: 'about' },
-        h('img', { src: '/logo.png', alt: '', class: 'about-logo' }),
-        h('div', null,
-          h('h3', null, S.app || 'LMU Active Reset'),
-          h('p', { class: 'muted' }, 'Version ' + S.version + ' · Active Reset for Le Mans Ultimate.'),
-          h('p', null, CREDITS),
-          h('div', { class: 'about-btns' },
-            h('button', { class: 'btn', onclick: () => $('#versionChip').click() }, ic('doc'), 'Licences & error log'),
-            h('button', { class: 'btn', disabled: !!(S.update && ['checking', 'downloading', 'starting'].includes(S.update.status)),
-              onclick: async () => { try { const u = await api('update/check', {}); S.update = u; renderUpdate(u); } catch (e) { toast(e.message, 'error'); } } },
-              ic('refresh'), 'Check for updates')),
-          h('p', { class: 'muted small' }, updateText(S.update)),
-          h('p', { class: 'disclaimer' }, DISCLAIMER())))));
+/* the About card at the bottom of the Settings page */
+function aboutCard() {
+  return h('section', { class: 'card about-card', style: { marginTop: '12px' } },
+    h('div', { class: 'about' },
+      h('img', { src: '/logo.png', alt: '', class: 'about-logo' }),
+      h('div', null,
+        h('h3', null, S.app || 'LMU Active Reset'),
+        h('p', { class: 'muted' }, 'Version ' + S.version + ' · Active Reset for Le Mans Ultimate.'),
+        h('p', null, CREDITS),
+        h('div', { class: 'about-btns' },
+          h('button', { class: 'btn', onclick: () => $('#versionChip').click() }, ic('doc'), 'Licences & error log'),
+          h('button', { class: 'btn', onclick: () => setTab('reset-updates') }, ic('refresh'), 'Updates')),
+        h('p', { class: 'disclaimer' }, DISCLAIMER()))));
+}
+
+/* ------------------------------------------------------------------ v0.18.0: Updates page - check, version history, any version */
+const UPD = { list: null, loading: false, error: '', open: new Set() };
+async function loadReleases(force) {
+  UPD.loading = true; UPD.error = '';
+  renderUpdates();
+  try { UPD.list = (await api('update/releases', { force: !!force })).releases || []; }
+  catch (e) { UPD.error = e.message; }
+  UPD.loading = false;
+  renderUpdates();
+}
+function fmtDay(d) {
+  const t = Date.parse(d + 'T12:00:00Z');
+  return isNaN(t) ? d : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function renderUpdates() {
+  const pane = $('#pane-reset-updates');
+  if (!pane || !S) return;
+  if (!UPD.list && !UPD.loading && !UPD.error) { loadReleases(false); return; }
+  const u = S.update || {};
+  const busy = ['checking', 'downloading', 'starting'].includes(u.status);
+  const installing = u.status === 'downloading' || u.status === 'starting';
+  const pct = u.size > 0 ? Math.min(100, Math.round(100 * u.done / u.size)) : 0;
+  const keep = pane.scrollTop;
+  put(pane,
+    h('div', { class: 'pane-head' }, h('h2', null, 'Updates'),
+      h('p', { class: 'lead' }, 'Check for a new version, see what changed in each version, or go back to an earlier one. ',
+        'Your settings, sounds and saved checkpoints are kept.')),
+    h('section', { class: 'card upd-now' },
+      h('div', { class: 'card-title' }, h('span', null, 'This version'),
+        h('span', { class: 'rs-pill ' + (u.status === 'available' ? 'warn' : u.status === 'error' ? 'bad' : 'ok') },
+          u.status === 'available' ? 'Update available' : u.status === 'error' ? 'Check failed' : busy ? 'Working…' : 'Installed')),
+      h('div', { class: 'upd-version' }, h('b', null, 'v' + S.version), h('span', { class: 'muted' }, S.app || 'LMU Active Reset')),
+      h('p', { class: 'muted small' }, updateText(u) || 'Not checked yet.'),
+      installing ? h('div', null, h('p', { class: 'small' }, (u.status === 'starting' ? 'Starting the setup for ' : 'Downloading ') + u.version + '…' +
+        (u.status === 'downloading' ? ' ' + pct + ' %' + (u.size ? ' of ' + fmtMB(u.size) : '') : '')),
+        h('div', { class: 'update-progress' }, h('i', { style: { width: (u.status === 'starting' ? 100 : pct) + '%' } }))) : null,
+      u.error && u.status !== 'error' ? h('p', { class: 'hint bad' }, u.error) : null,
+      h('div', { class: 'rs-actions' },
+        ibtn('btn', 'refresh', 'Check for updates', async () => {
+          try { const r = await api('update/check', {}); S.update = r; renderUpdate(r); loadReleases(true); } catch (e) { toast(e.message, 'error'); }
+        }, { disabled: busy }),
+        u.status === 'available' ? ibtn('btn primary', 'download', 'Install version ' + u.version, installUpdate, { disabled: busy }) : null),
+      h('label', { class: 'switch-row' },
+        h('input', { type: 'checkbox', checked: S.settings.update_check !== false, onchange: async e => {
+          S.settings.update_check = e.target.checked;
+          try { await api('settings', { update_check: e.target.checked }); } catch (er) { /* ignore */ }
+          setTimeout(pollUpdate, 1500);
+        } }),
+        h('i', { class: 'switch' }), h('span', null, 'Check for updates automatically')),
+      h('p', { class: 'hint' }, 'The automatic check runs when the app starts and every 6 hours, and offers full releases only. ',
+        'Pre-releases (test versions) are in the list below and can be installed from there.')),
+    h('section', { class: 'card upd-history' },
+      h('div', { class: 'card-title' }, h('span', null, 'Version history'),
+        ibtn('btn small', 'refresh', UPD.loading ? 'Loading…' : 'Refresh', () => loadReleases(true), { disabled: UPD.loading })),
+      UPD.error ? h('p', { class: 'hint bad' }, UPD.error) : null,
+      !UPD.list && UPD.loading ? h('p', { class: 'muted small' }, 'Loading the versions from GitHub…') : null,
+      UPD.list && !UPD.list.length ? h('p', { class: 'muted small' }, 'No versions found.') : null,
+      (UPD.list || []).map(r => {
+        const open = UPD.open.has(r.version);
+        const action = r.installed ? null : !r.installable ? h('span', { class: 'muted small' }, 'No setup')
+          : ibtn('btn small' + (r.newer ? ' primary' : ''), r.newer ? 'download' : 'undo', r.newer ? 'Update to this version' : 'Go back to this version',
+              () => installVersion(r), { disabled: busy });
+        return h('div', { class: 'upd-row' + (r.installed ? ' current' : '') },
+          h('div', { class: 'upd-main' },
+            h('b', null, 'v' + r.version),
+            r.installed ? h('span', { class: 'rs-pill ok' }, 'Installed') : null,
+            r.latest ? h('span', { class: 'rs-pill warn' }, 'Latest') : null,
+            r.prerelease ? h('span', { class: 'rs-pill wait' }, 'Pre-release') : null,
+            h('span', { class: 'muted small upd-date' }, fmtDay(r.date))),
+          h('div', { class: 'upd-btns' },
+            h('button', { class: 'btn small', onclick: () => { open ? UPD.open.delete(r.version) : UPD.open.add(r.version); renderUpdates(); } },
+              open ? 'Hide changes' : 'What\'s new'),
+            action),
+          open ? h('div', { class: 'update-notes upd-notes' }, notesView(r.notes)) : null);
+      })));
+  pane.scrollTop = keep;
+}
+async function installVersion(r) {
+  const older = !r.newer;
+  const ok = await askConfirm(older ? 'Go back to version ' + r.version + '?' : 'Install version ' + r.version + '?',
+    h('div', null,
+      h('p', { style: { marginTop: 0 } }, 'The app closes, the setup installs version ' + r.version + ' and starts it again. Your settings, sounds and saved checkpoints are kept.'),
+      older ? h('p', null, 'What was added after ' + r.version + ' (for example support for newer LMU versions) is not in it. You can update again from the Updates page at any time.') : null,
+      r.prerelease ? h('p', { style: { marginBottom: 0 } }, 'This is a pre-release: a test version.') : null),
+    older ? 'Go back' : 'Install');
+  if (!ok) return;
+  try { const v = await api('update/install-version', { version: r.version }); S.update = v; renderUpdate(v); renderUpdates(); }
+  catch (e) { toast(e.message, 'error'); }
 }
 
 async function chooseLmuFolder() {
@@ -349,7 +433,7 @@ async function resetRefresh() {
 }
 function rerenderReset() { rsSig = JSON.stringify(RS); renderResetPanes(); }
 function renderResetPanes() {
-  if (!RS || (UI.section !== 'reset' && UI.tab !== 'settings-general')) return;
+  if (!RS) return;
   if (UI.tab === 'reset-home') renderResetHome();
   else if (UI.tab === 'reset-log') renderResetLog();
   else if (UI.tab === 'reset-controls') renderResetControls();
@@ -357,7 +441,7 @@ function renderResetPanes() {
   else if (UI.tab === 'reset-saved') renderResetSaved();
   else if (UI.tab === 'reset-setup') renderResetSetup();
   else if (UI.tab === 'reset-overlay') renderResetOverlay();
-  else if (UI.tab === 'settings-general') renderSettingsGeneral();
+  else if (UI.tab === 'reset-settings') renderSettingsGeneral();
   if (S) renderChrome();
   const b = $('#resetBadge');
   if (b) {
@@ -1200,13 +1284,11 @@ function wire() {
     b.title = b.textContent.trim().replace(/\s*\d+$/, '');
     b.addEventListener('click', () => setTab(b.dataset.tab));
   });
-  renderHomeBtn();
   wireDrop();
   fitZoom();
   window.addEventListener('resize', () => { clearTimeout(fitZoom.t); fitZoom.t = setTimeout(fitZoom, 80); });
   { const b = $('#sideCopyLog'); if (b) { b.prepend(ic('copy')); b.onclick = copySupportLog; } }
-  $('#homeBtn').onclick = () => setSection(UI.section === 'settings' ? 'reset' : 'settings');
-  $('#brandHome').onclick = () => setSection('reset');
+  $('#brandHome').onclick = () => setTab('reset-home');
   $('#versionChip').onclick = () => {
     const close = openModal('About', h('div', { class: 'about' },
       h('img', { src: '/logo.png', alt: '', class: 'about-logo' }),
@@ -1215,7 +1297,7 @@ function wire() {
         h('p', { class: 'muted' }, 'Version ' + S.version + ' · Active Reset for Le Mans Ultimate: save your car in an offline session and jump back to it.'),
         h('p', { class: 'muted small' }, CREDITS),
         h('h4', null, 'Found a problem?'),
-        h('p', { class: 'muted' }, 'Press ', h('b', null, 'Copy log'), ' (Settings → Help & support) and send it with a short description of what you did.'),
+        h('p', { class: 'muted' }, 'Press ', h('b', null, 'Copy log'), ' (Settings → Help & support, or Copy log for help in the menu) and send it with a short description of what you did.'),
         h('div', { class: 'about-btns' },
           h('button', { class: 'btn', onclick: async () => { try { const r = await api('log', {}); if (!r.log) toast('No errors have been logged so far - the folder with the settings is opened.', 'ok'); } catch (err) { toast(err.message, 'error'); } } }, ic('folder'), 'Open error log folder'),
           h('button', { class: 'btn', onclick: showLicences }, ic('doc'), 'Licences')),

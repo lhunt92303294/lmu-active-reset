@@ -16,6 +16,7 @@ public sealed class Updater
 {
     private const string Repo = "lhunt92303294/lmu-active-reset";
     private const string LatestApi = "https://api.github.com/repos/" + Repo + "/releases/latest";
+    private const string ReleasesApi = "https://api.github.com/repos/" + Repo + "/releases?per_page=100";
     private const string DownloadPrefix = "https://github.com/" + Repo + "/releases/download/";
     private static readonly TimeSpan Every = TimeSpan.FromHours(6);
 
@@ -27,6 +28,12 @@ public sealed class Updater
     private long _size, _done;
     private DateTime _checkedAt;
     private Task? _check;
+    private string _failStatus = "available";   // the status a failed install returns to
+
+    /// <summary>v0.18.0: one release on GitHub, for the Updates page (version history, going back to any version).</summary>
+    private sealed record Release(string Version, bool Pre, string Date, string Notes, string Page, string? Asset, long Size, string? Sha);
+    private List<Release>? _releases;
+    private DateTime _releasesAt;
 
     /// <summary>Starts the app: the window closes itself when the new setup is running.</summary>
     public Action? CloseApp { get; set; }
@@ -103,9 +110,86 @@ public sealed class Updater
             if (_status != "available" || _asset == null) throw new UserError("There is no update to install.");
             (url, size, sha) = (_asset, _size, _sha256);
             _status = "downloading";
+            _failStatus = "available";
             _done = 0;
             _error = "";
         }
+        Download(url, size, sha);
+    }
+
+    /// <summary>v0.18.0: the releases on GitHub (full releases and pre-releases), newest first; cached for ten minutes.</summary>
+    public Dictionary<string, object?> Releases(bool force)
+    {
+        var list = LoadReleases(force);
+        Version.TryParse(AppInfo.Version, out var mine);
+        string? latestFull = list.FirstOrDefault(r => !r.Pre)?.Version;
+        return new Dictionary<string, object?>
+        {
+            ["current"] = AppInfo.Version,
+            ["releases"] = list.Select(r => new Dictionary<string, object?>
+            {
+                ["version"] = r.Version, ["prerelease"] = r.Pre, ["date"] = r.Date, ["notes"] = r.Notes, ["page"] = r.Page,
+                ["size"] = r.Size, ["installable"] = r.Asset != null, ["installed"] = r.Version == AppInfo.Version,
+                ["latest"] = r.Version == latestFull,
+                ["newer"] = Version.TryParse(r.Version, out var v) && mine != null && v > mine,
+            }).ToList(),
+        };
+    }
+
+    /// <summary>v0.18.0: downloads the setup of one listed version (newer or older), starts it and closes the app.</summary>
+    public void InstallVersion(string version)
+    {
+        var r = LoadReleases(false).FirstOrDefault(x => x.Version == version.TrimStart('v', 'V'))
+                ?? throw new UserError("Version " + version + " is not on the release list.");
+        if (r.Asset == null) throw new UserError("Version " + r.Version + " has no setup to install.");
+        lock (_lock)
+        {
+            if (_status is "downloading" or "starting") throw new UserError("A version is already being installed.");
+            _failStatus = _status is "available" ? "available" : "current";
+            _status = "downloading";
+            _version = r.Version;
+            _size = r.Size;
+            _done = 0;
+            _error = "";
+        }
+        Download(r.Asset, r.Size, r.Sha);
+    }
+
+    private List<Release> LoadReleases(bool force)
+    {
+        lock (_lock)
+            if (!force && _releases != null && DateTime.UtcNow - _releasesAt < TimeSpan.FromMinutes(10)) return _releases;
+        string json;
+        try { json = _http.GetStringAsync(ReleasesApi).GetAwaiter().GetResult(); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        { throw new UserError("The version list can't be loaded from GitHub: " + e.Message); }
+        var list = new List<Release>();
+        if (JsonNode.Parse(json) is JsonArray arr)
+            foreach (var node in arr.OfType<JsonObject>())
+            {
+                if (J.Bool(J.Get(node, "draft"))) continue;
+                string tag = J.Str(J.Get(node, "tag_name")).TrimStart('v', 'V');
+                if (!Version.TryParse(tag, out _)) continue;
+                JsonObject? asset = node["assets"] is JsonArray assets
+                    ? assets.OfType<JsonObject>().FirstOrDefault(x => J.Str(J.Get(x, "name")).Contains("Setup", StringComparison.OrdinalIgnoreCase) &&
+                                                                     J.Str(J.Get(x, "name")).EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    : null;
+                string url = asset == null ? "" : J.Str(J.Get(asset, "browser_download_url"));
+                string digest = asset == null ? "" : J.Str(J.Get(asset, "digest"));
+                string date = J.Str(J.Get(node, "published_at"));
+                list.Add(new Release(tag, J.Bool(J.Get(node, "prerelease")), date.Length >= 10 ? date[..10] : date, J.Str(J.Get(node, "body")),
+                    J.Str(J.Get(node, "html_url")),
+                    url.StartsWith(DownloadPrefix, StringComparison.Ordinal) ? url : null,      // only setups of this app's releases
+                    asset == null ? 0 : (long)J.Num(J.Get(asset, "size")),
+                    digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..] : null));
+            }
+        list.Sort((x, y) => Version.Parse(y.Version).CompareTo(Version.Parse(x.Version)));
+        lock (_lock) { _releases = list; _releasesAt = DateTime.UtcNow; }
+        return list;
+    }
+
+    private void Download(string url, long size, string? sha)
+    {
         _ = Task.Run(async () =>
         {
             try
@@ -141,7 +225,7 @@ public sealed class Updater
             catch (Exception e)
             {
                 AppInfo.Log("Update: " + e);
-                lock (_lock) { _status = "available"; _error = "The update failed: " + e.Message; }
+                lock (_lock) { _status = _failStatus; _error = "The installation failed: " + e.Message; }
             }
         });
     }

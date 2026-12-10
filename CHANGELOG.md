@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.18.0
+
+- **Updates page** (left menu, under Copy log for help): check for updates, the switch for the automatic check, and
+  the **version history** - every version with its release notes, pre-releases included. Any version can be installed
+  from there: **Update to this version** or **Go back to this version** (settings, sounds and saved checkpoints are
+  kept). The automatic check still offers full releases only; a *New* badge on Updates shows when one is ready.
+- **Settings** moved to the bottom of the left menu, under Updates. It is one page now, with the About card at the end.
+- Small dialogs no longer have an empty area under their text.
+
 ## v0.17.6
 
 - **LMU recording converter:** converts the way the converter the team's MoTeC workbooks were made with does - the

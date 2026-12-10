@@ -1,4 +1,4 @@
-# LMU Active Reset v0.17.6 – Tutorial
+# LMU Active Reset v0.18.0 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -25,14 +25,19 @@ keep that option). Windows may say "Windows protected your PC" because the setup
 You never have to build the app yourself - the setup on the Releases page is all you need. (Building from the source
 code is only for changing the app; see `README.md`.)
 
-The window has a menu on the left with the Active Reset pages. The button under the logo opens **Settings** (theme,
-Le Mans Ultimate folder, help & support, About) and goes back again. The **sun / moon** button at the bottom switches
-between the dark and the light theme. Under **Settings → Appearance** you can also pick the accent colour: Cyan,
-Red, Orange, Green or Pink.
+The window has a menu on the left with the Active Reset pages. At its bottom, under **Copy log for help**, are
+**Updates** and **Settings** (theme, Le Mans Ultimate folder, help & support, About). The **sun / moon** button at the
+bottom switches between the dark and the light theme. Under **Settings → Appearance** you can also pick the accent
+colour: Cyan, Red, Orange, Green or Pink.
 
-The app looks for a new version by itself. When there is one, a card bottom right offers **Install update**: the app
-closes, the new version is installed and starts again with your settings. **Settings → About → Check for updates**
-checks right away.
+The app looks for a new version by itself (when it starts and every 6 hours; full releases only). When there is one,
+a card bottom right offers **Install update**, and the **Updates** page shows a *New* badge: the app closes, the new
+version is installed and starts again with your settings. The **Updates** page also has:
+
+- **Check for updates** - checks right away; and the switch for the automatic check.
+- **Version history** - every version, pre-releases (test versions) included, with what changed in each
+  (**What's new**). **Update to this version** installs a newer one, **Go back to this version** an older one. Your
+  settings, sounds and saved checkpoints are kept either way.
 
 Your settings are kept in `%APPDATA%\LMU Active Reset\` (`reset.json` for Active Reset, `config.json` for the
 theme and accent colour).

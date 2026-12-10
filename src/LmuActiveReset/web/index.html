@@ -23,7 +23,6 @@
       <div class="brand-text"><b>LMU</b><span>Active Reset</span></div>
     </button>
 
-    <button class="home-btn" id="homeBtn" title="Settings and About"></button>
     <div class="section-title" id="sectionTitle"></div>
 
     <div class="nav" role="tablist" id="resetTabs">
@@ -37,13 +36,13 @@
       <button class="tab tab-minor" data-tab="reset-log" data-icon="clock" role="tab">Practice log</button>
     </div>
 
-    <div class="nav" role="tablist" id="settingsTabs" hidden>
-      <button class="tab" data-tab="settings-general" data-icon="gear" role="tab">General</button>
-      <button class="tab" data-tab="settings-about" data-icon="doc" role="tab">About</button>
-    </div>
 
     <div class="credit" id="credit">
       <button class="side-log" id="sideCopyLog" title="Something not working? Copies the app version, the status and the latest log lines (your Windows user name is left out) - send it to whoever helps you.">Copy log for help</button>
+    </div>
+    <div class="nav nav-foot" role="tablist" id="footTabs">
+      <button class="tab" data-tab="reset-updates" data-icon="refresh" role="tab">Updates <span class="pill" id="updateBadge" hidden>New</span></button>
+      <button class="tab" data-tab="reset-settings" data-icon="gear" role="tab">Settings</button>
     </div>
     <div class="rail-foot">
       <button class="icon-btn" id="themeBtn" title="Switch light / dark theme"></button>
@@ -62,8 +61,8 @@
       <section class="pane" id="pane-reset-setup"></section>
       <section class="pane" id="pane-reset-overlay"></section>
       <section class="pane" id="pane-reset-telemetry"></section>
-      <section class="pane" id="pane-settings-general"></section>
-      <section class="pane" id="pane-settings-about"></section>
+      <section class="pane" id="pane-reset-updates"></section>
+      <section class="pane" id="pane-reset-settings"></section>
     </div>
   </div>
 </div>

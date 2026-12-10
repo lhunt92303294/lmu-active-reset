@@ -32,6 +32,8 @@ public sealed class Api
             case "update/state": return _updates.View();
             case "update/check": _updates.CheckSoon(true); return _updates.View();
             case "update/install": _updates.Install(); return _updates.View();
+            case "update/releases": return _updates.Releases(J.Bool(J.Get(b, "force")));          // v0.18.0: the version history
+            case "update/install-version": _updates.InstallVersion(Req(b, "version")); return _updates.View();
             case "fs": return _st.ListDir(J.Str(J.Get(b, "path")), J.Bool(J.Get(b, "show_all")), J.Str(J.Get(b, "kind")), _reset.LmuFolder);
             case "settings": _st.UpdateSettings(b); return Empty();
             case "log": return AppState.OpenLogFolder();
