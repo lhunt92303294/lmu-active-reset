@@ -54,8 +54,8 @@ public partial class MainWindow : Window
             _trayTimer?.Stop();
             _tray?.Dispose();
         }
-        if (_closingDone || _host == null) { _host?.Reset.Dispose(); return; }
-        if (!_host.Reset.HasListener) { _host.Reset.Dispose(); return; }
+        if (_closingDone || _host == null) { _host?.Reset.Dispose(); _host?.Logger.Dispose(); return; }
+        if (!_host.Reset.HasListener) { _host.Reset.Dispose(); _host.Logger.Dispose(); return; }
         e.Cancel = true;
         StartupText.Text = "Disconnecting Active Reset from LMU…";
         StartupText.Visibility = Visibility.Visible;
@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         try { await _host.Reset.StopAsync(TimeSpan.FromSeconds(20)); }
         catch (Exception ex) { AppInfo.Log("Closing: " + ex); }
         _host.Reset.Dispose();
+        _host.Logger.Dispose();
         _closingDone = true;
         _trayTimer?.Stop();
         _tray?.Dispose();

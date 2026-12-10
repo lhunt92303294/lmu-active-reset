@@ -2,6 +2,18 @@
 
 Newest first.
 
+## v0.19.0
+
+- **Telemetry logger** (new **Logger** page in the left menu): logs every run in LMU as a MoTeC log (.ld + .ldx) with
+  the channel names, short names and units of the team's logs (245 channels). It reads LMU's official shared memory:
+  every telemetry frame (100 a second) and the force feedback in between (400 a second).
+  - Laps start exactly at LMU's lap start time, split beacons at LMU's sector times, a lap ends at every restore, and
+    pauses and restores leave no gaps, so MoTeC shows LMU's own lap times without a lap fix.
+  - The options of the team's previous logger: on / off key (Ctrl+M), data rate (Minimum to Full), base and extra
+    channel groups with Normal, Precise or High range, keep a log when the car moved / left the pits / started or
+    completed a timed lap, log folder with class and track subfolders, file name format, local time or UTC, sounds.
+  - Off until it is switched on.
+
 ## v0.18.1
 
 - **MoTeC lap fix:** works on logs whose channels are recorded at different rates (for example Lap Distance at 5 Hz

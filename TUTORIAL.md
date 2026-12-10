@@ -1,4 +1,4 @@
-# LMU Active Reset v0.18.1 – Tutorial
+# LMU Active Reset v0.19.0 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -279,6 +279,29 @@ The results (laps with LMU's lap number, where they start in the log, and their 
 - The lap fix uses LMU's lap start times: from the log itself when the logger records Lap Start Elapsed Time to the
   millisecond, else the ones the app keeps while it runs. Either way every lap start is exact; with neither, laps LMU
   did not time (invalid laps) are within 0.02 s.
+
+### Telemetry logger
+
+The **Logger** page (left side) logs every run in LMU as a MoTeC log (`.ld` with its `.ldx`), with the same channel
+names, short names and units as the team's previous logger, so MoTeC workbooks keep working. Switch **Log telemetry**
+on, or press **Ctrl+M** while LMU is running (the key can be changed). A run starts when you get in the car and is
+written when you leave it (back to the monitor or the garage), in `Documents\MoTeC\Logs` by default.
+
+- It reads LMU's official shared memory (nothing inside the game): every telemetry frame of your car, 100 a second,
+  and the force feedback in between (400 a second in the log).
+- Laps start exactly at LMU's lap start time, split beacons sit at LMU's sector times and every restore ends a lap, so
+  the lap times in MoTeC are LMU's own. Pauses and restores don't leave gaps in the log.
+- **Data rate** Full logs every channel at its full rate; Normal, Low and Minimum log less often to keep files small.
+- **Channels:** the base groups are always logged, the extra groups can be switched off. *Normal* stores 16-bit values
+  (small files), *Precise* 32-bit floating point, *High range* 32-bit values scaled to each channel's range. The
+  session clock channels always keep their milliseconds.
+- **Keep a log when:** every time you get in the car, or only when the car moved, left the pits, started or completed a
+  timed lap.
+- Files: a subfolder per car class and per track, and a file name made of `<date> <time> <track> <session>
+  <vehicle> <driver>`. The page lists the logs written since the app started, with **Show in folder**.
+- The hybrid channels (battery, motor) are left out for cars without a hybrid motor.
+- Size: at Full with every group on, about 50 MB per 10 minutes of driving. The run is kept in a temp file while you
+  drive and written when it ends.
 
 ---
 

@@ -10,12 +10,14 @@ public sealed class Api
     private readonly AppState _st;
     private readonly ResetController _reset;
     private readonly Updater _updates;
+    private readonly Logger.TelemetryLogger _logger;
 
-    public Api(AppState state, ResetController reset, Updater updates)
+    public Api(AppState state, ResetController reset, Updater updates, Logger.TelemetryLogger logger)
     {
         _st = state;
         _reset = reset;
         _updates = updates;
+        _logger = logger;
     }
 
     private static Dictionary<string, object?> Empty() => new();
@@ -68,6 +70,10 @@ public sealed class Api
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + Path.GetFullPath(f) + "\"") { UseShellExecute = true });
                 return Empty();
             }
+            // ---------------------------------------------------------------- telemetry logger (v0.19.0)
+            case "logger/state": return _logger.View();
+            case "logger/settings": _logger.Update(b); return _logger.View();
+            case "logger/folder": _logger.OpenFolder(); return Empty();
             // ---------------------------------------------------------------- Active Reset
             case "reset/state": return _reset.View();
             case "reset/enable": _reset.SetEnabled(J.Bool(J.Get(b, "on"))); return _reset.View();

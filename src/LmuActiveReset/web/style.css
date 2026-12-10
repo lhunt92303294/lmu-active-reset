@@ -610,3 +610,32 @@ body.dragging-files::after { content: ''; position: fixed; inset: 6px; border: 2
 #pane-reset-settings .about-card { max-width: 1280px; }
 #pane-reset-settings .about { padding: 4px 2px; max-height: none; }
 #pane-reset-settings .about-logo { width: 84px; height: 84px; }
+
+/* v0.19.0: Logger page */
+#pane-reset-logger .ov-main-text b { display: inline-flex; align-items: center; gap: 10px; }
+.lg-building { font-size: 11px; }
+.lg-field { display: flex; flex-direction: column; gap: 7px; margin: 4px 0 14px; }
+.lg-field > span:first-child { font-weight: 650; font-size: 13px; }
+.lg-field .hint { margin: 0; }
+.switch-row + .lg-field { margin-top: 14px; }
+.lg-field select, .lg-field input[type=text] { max-width: 100%; }
+.lg-field .seg { align-self: flex-start; flex-wrap: wrap; }
+.lg-keyrow { display: flex; align-items: center; gap: 8px; }
+.lg-key { width: 52px !important; text-align: center; text-transform: uppercase; font-weight: 700; }
+.lg-folder { display: flex; flex-direction: column; gap: 8px; }
+.lg-path { font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 8px 10px; border-radius: 9px; background: var(--panel2);
+  border: 1px solid var(--line); overflow-wrap: anywhere; }
+.lg-folder .rs-actions { margin: 0; }
+.lg-channels { max-width: 1280px; margin-top: 16px; }
+.lg-sub { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
+.lg-group { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid var(--line); }
+.lg-sub + .lg-group { border-top: 0; }
+.lg-group-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lg-group-name .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-group-n { white-space: nowrap; }
+.lg-group.off .lg-group-name b, .lg-group.off .lg-group-n { opacity: .55; }
+.lg-group .seg button { padding: 5px 10px; font-size: 12px; }
+#pane-reset-logger .tel-results { max-width: 1280px; margin-top: 16px; }
+@media (max-width: 760px) {
+  .lg-group { grid-template-columns: 1fr; gap: 6px; }
+}
