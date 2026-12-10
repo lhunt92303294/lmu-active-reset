@@ -134,7 +134,9 @@ internal sealed class LogRun : IDisposable
             foreach (var o in _outs)
             {
                 if (o == _ffb) continue;
-                Emit(o, o.Late ? _L - 1.0 / o.Rate : _L, inclusive: false);
+                // (a channel of a second: its sample n once the frames of second n are all in, i.e. a frame at or after n + 1)
+                if (o.Late) Emit(o, _L - 1.0 / o.Rate, inclusive: true, eps: 1e-6);
+                else Emit(o, _L, inclusive: false);
             }
         if (_ffb != null) AddFfb(f, ffb);
 
@@ -195,7 +197,7 @@ internal sealed class LogRun : IDisposable
     {
         // realtime loss: the session time of this second of the log that came without frames
         double gap = _hasPrev ? f.ET - _prev.ET : 0;
-        long sec = (long)Math.Floor(_L + 1e-9);
+        long sec = (long)Math.Floor(_L + 1e-6);
         if (sec != _lossSecond) { _lossSecond = sec; _lossAcc = 0; }
         if (gap > 0.015 && gap <= MaxGap) _lossAcc += gap - Nominal;
         f.RealtimeLoss = Math.Round(_lossAcc, 2);
@@ -237,12 +239,12 @@ internal sealed class LogRun : IDisposable
         return null;
     }
 
-    private void Emit(Out o, double until, bool inclusive)
+    private void Emit(Out o, double until, bool inclusive, double eps = 1e-9)
     {
         while (true)
         {
             double t = o.Next / (double)o.Rate;
-            if (inclusive ? t > until + 1e-9 : t >= until - 1e-9) break;
+            if (inclusive ? t > until + eps : t >= until - eps) break;
             Append(o, o.Value);
         }
     }
