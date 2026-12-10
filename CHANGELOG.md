@@ -2,6 +2,22 @@
 
 Newest first.
 
+## v0.19.2
+
+- **Logger: split beacons no longer show as laps in MoTeC.** The log's header now carries the logger fields of the
+  team's logs, including the lap beacon's id (100). Without it i2 takes every beacon as a lap beacon, so each sector
+  showed as a lap (the beacon channel change in 0.19.1 was not the cause).
+- **Logger: lap times as LMU's, to the millisecond.** Checked on i2's lap lists of both loggers: i2 reads a beacon as
+  the latest moment with its milliseconds at or before the beacon's last sample. Beacons now sit right after their
+  moment, as the team's logger writes them, and all beacons of a log are moved by the same fraction of a millisecond
+  that gives LMU's lap times rounded to the millisecond (before, a lap could be 1 ms off).
+- **Logger: GPS track map without steps.** GPS Longitude (around -135) lost everything below 1.7 m in the logger's
+  temp storage, which drew the track as a staircase. Values are now kept at full precision, and a channel far from 0
+  with little variation is stored scaled instead of as a 32-bit float at Precise.
+- Logger: Lap Number is stored like the team's logs (16-bit, shift 32760), and the venue in the header carries LMU's
+  lap length.
+- MoTeC lap fix: beacons placed the same way (right after their moment).
+
 ## v0.19.1
 
 - **Logger: laps as in the team's previous logger.** Checked against a DAMPlugin log of the same run (Daytona, two

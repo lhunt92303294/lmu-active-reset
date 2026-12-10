@@ -33,12 +33,13 @@ internal sealed class LogRun : IDisposable
         public required int Rate;
         public required int Precision;            // 1 Normal (16-bit), 2 Precise (32-bit float), 3 High range (32-bit, scaled)
         public long Next;                          // next slot (sample index)
-        public readonly float[] Buf = new float[BlockLen];
+        public readonly float[] Buf = new float[BlockLen];   // values less the block's base (keeps full precision in 32 bits)
+        public double BufBase;
         public int BufN;
-        public readonly List<long> Blocks = new();
+        public readonly List<(long Pos, double Base)> Blocks = new();
         public long Count;
         public double Min = double.PositiveInfinity, Max = double.NegativeInfinity;
-        public float Value;                        // the value of the latest frame
+        public double Value;                       // the value of the latest frame
         public bool Late;                          // EndOfSecond channel
     }
 
@@ -79,6 +80,7 @@ internal sealed class LogRun : IDisposable
 
     public readonly DateTime StartUtc = DateTime.UtcNow;
     public string Track = "", Vehicle = "", VehicleClass = "", Driver = "", SessionName = "";
+    public double TrackLength;                     // LMU's lap length (m)
     public int Session = -1;
     public double Duration => _L;
 
@@ -113,13 +115,20 @@ internal sealed class LogRun : IDisposable
             Track = f.Track; Vehicle = f.Vehicle; VehicleClass = f.VehicleClass;
             Driver = f.Driver.Length > 0 ? f.Driver : f.PlayerName;
             Session = f.Session; SessionName = SessionShort(f.Session);
-            _L = 0;
+            // v0.19.2: the log's time is the session time less a whole number of milliseconds, so a lap beacon's
+            // milliseconds are those of LMU's lap start time and MoTeC's lap times are LMU's, rounded as LMU rounds them
+            _L = et - Math.Floor(et * 1000 + 1e-6) / 1000;
         }
         else
         {
             double d = et - _prev.ET;
             bool jump = !(d > 0) || d > MaxGap;
-            _L += jump ? Nominal : d;
+            if (!jump) _L += d;
+            else
+            {
+                double l = _L + Nominal;                             // one frame step, keeping the whole-millisecond offset
+                _L = et - Math.Floor((et - l) * 1000 + 1e-6) / 1000;
+            }
             // the car put somewhere else (a restore, back to the garage): moved much further than its speed allows
             double dx = f.PosX - _prev.PosX, dy = f.PosY - _prev.PosY, dz = f.PosZ - _prev.PosZ;
             double moved = Math.Sqrt(dx * dx + dy * dy + dz * dz);
@@ -144,7 +153,7 @@ internal sealed class LogRun : IDisposable
         {
             if (o == _ffb || o.C.Read == null) continue;
             double v = o.C.Read(f);
-            o.Value = double.IsFinite(v) ? (float)v : 0;
+            o.Value = double.IsFinite(v) ? v : 0;
         }
 
         // the lap: LMU's new lap start time (telemetry) once the lap number went up
@@ -178,6 +187,7 @@ internal sealed class LogRun : IDisposable
         _ringAt = (_ringAt + 1) % _ring.Length;
         _ringN = Math.Min(_ringN + 1, _ring.Length);
 
+        if (f.S(88) > TrackLength && f.S(88) < 100_000) TrackLength = f.S(88);
         if (f.Speed > 3) Moved = true;
         if (f.HasVeh && !f.InPits) LeftPits = true;
         MaxMotorState = Math.Max(MaxMotorState, f.MotorState);
@@ -272,31 +282,40 @@ internal sealed class LogRun : IDisposable
         _ffbPending.RemoveRange(0, i);
     }
 
-    private void Append(Out o, float v)
+    /// <summary>
+    /// v0.19.2: a value is kept as its difference to the first value of its block (4096 samples), so values far from 0
+    /// keep their precision in 32 bits (GPS Longitude around -135 lost everything below 1.7 m as a plain float, which drew
+    /// the track as steps).
+    /// </summary>
+    private void Append(Out o, double v)
     {
-        o.Buf[o.BufN++] = v;
+        if (o.BufN == 0) o.BufBase = v;
+        o.Buf[o.BufN++] = (float)(v - o.BufBase);
         o.Count++;
         o.Next++;
         if (v < o.Min) o.Min = v;
         if (v > o.Max) o.Max = v;
         if (o.BufN == BlockLen)
         {
-            o.Blocks.Add(_tmp.Position);
+            o.Blocks.Add((_tmp.Position, o.BufBase));
             _tmp.Write(MemoryMarshal.AsBytes(o.Buf.AsSpan(0, BlockLen)));
             o.BufN = 0;
         }
     }
 
-    private IEnumerable<ReadOnlyMemory<float>> Read(Out o)
+    private IEnumerable<ReadOnlyMemory<double>> Read(Out o)
     {
         var block = new float[BlockLen];
-        foreach (long pos in o.Blocks)
+        var values = new double[BlockLen];
+        foreach (var (pos, bas) in o.Blocks)
         {
             _tmp.Position = pos;
             _tmp.ReadExactly(MemoryMarshal.AsBytes(block.AsSpan()));
-            yield return block;
+            for (int i = 0; i < BlockLen; i++) values[i] = bas + block[i];
+            yield return values;
         }
-        if (o.BufN > 0) yield return o.Buf.AsMemory(0, o.BufN);
+        for (int i = 0; i < o.BufN; i++) values[i] = o.BufBase + o.Buf[i];
+        if (o.BufN > 0) yield return values.AsMemory(0, o.BufN);
     }
 
     // ------------------------------------------------------------------------------------------------ the log
@@ -325,7 +344,7 @@ internal sealed class LogRun : IDisposable
         int beaconHz = 5;
         int nBeacon = (int)Math.Ceiling(_L * beaconHz - 1e-9) + 1;
         var nb = new short[Math.Max(4, nBeacon)];
-        var placed = MotecLapFix.PlaceBeacons(nb, beaconHz, _events);
+        var placed = MotecLapFix.PlaceBeacons(nb, beaconHz, ShiftForWholeMs(_events));
 
         var chans = new List<LdChannel>();
         foreach (var c in LogChannels.All)
@@ -347,9 +366,13 @@ internal sealed class LogRun : IDisposable
             };
             if (c.Kind == ChannelKind.Int && (o.Max > 32000 || o.Min < -32000)) ld.Storage = Storage.Int32;
             // the session clock channels keep their milliseconds at any precision (the lap fix and lap analysis need them)
-            if (ld.Storage == Storage.Int16 && c.Name.EndsWith("Elapsed Time", StringComparison.Ordinal)) ld.Storage = Storage.Int32;
+            if (ld.Storage != Storage.Int32 && c.Name.EndsWith("Elapsed Time", StringComparison.Ordinal)) ld.Storage = Storage.Int32;
+            // a 32-bit float far from 0 with little variation (GPS Longitude around -135) loses its detail: scaled 32-bit instead
+            double maxAbs = Math.Max(Math.Abs(o.Min), Math.Abs(o.Max));
+            if (ld.Storage == Storage.Float32 && maxAbs * 1.2e-7 > (o.Max - o.Min) / 50_000) ld.Storage = Storage.Int32;
             ld.ChooseScale();
             if (c.Kind == ChannelKind.Int) { ld.Dec = 0; ld.Mul = 1; ld.Shift = 0; }
+            if (c.Name == "Lap Number") { ld.Storage = Storage.Int16; ld.Shift = 32760; }   // as the team's logs store it
             chans.Add(ld);
         }
 
@@ -373,11 +396,32 @@ internal sealed class LogRun : IDisposable
         string path = Path.Combine(dir, name + ".ld");
         for (int k = 2; File.Exists(path); k++) path = Path.Combine(dir, $"{name} ({k}).ld");
 
-        var details = new LdDetails(start, Driver, Vehicle, VehicleClass, Track, "LMU", SessionLong(Session));
+        var details = new LdDetails(start, Driver, Vehicle, VehicleClass, Track, "LMU", SessionLong(Session), TrackLength);
         long bytes = LdWriter.Write(path, details, chans);
         LdWriter.WriteLdx(Path.ChangeExtension(path, ".ldx"), marks.Count + 1, fastest, fastestLap);
         return new LoggedRun(path, start, Track, Vehicle, SessionName, _L, marks.Count(m => m.Kind == "line"),
             fastest is { } f ? LdWriter.FormatLap(f) : null, bytes, chans.Count);
+    }
+
+    /// <summary>
+    /// v0.19.2: a beacon holds whole milliseconds, so each lap time in MoTeC is the difference of two rounded times and
+    /// can be 1 ms off LMU's lap time. All beacons are moved by the same fraction of a millisecond (less than 1 ms) that
+    /// makes the most lap times equal to LMU's, rounded to the millisecond.
+    /// </summary>
+    private static List<(double T, int Id, string Kind, string Source)> ShiftForWholeMs(List<(double T, int Id, string Kind, string Source)> events)
+    {
+        var lines = events.Where(e => e.Kind == "line").Select(e => e.T).OrderBy(t => t).ToList();
+        static long Ms(double x) => (long)Math.Round(x * 1000, MidpointRounding.AwayFromZero);
+        double best = 0; int bestHits = -1;
+        for (int k = 0; k < 100; k++)
+        {
+            double d = k / 100_000.0;
+            int hits = 0;
+            for (int i = 0; i + 1 < lines.Count; i++)
+                if (Ms(lines[i + 1] + d) - Ms(lines[i] + d) == Ms(lines[i + 1] - lines[i])) hits++;
+            if (hits > bestHits) { bestHits = hits; best = d; }
+        }
+        return events.Select(e => (e.T + best, e.Id, e.Kind, e.Source)).ToList();
     }
 
     private string FileName(DateTime start)
