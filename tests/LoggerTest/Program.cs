@@ -81,3 +81,64 @@ foreach (var (rate, prec, name) in new[] { (5, 3, "full-high"), (3, 1, "normal-n
     expected.Add(new { name, path = log.Path, rate, prec, crossings, restores, splits, start_et = 1000.0, laps = log.Laps, fastest = log.Fastest });
 }
 File.WriteAllText(Path.Combine(outDir, "expected.json"), JsonSerializer.Serialize(expected, new JsonSerializerOptions { WriteIndented = true }));
+
+// ---------------------------------------------------------------- read the logs back (as i2 would) and print them
+foreach (var name in new[] { "full-high", "normal-normal", "full-precise" })
+{
+    var b = File.ReadAllBytes(Path.Combine(outDir, name + ".ld"));
+    Console.WriteLine($"== {name}: header date '{Txt(b, 94, 16)}' time '{Txt(b, 126, 16)}' driver '{Txt(b, 158, 64)}' car '{Txt(b, 222, 64)}' venue '{Txt(b, 350, 64)}'");
+    int p = (int)BitConverter.ToUInt32(b, 8);
+    var beaconRaw = Array.Empty<short>(); int beaconHz = 0;
+    var vals = new Dictionary<string, (int Freq, double[] V)>();
+    while (p != 0)
+    {
+        int dp = (int)BitConverter.ToUInt32(b, p + 8), n = (int)BitConverter.ToUInt32(b, p + 12);
+        int id = BitConverter.ToUInt16(b, p + 16), dta = BitConverter.ToUInt16(b, p + 18), size = BitConverter.ToUInt16(b, p + 20), freq = BitConverter.ToUInt16(b, p + 22);
+        short shift = BitConverter.ToInt16(b, p + 24), mul = BitConverter.ToInt16(b, p + 26), scale = BitConverter.ToInt16(b, p + 28), dec = BitConverter.ToInt16(b, p + 30);
+        string cn = Txt(b, p + 32, 32), unit = Txt(b, p + 72, 12);
+        var v = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            int at = dp + i * size;
+            double raw = dta == 7 ? BitConverter.ToSingle(b, at) : size == 2 ? BitConverter.ToInt16(b, at) : size == 4 ? BitConverter.ToInt32(b, at) : (sbyte)b[at];
+            v[i] = dta == 7 ? raw : raw * mul / (scale == 0 ? 1 : scale) / Math.Pow(10, dec) + shift;
+        }
+        vals[cn] = (freq, v);
+        if (cn == "Beacon") { beaconRaw = new short[n]; for (int i = 0; i < n; i++) beaconRaw[i] = BitConverter.ToInt16(b, dp + i * 2); beaconHz = freq; }
+        if (name != "normal-normal" || cn is "Ground Speed" or "Session Elapsed Time" or "Lap Number" or "FFB Output" or "Throttle Pos" or "Tyre Temp FL Outer" or "Tyre Temp FR Outer" or "GPS Latitude")
+            Console.WriteLine($"   {cn,-28} {unit,-7} id {id,5} {freq,3} Hz n {n,6} dta {dta}/{size} dec {dec} mul {mul}  first {v.FirstOrDefault():0.####}  min {(n > 0 ? v.Min() : 0):0.####}  max {(n > 0 ? v.Max() : 0):0.####}");
+        p = (int)BitConverter.ToUInt32(b, p + 4);
+    }
+    // beacons as i2 reads them: the whole second of the packet's sample plus its milliseconds
+    var marks = new List<(double T, int Id)>();
+    for (int s2 = 0; s2 + 3 < beaconRaw.Length; s2++)
+        if ((ushort)beaconRaw[s2] == 0xE000 && (beaconRaw[s2 + 1] & 0x8000) != 0)
+        { marks.Add((Math.Floor(s2 / (double)beaconHz) + (beaconRaw[s2 + 2] & 0x3FF) / 1000.0, beaconRaw[s2 + 3])); s2 += 3; }
+    Console.WriteLine("   lap beacons (i2): " + string.Join(", ", marks.Where(m => m.Id == 100).Select(m => m.T.ToString("0.000"))));
+    Console.WriteLine("   split beacons (i2): " + string.Join(", ", marks.Where(m => m.Id == 56).Select(m => m.T.ToString("0.000"))));
+    var laps = marks.Where(m => m.Id == 100).ToList();
+    Console.WriteLine("   laps (i2): " + string.Join(", ", laps.Zip(laps.Skip(1), (a, c) => (c.T - a.T).ToString("0.000"))));
+    // FFB against the sine it was made from (log time -> session time: +1000 before the restore, +1000.46 after)
+    if (vals.TryGetValue("FFB Output", out var ff))
+    {
+        double worst = 0;
+        for (int i = 0; i < ff.V.Length; i++)
+        {
+            double lt = i / (double)ff.Freq, et = lt < 49.995 ? 1000 + lt : 1000.46 + lt;
+            if (Math.Abs(lt - 50) < 0.05) continue;
+            double want = 50 * Math.Sin(et * 10);
+            worst = Math.Max(worst, Math.Abs(ff.V[i] - want));
+        }
+        Console.WriteLine($"   FFB: {ff.V.Length} samples at {ff.Freq} Hz, largest difference from the source {worst:0.00} % (one 400 Hz step of the sine is up to {50 * 10 * 0.0025:0.00} %)");
+    }
+    if (vals.TryGetValue("Session Elapsed Time", out var etc))
+    {
+        var v = etc.V; int jumps = 0;
+        for (int i = 1; i < v.Length; i++) if (Math.Abs(v[i] - v[i - 1] - 1.0 / etc.Freq) > 0.002) jumps++;
+        Console.WriteLine($"   Session ET: {v.Length} samples, {jumps} steps that are not 1/{etc.Freq} s (the restore's clock jump should be the only one)");
+    }
+}
+Console.WriteLine("ldx: " + File.ReadAllText(Path.Combine(outDir, "full-high.ldx")).Replace("\n", " "));
+Console.WriteLine("expected: " + File.ReadAllText(Path.Combine(outDir, "expected.json")).Replace("\n", " ").Replace("  ", ""));
+
+static string Txt(byte[] b, int at, int len) { int e = at; while (e < at + len && b[e] != 0) e++; return Encoding.ASCII.GetString(b, at, e - at); }
