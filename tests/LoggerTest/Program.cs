@@ -17,6 +17,7 @@ void I(byte[] b, int o, int v) => BinaryPrimitives.WriteInt32LittleEndian(b.AsSp
 void S(byte[] b, int o, string s) { var x = Encoding.ASCII.GetBytes(s); Array.Clear(b, o, 32); x.CopyTo(b, o); }
 
 var expected = new List<object>();
+var Expect = new Dictionary<string, (List<double> Cross, List<double> Splits, List<double> Restores, double Garage)>();
 foreach (var (rate, prec, name) in new[] { (5, 3, "full-high"), (3, 1, "normal-normal"), (5, 2, "full-precise") })
 {
     var s = new LoggerSettings { Enabled = true, DataRate = rate, Folder = outDir, ClassSubfolder = false, TrackSubfolder = false, FileNameFormat = name, CaptureMode = 0 };
@@ -25,15 +26,28 @@ foreach (var (rate, prec, name) in new[] { (5, 3, "full-high"), (3, 1, "normal-n
     var f = new Frame();
     double et = 1000.0, dist = 300.37;           // distance driven since the start
     int lap = 3; double lse = 994.0, cs1 = -1, cs2 = -1;
+    double garage = 0;
     var crossings = new List<double>(); var restores = new List<double>(); var splits = new List<double>();
     (double dist, int lap, double lse, double cs1, double cs2) saved = default;
     long ticks0 = Stopwatch.GetTimestamp();
     double scoreLse = lse, scoreCs1 = -1, scoreCs2 = -1, scoreDist = 0;
     var ffb = new List<(long Ticks, float V)>();
+    var hist = new List<(double dist, int lap, double lse, double cs1, double cs2)>();
+    int restore2At = -1;
     for (int k = 0; k < 20000; k++)
     {
         double prevEt = et, prevDist = dist;
         if (k > 0) { et += 0.01; dist += V * 0.01; }
+        // restore 2 (as the team's restores): back 3 s, to before the line the car just crossed (LMU's lap count goes back)
+        if (k == restore2At)
+        {
+            restores.Add(et);
+            var st = hist[k - 300];
+            et += 0.44; dist = st.dist; lap = st.lap; lse = st.lse; cs1 = st.cs1; cs2 = st.cs2;
+            prevDist = dist;
+        }
+        // back to the garage at the end: the car is put elsewhere and LMU counts a lap (not a line crossing)
+        if (k == 19950) { dist += 400; prevDist = dist; lap++; lse = et; garage = et; }
         if (k == 4620) saved = (dist, lap, lse, cs1, cs2);
         if (k == 5000)       // restore: back to the saved state, the clock jumps 0.47 s
         {
@@ -47,6 +61,7 @@ foreach (var (rate, prec, name) in new[] { (5, 3, "full-high"), (3, 1, "normal-n
         {
             double cross = et - (lapPos(dist)) / V;
             lap++; lse = cross; cs1 = cs2 = -1; crossings.Add(cross);
+            if (k > 11000 && restore2At < 0) restore2At = k + 150;
         }
         if (lapPos(prevDist) < 333 && lapPos(dist) >= 333) { double ts = et - (lapPos(dist) - 333) / V; cs1 = ts - lse; splits.Add(ts); }
         if (lapPos(prevDist) < 666 && lapPos(dist) >= 666) { double ts = et - (lapPos(dist) - 666) / V; cs2 = ts - lse; splits.Add(ts); }
@@ -75,10 +90,12 @@ foreach (var (rate, prec, name) in new[] { (5, 3, "full-high"), (3, 1, "normal-n
         ffb.Clear();
         for (int q = 1; q < 4; q++) ffb.Add((f.Ticks - (long)((4 - q) * 0.0025 * Stopwatch.Frequency), (float)(0.5 * Math.Sin((et - (4 - q) * 0.0025) * 10))));
         run.Add(f, ffb);
+        hist.Add((dist, lap, lse, cs1, cs2));
     }
     var log = run.Build(outDir);
     Console.WriteLine($"{name}: {log.Path} {log.Duration:0.00} s, {log.Laps} laps, fastest {log.Fastest}, {log.Channels} channels, {log.Bytes} bytes");
-    expected.Add(new { name, path = log.Path, rate, prec, crossings, restores, splits, start_et = 1000.0, laps = log.Laps, fastest = log.Fastest });
+    expected.Add(new { name, path = log.Path, rate, prec, crossings, restores, splits, garage, start_et = 1000.0, laps = log.Laps, fastest = log.Fastest });
+    Expect[name] = (crossings.ToList(), splits.ToList(), restores.ToList(), garage);
 }
 File.WriteAllText(Path.Combine(outDir, "expected.json"), JsonSerializer.Serialize(expected, new JsonSerializerOptions { WriteIndented = true }));
 
@@ -118,14 +135,33 @@ foreach (var name in new[] { "full-high", "normal-normal", "full-precise" })
     Console.WriteLine("   split beacons (i2): " + string.Join(", ", marks.Where(m => m.Id == 56).Select(m => m.T.ToString("0.000"))));
     var laps = marks.Where(m => m.Id == 100).ToList();
     Console.WriteLine("   laps (i2): " + string.Join(", ", laps.Zip(laps.Skip(1), (a, c) => (c.T - a.T).ToString("0.000"))));
+    var ex = Expect[name];
+    var wantLaps = ex.Cross.Select(c => Math.Round(c - 1000.0, 3)).ToList();
+    bool lapsOk = wantLaps.Count == laps.Count && wantLaps.Zip(laps, (w, g) => Math.Abs(w - g.T) <= 0.0015).All(x => x);
+    Console.WriteLine($"   CHECK lap beacons at LMU's lap starts (session time - 1000): {(lapsOk ? "PASS" : "FAIL")}  want {string.Join(", ", wantLaps.Select(x => x.ToString("0.000")))}");
+    var wantSplits = ex.Splits.Select(c => Math.Round(c - 1000.0, 3)).ToList();
+    var gotSplits = marks.Where(m => m.Id == 56).Select(m => m.T).ToList();
+    int splitHits = wantSplits.Count(w => gotSplits.Any(g => Math.Abs(g - w) <= 0.0015));
+    Console.WriteLine($"   CHECK split beacons at LMU's sector times: {splitHits} of {wantSplits.Count} placed, {gotSplits.Count(g => !wantSplits.Any(w => Math.Abs(g - w) <= 0.0015))} elsewhere");
+    Console.WriteLine($"   CHECK no beacon at the garage teleport ({ex.Garage - 1000:0.00}): {(marks.Any(m => Math.Abs(m.T - (ex.Garage - 1000)) < 0.5) ? "FAIL" : "PASS")}");
+    bool hold = true; short held = 0;
+    for (int s3 = 0; s3 < beaconRaw.Length; s3++)
+    {
+        if ((ushort)beaconRaw[s3] == 0xE000 && s3 + 3 < beaconRaw.Length) { held = beaconRaw[s3 + 3]; s3 += 3; continue; }
+        if (beaconRaw[s3] != held) { hold = false; break; }
+    }
+    Console.WriteLine($"   CHECK beacon holds the last id between packets: {(hold ? "PASS" : "FAIL")}");
+    if (vals.TryGetValue("Realtime Loss", out var rl))
+        Console.WriteLine("   Realtime Loss nonzero (second: value): " + string.Join(", ", rl.V.Select((v, i) => (v, i)).Where(x => x.v != 0).Select(x => $"{x.i}: {x.v:0.00}")) +
+            "   restores at " + string.Join(", ", ex.Restores.Select(r => (r - 1000).ToString("0.00"))));
     // FFB against the sine it was made from (log time -> session time: +1000 before the restore, +1000.46 after)
     if (vals.TryGetValue("FFB Output", out var ff))
     {
         double worst = 0;
         for (int i = 0; i < ff.V.Length; i++)
         {
-            double lt = i / (double)ff.Freq, et = lt < 49.995 ? 1000 + lt : 1000.47 + lt;
-            if (Math.Abs(lt - 50) < 0.05) continue;
+            double lt = i / (double)ff.Freq, et = 1000 + lt;
+            if (Expect[name].Restores.Any(r => lt > r - 1000 - 0.02 && lt < r - 1000 + 0.5) || lt > Expect[name].Garage - 1000 - 0.02) continue;
             double want = 50 * Math.Sin(et * 10);
             worst = Math.Max(worst, Math.Abs(ff.V[i] - want));
         }

@@ -93,7 +93,16 @@ internal static class LdWriter
             Str(head, c.Name, off + 32, 32);
             Str(head, c.Short, off + 64, 8);
             Str(head, c.Unit, off + 72, 12);
+<<<<<<< HEAD
             if (c.Storage is Storage.Int16 or Storage.Int32 && c.Count > 0)
+=======
+            if (c.Raw is { Length: > 0 } raw)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(off + 84, 4), raw.Max());
+                BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(off + 88, 4), raw.Min());
+            }
+            else if (c.Storage is Storage.Int16 or Storage.Int32 && c.Count > 0)
+>>>>>>> main
             {
                 BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(off + 84, 4), (int)RawOf(c, c.Max));
                 BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(off + 88, 4), (int)RawOf(c, c.Min));

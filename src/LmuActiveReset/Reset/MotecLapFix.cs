@@ -176,7 +176,7 @@ public static class MotecLapFix
         // v0.17.2: i2 ends the log where its fastest channel ends. A logger can drop samples of a fast channel (FFB
         // Output at 400 Hz), which then ends seconds early and cuts the last laps (a full lap showed as an "In Lap"
         // 0.7 s short). Channels that end before the lap channels are extended to their length with their last value
-        // (the beacon with nothing); their samples before stay as the logger wrote them.
+        // (the beacon with the id it holds); their samples before stay as the logger wrote them.
         var notes = new List<string>();
         double length = lapC.Count / (double)lapC.Freq;
         var extra = new List<byte>();
@@ -188,7 +188,7 @@ public static class MotecLapFix
             int at = outBytes.Length + extra.Count;
             for (int k = 0; k < c.Count * c.Type; k++) extra.Add(outBytes[c.DataPtr + k]);
             for (int k = c.Count; k < want; k++)
-                for (int b = 0; b < c.Type; b++) extra.Add(c == beaconC ? (byte)0 : outBytes[c.DataPtr + (c.Count - 1) * c.Type + b]);
+                for (int b = 0; b < c.Type; b++) extra.Add(outBytes[c.DataPtr + (c.Count - 1) * c.Type + b]);   // (the beacon: its held id)
             BitConverter.TryWriteBytes(outBytes.AsSpan(c.Head + 8, 4), (uint)at);
             BitConverter.TryWriteBytes(outBytes.AsSpan(c.Head + 12, 4), (uint)want);
             double missing = (want - c.Count) / (double)c.Freq;
@@ -223,8 +223,8 @@ public static class MotecLapFix
     }
 
     /// <summary>
-    /// v0.17.1: writes beacon packets (0xE000, 0x8000 + counter, 0x4000 | ms, id) for the events (times in log seconds)
-    /// into an empty beacon channel and returns where they landed (time, id, kind, source), in time order.
+    /// v0.17.1: writes beacon packets (0xE000, 0x8000 + counter, 0x4000 | ms, id) for the events (times in log seconds),
+    /// with the id held between packets (v0.19.1), into an empty beacon channel and returns where they landed (time, id, kind, source), in time order.
     /// i2 reads a packet's time as the whole second its packet sits in plus the milliseconds in it. So a packet goes in
     /// the same second as its moment - its first sample at or after the moment, or before it if that sample is already
     /// in the next second (a moment in the last 0.2 s of a second; loggers put the packet in the next second there,
@@ -261,12 +261,17 @@ public static class MotecLapFix
         }
         got.Sort((a, b) => a.S.CompareTo(b.S));
         int counter = 1;
-        foreach (var g in got)
+        for (int i = 0; i < got.Count; i++)
         {
+            var g = got[i];
             nb[g.S] = PacketMark;
             nb[g.S + 1] = unchecked((short)(0x8000 | (counter++ & 0x7FFF)));
             nb[g.S + 2] = (short)(0x4000 | g.Ms);
             nb[g.S + 3] = (short)g.Id;
+            // v0.19.1: between packets the channel holds the id of the last one (100 after a lap packet, 56 after a
+            // split), as MoTeC loggers write it; with zeros there i2 counts split packets as laps
+            int end = i + 1 < got.Count ? got[i + 1].S : nb.Length;
+            for (int k = g.S + 4; k < end; k++) nb[k] = (short)g.Id;
         }
         return got.Select(g => (g.T, g.Id, g.Kind, g.Source)).OrderBy(g => g.T).ToList();
     }
