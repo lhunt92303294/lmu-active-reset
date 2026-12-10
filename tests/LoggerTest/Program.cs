@@ -188,6 +188,11 @@ foreach (var name in new[] { "full-high", "normal-normal", "full-precise" })
         Console.WriteLine($"   Session ET: {v.Length} samples, {jumps} steps that are not 1/{etc.Freq} s (the restore's clock jump should be the only one)");
     }
 }
+{
+    var hb = File.ReadAllBytes(Path.Combine(outDir, "full-high.ld"));
+    int metaAt = BitConverter.ToInt32(hb, 8);
+    Console.WriteLine("HEADERHEX " + Convert.ToHexString(hb, 0, metaAt + 124 * 3));
+}
 Console.WriteLine("ldx: " + File.ReadAllText(Path.Combine(outDir, "full-high.ldx")).Replace("\n", " "));
 Console.WriteLine("expected: " + File.ReadAllText(Path.Combine(outDir, "expected.json")).Replace("\n", " ").Replace("  ", ""));
 
