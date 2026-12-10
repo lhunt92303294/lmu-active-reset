@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.17.6
+
+- **LMU recording converter:** converts the way the converter the team's MoTeC workbooks were made with does - the
+  same 57 channels with the same names, units and rates, the same lap channels (a lap at every line crossing, no
+  separate laps for sectors or restores) and the .ldx next to the .ld. The converted file of a recording now has the
+  same layout as that converter's.
+
 ## v0.17.5
 
 - **Converted recordings: the tyre temperature channels are back.** DAMPlugin's "Tyre Temp FL Inner/Centre/Outer" are

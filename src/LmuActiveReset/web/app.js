@@ -734,11 +734,10 @@ function renderTelemetry() {
       h('section', { class: 'card' },
         h('div', { class: 'card-title' }, h('span', null, 'LMU recording to MoTeC'), h('span', { class: 'muted small' }, '.duckdb')),
         h('p', { class: 'hint' }, 'LMU can record telemetry itself (a .duckdb file in LMU\'s UserData\\Telemetry folder). The converter writes a ',
-          'MoTeC log with every channel LMU recorded - under DAMPlugin\'s channel names and units where DAMPlugin logs the same value, so ',
-          'its workbooks work - a lap at every line crossing (exact LMU lap times) and at every restore, and the ',
-          'sector splits. It is saved in Documents\\MoTeC (or next to the recording). Convert after the session: LMU keeps the file open while it records.'))),
-    h('p', { class: 'hint tel-note' }, 'Both use LMU\'s lap start times, which this app keeps while it runs: with the app running during the session every ',
-      'lap start is exact.'),
+          'MoTeC log (.ld, with its .ldx) with the channels and names MoTeC workbooks for LMU recordings use, and a lap at every line ',
+          'crossing. It is saved in Documents\\MoTeC (or next to the recording). Convert after the session: LMU keeps the file open while it records.'))),
+    h('p', { class: 'hint tel-note' }, 'The lap fix uses LMU\'s lap start times, which this app keeps while it runs: with the app running during the session ',
+      'every lap start is exact.'),
     TEL.results.length ? h('section', { class: 'card tel-results' },
       h('div', { class: 'card-title' }, h('span', null, 'Results'),
         TEL.running ? h('span', { class: 'rs-pill wait' }, 'Working…') : h('button', { class: 'btn small', onclick: () => { TEL.results = []; renderTelemetry(); } }, 'Clear')),
@@ -754,10 +753,10 @@ function telResult(x) {
   if (x.state === 'busy') return h('div', { class: 'tel-res' }, head);
   if (x.state === 'error') return h('div', { class: 'tel-res' }, head, h('p', { class: 'hint bad' }, x.error));
   const full = r.laps.filter(l => l.full);
-  const summary = (x.kind === 'convert' ? `${r.channels} channels, ${fmtLogTime(r.duration)} recorded. ` : '') +
-    `${full.length} full lap${full.length === 1 ? '' : 's'}, ${r.restores} restore${r.restores === 1 ? '' : 's'}, ${r.splits} split${r.splits === 1 ? '' : 's'}. ` +
-    (r.estimated ? (x.kind === 'fix' ? `${r.estimated} line crossing${r.estimated === 1 ? ' was' : 's were'} estimated (±0.02 s): no exact time was found.`
-                                     : `${r.estimated} full lap${r.estimated === 1 ? '' : 's'} had no LMU lap time (invalid laps): estimated (±0.02 s).`)
+  const summary = x.kind === 'convert'
+    ? `${r.channels} channels, ${fmtLogTime(r.duration)} recorded, ${full.length} lap${full.length === 1 ? '' : 's'}` + (r.fastest ? `, fastest ${r.fastest}.` : '.')
+    : `${full.length} full lap${full.length === 1 ? '' : 's'}, ${r.restores} restore${r.restores === 1 ? '' : 's'}, ${r.splits} split${r.splits === 1 ? '' : 's'}. ` +
+    (r.estimated ? `${r.estimated} line crossing${r.estimated === 1 ? ' was' : 's were'} estimated (±0.02 s): no exact time was found.`
                  : 'Every full lap time is exact.');
   return h('div', { class: 'tel-res' }, head,
     h('p', { class: 'tel-sum' }, summary),

@@ -54,7 +54,7 @@ public sealed class Api
                 return new Dictionary<string, object?>
                 {
                     ["output"] = r.Output, ["channels"] = r.Channels, ["duration"] = r.Duration, ["restores"] = r.Restores,
-                    ["splits"] = r.Splits, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["lap_record"] = r.LapRecord,
+                    ["splits"] = r.Splits, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["lap_record"] = r.LapRecord, ["fastest"] = r.Fastest,
                     ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
                         { ["n"] = l.Number, ["lmu_lap"] = l.LmuLap, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
                 };
