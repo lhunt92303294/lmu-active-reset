@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.19.3
+
+- **Logger: logs open in MoTeC again.** 0.19.2 put the team's logger fields into the converter's header layout, and i2
+  opened those logs with nothing in them. The header is now laid out exactly as in the team's logs (the same blocks at
+  the same places with the same fixed values, checked byte for byte against them), with the lap beacon's id so split
+  beacons stay splits. The data itself was already right: the 21:11 run's laps read 1:32.321, 0:07.192, 0:15.687 and
+  1:32.140, as in the team's log.
+
 ## v0.19.2
 
 - **Logger: split beacons no longer show as laps in MoTeC.** The log's header now carries the logger fields of the
