@@ -345,8 +345,10 @@ internal sealed class LogRun : IDisposable
                 Samples = () => Read(o),
             };
             if (c.Kind == ChannelKind.Int && (o.Max > 32000 || o.Min < -32000)) ld.Storage = Storage.Int32;
+            // the session clock channels keep their milliseconds at any precision (the lap fix and lap analysis need them)
+            if (ld.Storage == Storage.Int16 && c.Name.EndsWith("Elapsed Time", StringComparison.Ordinal)) ld.Storage = Storage.Int32;
             ld.ChooseScale();
-            if (c.Kind == ChannelKind.Int) { ld.Dec = 0; ld.Mul = ld.Mul < 1 ? 1 : ld.Mul; }
+            if (c.Kind == ChannelKind.Int) { ld.Dec = 0; ld.Mul = 1; ld.Shift = 0; }
             chans.Add(ld);
         }
 

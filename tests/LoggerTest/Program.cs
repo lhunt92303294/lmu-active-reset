@@ -124,7 +124,7 @@ foreach (var name in new[] { "full-high", "normal-normal", "full-precise" })
         double worst = 0;
         for (int i = 0; i < ff.V.Length; i++)
         {
-            double lt = i / (double)ff.Freq, et = lt < 49.995 ? 1000 + lt : 1000.46 + lt;
+            double lt = i / (double)ff.Freq, et = lt < 49.995 ? 1000 + lt : 1000.47 + lt;
             if (Math.Abs(lt - 50) < 0.05) continue;
             double want = 50 * Math.Sin(et * 10);
             worst = Math.Max(worst, Math.Abs(ff.V[i] - want));

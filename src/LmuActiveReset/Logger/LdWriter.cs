@@ -14,7 +14,7 @@ internal sealed class LdChannel
     public string Name = "", Short = "", Unit = "";
     public int Id, Freq, Count;
     public Storage Storage;
-    public int Dec, Mul = 1;                       // value = raw * Mul / 10^Dec
+    public int Dec, Mul = 1, Shift;                // value = raw * Mul / 10^Dec + Shift
     public double Min, Max;                        // of the values (for the raw range in the header)
     public double Factor;                          // 10^Dec / Mul (set when first used)
     public Func<IEnumerable<ReadOnlyMemory<float>>> Samples = () => [];
@@ -27,7 +27,10 @@ internal sealed class LdChannel
     {
         if (Storage is not (Storage.Int16 or Storage.Int32)) return;
         double limit = Storage == Storage.Int16 ? 32000 : 2_000_000_000;
-        double maxAbs = Math.Max(Math.Abs(Min), Math.Abs(Max));
+        // the middle of the range as the shift (a whole number), so the stored numbers only hold the variation
+        double mid = double.IsFinite(Min) && double.IsFinite(Max) ? Math.Round((Min + Max) / 2) : 0;
+        Shift = (int)Math.Clamp(mid, short.MinValue + 1, short.MaxValue);
+        double maxAbs = Math.Max(Math.Abs(Min - Shift), Math.Abs(Max - Shift));
         if (!double.IsFinite(maxAbs)) maxAbs = 0;
         Dec = 0; Mul = 1;
         if (maxAbs > limit) { Mul = (int)Math.Min(30000, Math.Ceiling(maxAbs / limit)); return; }
@@ -83,7 +86,7 @@ internal static class LdWriter
             U16(head, off + 18, c.Storage switch { Storage.Float32 => 0x07, Storage.Int32 => 0x05, Storage.Beacon => 0x00, _ => 0x03 });
             U16(head, off + 20, c.SampleSize);
             U16(head, off + 22, c.Freq);
-            U16(head, off + 24, 0);                // shift
+            BinaryPrimitives.WriteInt16LittleEndian(head.AsSpan(off + 24, 2), (short)c.Shift);
             U16(head, off + 26, c.Mul);
             U16(head, off + 28, 1);                // scale
             BinaryPrimitives.WriteInt16LittleEndian(head.AsSpan(off + 30, 2), (short)c.Dec);
@@ -139,7 +142,7 @@ internal static class LdWriter
     private static double RawOf(LdChannel c, double v)
     {
         if (c.Factor == 0) c.Factor = Math.Pow(10, c.Dec) / c.Mul;
-        double r = Math.Round(v * c.Factor);
+        double r = Math.Round((v - c.Shift) * c.Factor);
         double lim = c.Storage == Storage.Int16 ? short.MaxValue : int.MaxValue;
         return double.IsFinite(r) ? Math.Clamp(r, -lim, lim) : 0;
     }
