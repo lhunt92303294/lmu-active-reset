@@ -46,7 +46,10 @@ internal sealed record LdDetails(DateTime Start, string Driver, string Vehicle, 
 internal static class LdWriter
 {
     public const int LapBeaconId = 100;
-    private const int VehiclePtr = 1762, VenuePtr = 5078, EventPtr = 8180, ChanMetaStart = 11336, ChanHeadSize = 124;
+    // v0.19.3: the header is laid out exactly as in the team's logs (the same blocks at the same places, the same fixed
+    // values; every one of the team's logs has them): i2 opens those logs with the split beacons as splits. 0.19.2 put
+    // their logger fields into the converter's layout, and i2 opened that with nothing in it.
+    private const int EventPtr = 1762, VenuePtr = 4918, VehiclePtr = 8020, WeatherPtr = 11336, ChanMetaStart = 13384, ChanHeadSize = 124;
 
     public static long Write(string path, LdDetails d, IReadOnlyList<LdChannel> chans)
     {
@@ -57,25 +60,27 @@ internal static class LdWriter
 
         var head = new byte[dataStart];
         U32(head, 0, 0x40); U32(head, 8, ChanMetaStart); U32(head, 12, dataStart); U32(head, 36, EventPtr);
-        // v0.19.2: the logger fields as the team's logs have them (ADL, version 200). After the channel count: the lap
-        // beacon's id (100) and 1 - without it i2 takes every beacon as a lap beacon, also the split beacons (id 56)
         U16(head, 64, 0); U16(head, 66, 0x4240); U16(head, 68, 0xF); U32(head, 70, 0x2EE7);
         Str(head, "ADL", 74, 8);
-        U16(head, 82, 200); U16(head, 84, 0x80); U32(head, 86, n); U16(head, 90, LapBeaconId); U16(head, 92, 1);
+        U16(head, 82, 200); U16(head, 84, 0x80); U32(head, 86, 78);    // (78 in every one of the team's logs, whatever their channels)
+        U16(head, 90, LapBeaconId); U16(head, 92, 1);                    // the lap beacon's id: other beacons are splits
         Str(head, d.Start.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), 94, 16);
         Str(head, d.Start.ToString("HH:mm:ss", CultureInfo.InvariantCulture), 126, 16);
         Str(head, d.Driver, 158, 64);
-        Str(head, d.Vehicle, 222, 64);
         Str(head, d.Venue, 350, 64);
-        U32(head, 1502, 0xC81A4);
-        Str(head, d.Vehicle, VehiclePtr, 64);
-        Str(head, d.VehicleClass, VehiclePtr + 196, 32);
-        Str(head, d.Venue, VenuePtr, 64);
-        U16(head, VenuePtr + 1098, VehiclePtr);
-        if (d.TrackLength > 0) U32(head, VenuePtr + 66, (long)Math.Round(d.TrackLength * 1000));   // the lap length in mm
-        Str(head, d.Event, EventPtr, 64);
-        Str(head, d.Session, EventPtr + 64, 64);
+        U32(head, 1502, 0xD20822);
+        head[1644] = 99;
+        // event (left empty, as in the team's logs): its venue and weather blocks
         U16(head, EventPtr + 1152, VenuePtr);
+        U16(head, EventPtr + 1156, WeatherPtr);
+        // venue: name, lap length (mm), vehicle block
+        Str(head, d.Venue, VenuePtr, 64);
+        if (d.TrackLength > 0) U32(head, VenuePtr + 66, (long)Math.Round(d.TrackLength * 1000));
+        U16(head, VenuePtr + 1098, VehiclePtr);
+        // vehicle: class, car, and the fixed value of the team's logs
+        Str(head, d.VehicleClass, VehiclePtr, 64);
+        Str(head, d.Vehicle, VehiclePtr + 64, 64);
+        U16(head, VehiclePtr + 284, 2850);
 
         long cur = dataStart;
         for (int i = 0; i < n; i++)
