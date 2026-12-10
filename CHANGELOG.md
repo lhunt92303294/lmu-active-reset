@@ -2,6 +2,31 @@
 
 Newest first.
 
+## v0.19.1
+
+- **Logger: laps as in the team's previous logger.** Checked against a DAMPlugin log of the same run (Daytona, two
+  restores): every lap now has LMU's time (1:35.136, 1:33.054, 0:16.178, 0:28.955, 1:33.134, 1:32.806).
+  - MoTeC no longer shows a lap at every sector: between beacons the beacon channel now holds the last beacon's id, as
+    MoTeC loggers write it. Before, i2 took every split as a lap.
+  - The log keeps LMU's clock across restores: the half second LMU leaves out of its shared memory during a restore is
+    filled with the values before it, instead of being left out of the log.
+  - No extra lap at a restore (LMU starts a new lap when the car crosses the line again), and none when the car goes
+    back to the garage at the end of a run.
+- **Logger: channels checked one by one against the team's logs** (all 245 match in name, short name, unit, id and rate;
+  the values match within the rounding of the team's logs except these, now fixed or kept on purpose):
+  - Brake Temp FL/FR/RL/RR were 273.15 too high (LMU gives Kelvin there).
+  - GPS Latitude / Longitude use the same projection as the team's logs.
+  - Realtime Loss is the session time LMU left out of the shared memory in that second; Max Straight Speed and Min
+    Corner Speed work like the team's logs (3 km/h steps, value at the end of each second).
+  - Terrain Idx is 0, as in the team's logs.
+  - Kept on purpose: Steering Wheel Position has the real angle (the team's logs have 0), split beacons are on time
+    (the team's logs have them a second late), and scoring channels (Lap Distance and the like) change one frame
+    earlier (when LMU updates them).
+  - Force feedback: LMU updates it in the shared memory with each frame, so it changes 100 times a second in the 400 Hz
+    channel; it lines up with the steering torque about 15 ms closer than in the team's logs.
+- **MoTeC lap fix:** the rebuilt beacon channel holds the last beacon's id between beacons too, so the logger's split
+  beacons it keeps don't show as laps in i2.
+
 ## v0.19.0
 
 - **Telemetry logger** (new **Logger** page in the left menu): logs every run in LMU as a MoTeC log (.ld + .ldx) with

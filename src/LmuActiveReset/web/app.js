@@ -927,7 +927,7 @@ function renderLogger(force) {
   const keep = pane.scrollTop;
   const head = h('div', { class: 'pane-head' }, h('h2', null, 'Logger'),
     h('p', { class: 'lead' }, 'Logs every run in Le Mans Ultimate as a MoTeC file (.ld with its .ldx), with the same channel names as the team\'s logs. ',
-      'Laps start exactly where LMU timed them, and every restore ends a lap.'));
+      'Laps start exactly where LMU timed them, so MoTeC shows LMU\'s own lap times, restores included.'));
   if (!LG) { put(pane, head, h('p', { class: 'muted' }, 'Loading…')); return; }
   const s = LG.settings, on = s.enabled;
   const status = {

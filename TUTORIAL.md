@@ -1,4 +1,4 @@
-# LMU Active Reset v0.19.0 – Tutorial
+# LMU Active Reset v0.19.1 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -287,10 +287,12 @@ names, short names and units as the team's previous logger, so MoTeC workbooks k
 on, or press **Ctrl+M** while LMU is running (the key can be changed). A run starts when you get in the car and is
 written when you leave it (back to the monitor or the garage), in `Documents\MoTeC\Logs` by default.
 
-- It reads LMU's official shared memory (nothing inside the game): every telemetry frame of your car, 100 a second,
-  and the force feedback in between (400 a second in the log).
-- Laps start exactly at LMU's lap start time, split beacons sit at LMU's sector times and every restore ends a lap, so
-  the lap times in MoTeC are LMU's own. Pauses and restores don't leave gaps in the log.
+- It reads LMU's official shared memory (nothing inside the game): every telemetry frame of your car, 100 a second.
+  LMU updates the force feedback there with each frame, so it changes 100 times a second in the 400 Hz channel.
+- Laps start exactly at LMU's lap start time and split beacons sit at LMU's sector times, so the laps in MoTeC are
+  LMU's own, as in the team's previous logger (and its splits, which came a second late, are on time). A restore that
+  puts the car back before the line gives a new lap when the car crosses it again, as in LMU. The half second LMU
+  leaves out of its shared memory during a restore is filled with the values before it, so the log keeps LMU's clock.
 - **Data rate** Full logs every channel at its full rate; Normal, Low and Minimum log less often to keep files small.
 - **Channels:** the base groups are always logged, the extra groups can be switched off. *Normal* stores 16-bit values
   (small files), *Precise* 32-bit floating point, *High range* 32-bit values scaled to each channel's range. The

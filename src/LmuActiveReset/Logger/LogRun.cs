@@ -12,16 +12,20 @@ public sealed record LoggedRun(string Path, DateTime Start, string Track, string
 /// <summary>
 /// One run (from getting in the car until leaving it): takes the frames, keeps every channel at its own rate in a temp
 /// file and builds the MoTeC log at the end.
-/// <para>Time in the log: every frame moves the log on by the session time since the frame before, so the channels stay
-/// in step with LMU's clock. A jump of the clock (a pause, a restore, a reset of the car) is one frame step in the log
-/// instead, so the log has no holes. Lap beacons are placed at LMU's own lap start time (mapped onto the log's time),
-/// split beacons at LMU's sector times, and a lap beacon at every restore of the car, so a lap cut short by a restore is
-/// a lap of its own.</para>
+/// <para>Time in the log is LMU's session clock: every frame moves the log on by the session time since the frame before.
+/// Frames LMU did not put in the shared memory (a restore of the car leaves out about half a second) are filled with the
+/// frame before, so laps across a restore keep LMU's length (v0.19.1). Only a jump back or a jump of more than 30 s is one
+/// frame step. Lap beacons are placed at LMU's own lap start time and split beacons at LMU's sector times, both mapped
+/// onto the log's time: the laps are LMU's laps, as in the team's previous logger, without its second-late splits.</para>
 /// </summary>
 internal sealed class LogRun : IDisposable
 {
     private const int BlockLen = 4096;
     private const double Nominal = 0.01;          // one frame step where the clock jumped (LMU sends 100 frames a second)
+    private const double MaxGap = 30;             // a longer jump of the session clock is not filled
+
+    /// <summary>Channels worked out over a second: sample n holds the value at the end of second n (as the team's logs do).</summary>
+    private static bool EndOfSecond(LogChannel c) => c.Name is "Realtime Loss" or "Max Straight Speed" or "Min Corner Speed";
 
     private sealed class Out
     {
@@ -35,6 +39,7 @@ internal sealed class LogRun : IDisposable
         public long Count;
         public double Min = double.PositiveInfinity, Max = double.NegativeInfinity;
         public float Value;                        // the value of the latest frame
+        public bool Late;                          // EndOfSecond channel
     }
 
     private readonly LoggerSettings _s;
@@ -57,18 +62,18 @@ internal sealed class LogRun : IDisposable
     private int? _pendingLapFrame;                // the lap number went up: waiting for LMU's new lap start time
     private double _pendingLapL;
     private int _pendingAge;
-    private double _lastRestoreL = -10;
+    private long _teleportFrame = -10;            // the latest frame the car was moved further than its speed allows
 
-    // speeds for Max Straight / Min Corner Speed
+    // speeds for Max Straight / Min Corner Speed: the last top speed and the last lowest speed (3 km/h apart)
     private double _runMax, _runMin = double.MaxValue, _maxStraight, _minCorner;
-    // realtime loss per second
-    private double _lossShown, _lossET;
-    private long _lossSecond, _lossTicks;
-    private readonly Dictionary<string, int> _terrain = new(StringComparer.Ordinal);
+    private bool _speedFalling;
+    // realtime loss: the session time of the current second that came without frames
+    private double _lossAcc;
+    private long _lossSecond;
 
     // what happened in the run (for the "keep a log when" setting)
     public bool Moved, LeftPits;
-    public int Crossings;
+    public int Crossings, Restores;
     public int MaxMotorState;
     public long Frames;
 
@@ -84,7 +89,7 @@ internal sealed class LogRun : IDisposable
         {
             int p = s.Precision(c.Group);
             if (p <= 0) continue;
-            var o = new Out { C = c, Rate = c.Rate(s.DataRate), Precision = p };
+            var o = new Out { C = c, Rate = c.Rate(s.DataRate), Precision = p, Late = EndOfSecond(c) };
             if (c.Kind == ChannelKind.Ffb) _ffb = o;
             if (c.Kind != ChannelKind.Beacon) _outs.Add(o);
         }
@@ -113,17 +118,13 @@ internal sealed class LogRun : IDisposable
         else
         {
             double d = et - _prev.ET;
-            bool jump = !(d > 0) || d > 0.25;
+            bool jump = !(d > 0) || d > MaxGap;
             _L += jump ? Nominal : d;
-            // a restore: the car moved much further than its speed allows (or the clock went back)
+            // the car put somewhere else (a restore, back to the garage): moved much further than its speed allows
             double dx = f.PosX - _prev.PosX, dy = f.PosY - _prev.PosY, dz = f.PosZ - _prev.PosZ;
             double moved = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            double allowed = Math.Max(f.Speed, _prev.Speed) * Math.Max(Nominal, Math.Min(d, 0.25)) * 2 + 8;
-            if ((moved > allowed || d < -0.5) && _L - _lastRestoreL > 1)
-            {
-                _events.Add((_L, LapId, "restore", ""));
-                _lastRestoreL = _L;
-            }
+            double allowed = Math.Max(f.Speed, _prev.Speed) * Math.Max(Nominal, Math.Min(d, MaxGap)) * 2 + 8;
+            if (moved > allowed || d < -0.5) { _teleportFrame = Frames; Restores++; }
         }
         Frames++;
         Worked(f);
@@ -133,7 +134,9 @@ internal sealed class LogRun : IDisposable
             foreach (var o in _outs)
             {
                 if (o == _ffb) continue;
-                Emit(o, _L, inclusive: false);
+                // (a channel of a second: its sample n once the frames of second n are all in, i.e. a frame at or after n + 1)
+                if (o.Late) Emit(o, _L - 1.0 / o.Rate, inclusive: true, eps: 1e-6);
+                else Emit(o, _L, inclusive: false);
             }
         if (_ffb != null) AddFfb(f, ffb);
 
@@ -147,7 +150,9 @@ internal sealed class LogRun : IDisposable
         // the lap: LMU's new lap start time (telemetry) once the lap number went up
         if (_hasPrev)
         {
-            if (f.LapNumber > _prev.LapNumber && _pendingLapFrame == null) { _pendingLapFrame = f.LapNumber; _pendingLapL = _L; _pendingAge = 0; }
+            // (not when the car was put somewhere else in the same moment: back to the garage also counts a lap in LMU)
+            if (f.LapNumber > _prev.LapNumber && _pendingLapFrame == null && Frames - _teleportFrame > 2)
+            { _pendingLapFrame = f.LapNumber; _pendingLapL = _L; _pendingAge = 0; }
             if (_pendingLapFrame != null)
             {
                 double lse = f.LapStartET;
@@ -190,31 +195,27 @@ internal sealed class LogRun : IDisposable
     /// <summary>Values worked out from more than one frame: realtime loss, straight and corner speeds, terrain index.</summary>
     private void Worked(Frame f)
     {
-        // realtime loss: how much less session time than real time went by in the last second of the log
-        long sec = (long)Math.Floor(_L);
-        if (!_hasPrev) { _lossSecond = sec; _lossTicks = f.Ticks; _lossET = f.ET; }
-        else if (sec != _lossSecond)
-        {
-            double wall = (f.Ticks - _lossTicks) / (double)Stopwatch.Frequency, game = f.ET - _lossET;
-            _lossShown = game >= 0 ? Math.Round(Math.Max(0, wall - game), 2) : 0;
-            _lossSecond = sec; _lossTicks = f.Ticks; _lossET = f.ET;
-        }
-        f.RealtimeLoss = _lossShown;
+        // realtime loss: the session time of this second of the log that came without frames
+        double gap = _hasPrev ? f.ET - _prev.ET : 0;
+        long sec = (long)Math.Floor(_L + 1e-6);
+        if (sec != _lossSecond) { _lossSecond = sec; _lossAcc = 0; }
+        if (gap > 0.015 && gap <= MaxGap) _lossAcc += gap - Nominal;
+        f.RealtimeLoss = Math.Round(_lossAcc, 2);
 
+        // the last top speed (before the speed fell 3 km/h) and the last lowest speed (before it rose 3 km/h)
         double kmh = f.Speed * 3.6;
-        if (kmh > _runMax) _runMax = kmh;
-        if (kmh < _runMin) _runMin = kmh;
-        if (_runMax - kmh > 5 && _runMax > 0) { _maxStraight = _runMax; _runMax = 0; _runMin = kmh; }
-        if (kmh - _runMin > 5 && _runMin < double.MaxValue) { _minCorner = _runMin; _runMin = double.MaxValue; _runMax = kmh; }
+        if (!_speedFalling)
+        {
+            if (kmh > _runMax) _runMax = kmh;
+            else if (_runMax - kmh > 3) { _maxStraight = _runMax; _speedFalling = true; _runMin = kmh; }
+        }
+        else
+        {
+            if (kmh < _runMin) _runMin = kmh;
+            else if (kmh - _runMin > 3) { _minCorner = _runMin; _speedFalling = false; _runMax = kmh; }
+        }
         f.MaxStraight = _maxStraight;
         f.MinCorner = _minCorner;
-
-        for (int w = 0; w < 4; w++)
-        {
-            string name = f.TerrainName(w);
-            if (!_terrain.TryGetValue(name, out int idx)) _terrain[name] = idx = _terrain.Count;
-            f.TerrainIdx[w] = idx;
-        }
     }
 
     /// <summary>The log time of a session-clock moment of the last frames (null when it is not among them).</summary>
@@ -231,19 +232,19 @@ internal sealed class LogRun : IDisposable
             {
                 double span = b.ET - a.ET;
                 if (span <= 0) return b.L;
-                if (span > 0.25) return b.L - Nominal;   // inside a clock jump: the jump is one frame step in the log
+                if (span > MaxGap) return b.L - Nominal;   // inside a long clock jump: the jump is one frame step in the log
                 return a.L + (et - a.ET) / span * (b.L - a.L);
             }
         }
         return null;
     }
 
-    private void Emit(Out o, double until, bool inclusive)
+    private void Emit(Out o, double until, bool inclusive, double eps = 1e-9)
     {
         while (true)
         {
             double t = o.Next / (double)o.Rate;
-            if (inclusive ? t > until + 1e-9 : t >= until - 1e-9) break;
+            if (inclusive ? t > until + eps : t >= until - eps) break;
             Append(o, o.Value);
         }
     }
