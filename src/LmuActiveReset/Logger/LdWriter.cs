@@ -17,7 +17,7 @@ internal sealed class LdChannel
     public int Dec, Mul = 1, Shift;                // value = raw * Mul / 10^Dec + Shift
     public double Min, Max;                        // of the values (for the raw range in the header)
     public double Factor;                          // 10^Dec / Mul (set when first used)
-    public Func<IEnumerable<ReadOnlyMemory<float>>> Samples = () => [];
+    public Func<IEnumerable<ReadOnlyMemory<double>>> Samples = () => [];
     public short[]? Raw;                           // the beacon channel: raw words as they are
 
     public int SampleSize => Storage is Storage.Int16 or Storage.Beacon ? 2 : 4;
@@ -40,11 +40,12 @@ internal sealed class LdChannel
 }
 
 /// <summary>Header details of a log.</summary>
-internal sealed record LdDetails(DateTime Start, string Driver, string Vehicle, string VehicleClass, string Venue, string Event, string Session);
+internal sealed record LdDetails(DateTime Start, string Driver, string Vehicle, string VehicleClass, string Venue, string Event, string Session, double TrackLength = 0);
 
 /// <summary>Writes a MoTeC i2 log (.ld) and its lap summary (.ldx): the same file layout as the logs of the app's converter.</summary>
 internal static class LdWriter
 {
+    public const int LapBeaconId = 100;
     private const int VehiclePtr = 1762, VenuePtr = 5078, EventPtr = 8180, ChanMetaStart = 11336, ChanHeadSize = 124;
 
     public static long Write(string path, LdDetails d, IReadOnlyList<LdChannel> chans)
@@ -56,9 +57,11 @@ internal static class LdWriter
 
         var head = new byte[dataStart];
         U32(head, 0, 0x40); U32(head, 8, ChanMetaStart); U32(head, 12, dataStart); U32(head, 36, EventPtr);
-        U16(head, 64, 1); U16(head, 66, 0x4240); U16(head, 68, 0xF); U32(head, 70, 0x1F44);
+        // v0.19.2: the logger fields as the team's logs have them (ADL, version 200). After the channel count: the lap
+        // beacon's id (100) and 1 - without it i2 takes every beacon as a lap beacon, also the split beacons (id 56)
+        U16(head, 64, 0); U16(head, 66, 0x4240); U16(head, 68, 0xF); U32(head, 70, 0x2EE7);
         Str(head, "ADL", 74, 8);
-        U16(head, 82, 420); U16(head, 84, 0xADB0); U32(head, 86, n);
+        U16(head, 82, 200); U16(head, 84, 0x80); U32(head, 86, n); U16(head, 90, LapBeaconId); U16(head, 92, 1);
         Str(head, d.Start.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), 94, 16);
         Str(head, d.Start.ToString("HH:mm:ss", CultureInfo.InvariantCulture), 126, 16);
         Str(head, d.Driver, 158, 64);
@@ -69,6 +72,7 @@ internal static class LdWriter
         Str(head, d.VehicleClass, VehiclePtr + 196, 32);
         Str(head, d.Venue, VenuePtr, 64);
         U16(head, VenuePtr + 1098, VehiclePtr);
+        if (d.TrackLength > 0) U32(head, VenuePtr + 66, (long)Math.Round(d.TrackLength * 1000));   // the lap length in mm
         Str(head, d.Event, EventPtr, 64);
         Str(head, d.Session, EventPtr + 64, 64);
         U16(head, EventPtr + 1152, VenuePtr);
@@ -152,11 +156,11 @@ internal static class LdWriter
         return double.IsFinite(r) ? Math.Clamp(r, -lim, lim) : 0;
     }
 
-    private static void Put(Span<byte> dst, LdChannel c, float v)
+    private static void Put(Span<byte> dst, LdChannel c, double v)
     {
         switch (c.Storage)
         {
-            case Storage.Float32: BinaryPrimitives.WriteSingleLittleEndian(dst, float.IsFinite(v) ? v : 0); break;
+            case Storage.Float32: BinaryPrimitives.WriteSingleLittleEndian(dst, double.IsFinite(v) ? (float)v : 0); break;
             case Storage.Int32: BinaryPrimitives.WriteInt32LittleEndian(dst, (int)RawOf(c, v)); break;
             default: BinaryPrimitives.WriteInt16LittleEndian(dst, (short)RawOf(c, v)); break;
         }

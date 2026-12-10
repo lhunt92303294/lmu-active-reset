@@ -24,7 +24,7 @@ foreach (var (rate, prec, name) in new[] { (5, 3, "full-high"), (3, 1, "normal-n
     foreach (var g in Enum.GetValues<Group>()) s.Groups[g] = prec;
     using var run = new LogRun(s);
     var f = new Frame();
-    double et = 1000.0, dist = 300.37;           // distance driven since the start
+    double et = 1000.0025, dist = 300.37;           // distance driven since the start
     int lap = 3; double lse = 994.0, cs1 = -1, cs2 = -1;
     double garage = 0;
     var crossings = new List<double>(); var restores = new List<double>(); var splits = new List<double>();
@@ -130,19 +130,26 @@ foreach (var name in new[] { "full-high", "normal-normal", "full-precise" })
     var marks = new List<(double T, int Id)>();
     for (int s2 = 0; s2 + 3 < beaconRaw.Length; s2++)
         if ((ushort)beaconRaw[s2] == 0xE000 && (beaconRaw[s2 + 1] & 0x8000) != 0)
-        { marks.Add((Math.Floor(s2 / (double)beaconHz) + (beaconRaw[s2 + 2] & 0x3FF) / 1000.0, beaconRaw[s2 + 3])); s2 += 3; }
+        {
+            // i2's reading: the latest moment with the packet's milliseconds at or before the packet's last sample
+            double T4 = (s2 + 3) / (double)beaconHz, t = Math.Floor(T4) + (beaconRaw[s2 + 2] & 0x3FF) / 1000.0;
+            marks.Add((t > T4 + 1e-9 ? t - 1 : t, beaconRaw[s2 + 3])); s2 += 3;
+        }
     Console.WriteLine("   lap beacons (i2): " + string.Join(", ", marks.Where(m => m.Id == 100).Select(m => m.T.ToString("0.000"))));
     Console.WriteLine("   split beacons (i2): " + string.Join(", ", marks.Where(m => m.Id == 56).Select(m => m.T.ToString("0.000"))));
     var laps = marks.Where(m => m.Id == 100).ToList();
     Console.WriteLine("   laps (i2): " + string.Join(", ", laps.Zip(laps.Skip(1), (a, c) => (c.T - a.T).ToString("0.000"))));
     var ex = Expect[name];
-    var wantLaps = ex.Cross.Select(c => Math.Round(c - 1000.0, 3)).ToList();
-    bool lapsOk = wantLaps.Count == laps.Count && wantLaps.Zip(laps, (w, g) => Math.Abs(w - g.T) <= 0.0015).All(x => x);
+    var wantLaps = ex.Cross.Select(c => Math.Round(c - 1000.0, 3)).ToList();   // (the log starts at 1000.0025 - 0.0025)
+    bool lapsOk = wantLaps.Count == laps.Count && wantLaps.Zip(laps, (w, g) => Math.Abs(w - g.T) <= 0.004).All(x => x);
+    var wantTimes = ex.Cross.Zip(ex.Cross.Skip(1), (a, c) => Math.Round(c - a, 3, MidpointRounding.AwayFromZero)).ToList();
+    var gotTimes = laps.Zip(laps.Skip(1), (a, c) => Math.Round(c.T - a.T, 3)).ToList();
+    Console.WriteLine($"   CHECK lap times equal LMU's (rounded to ms): {(wantTimes.SequenceEqual(gotTimes) ? "PASS" : "FAIL")}  want {string.Join(", ", wantTimes)}  got {string.Join(", ", gotTimes)}");
     Console.WriteLine($"   CHECK lap beacons at LMU's lap starts (session time - 1000): {(lapsOk ? "PASS" : "FAIL")}  want {string.Join(", ", wantLaps.Select(x => x.ToString("0.000")))}");
     var wantSplits = ex.Splits.Select(c => Math.Round(c - 1000.0, 3)).ToList();
     var gotSplits = marks.Where(m => m.Id == 56).Select(m => m.T).ToList();
-    int splitHits = wantSplits.Count(w => gotSplits.Any(g => Math.Abs(g - w) <= 0.0015));
-    Console.WriteLine($"   CHECK split beacons at LMU's sector times: {splitHits} of {wantSplits.Count} placed, {gotSplits.Count(g => !wantSplits.Any(w => Math.Abs(g - w) <= 0.0015))} elsewhere");
+    int splitHits = wantSplits.Count(w => gotSplits.Any(g => Math.Abs(g - w) <= 0.004));
+    Console.WriteLine($"   CHECK split beacons at LMU's sector times: {splitHits} of {wantSplits.Count} placed, {gotSplits.Count(g => !wantSplits.Any(w => Math.Abs(g - w) <= 0.004))} elsewhere");
     Console.WriteLine($"   CHECK no beacon at the garage teleport ({ex.Garage - 1000:0.00}): {(marks.Any(m => Math.Abs(m.T - (ex.Garage - 1000)) < 0.5) ? "FAIL" : "PASS")}");
     bool hold = true; short held = 0;
     for (int s3 = 0; s3 < beaconRaw.Length; s3++)
@@ -151,6 +158,13 @@ foreach (var name in new[] { "full-high", "normal-normal", "full-precise" })
         if (beaconRaw[s3] != held) { hold = false; break; }
     }
     Console.WriteLine($"   CHECK beacon holds the last id between packets: {(hold ? "PASS" : "FAIL")}");
+    foreach (var g in new[] { "GPS Latitude", "GPS Longitude" })
+        if (vals.TryGetValue(g, out var gv))
+        {
+            int same = 0; for (int i = 1; i < gv.V.Length; i++) if (gv.V[i] == gv.V[i - 1]) same++;
+            Console.WriteLine($"   CHECK {g} moves every sample (no steps): {(same < gv.V.Length / 50 ? "PASS" : "FAIL")} ({same} repeats of {gv.V.Length}, first {gv.V[0]:0.0000000})");
+        }
+    if (vals.TryGetValue("Lap Number", out var ln)) Console.WriteLine($"   Lap Number {ln.V.Min()}..{ln.V.Max()}");
     if (vals.TryGetValue("Realtime Loss", out var rl))
         Console.WriteLine("   Realtime Loss nonzero (second: value): " + string.Join(", ", rl.V.Select((v, i) => (v, i)).Where(x => x.v != 0).Select(x => $"{x.i}: {x.v:0.00}")) +
             "   restores at " + string.Join(", ", ex.Restores.Select(r => (r - 1000).ToString("0.00"))));

@@ -224,17 +224,17 @@ public static class MotecLapFix
 
     /// <summary>
     /// v0.17.1: writes beacon packets (0xE000, 0x8000 + counter, 0x4000 | ms, id) for the events (times in log seconds),
-    /// with the id held between packets (v0.19.1), into an empty beacon channel and returns where they landed (time, id, kind, source), in time order.
-    /// i2 reads a packet's time as the whole second its packet sits in plus the milliseconds in it. So a packet goes in
-    /// the same second as its moment - its first sample at or after the moment, or before it if that sample is already
-    /// in the next second (a moment in the last 0.2 s of a second; loggers put the packet in the next second there,
-    /// and i2 then shows the lap a second off). Line crossings are placed first, then restores and splits; a moment
-    /// with no free room in its second is left out. The counters run in time order.
+    /// with the id held between packets (v0.19.1), into an empty beacon channel and returns where they landed (time, id,
+    /// kind, source), in time order.
+    /// v0.19.2: i2 reads a packet's time as the latest moment with its milliseconds at or before the packet's last
+    /// sample (the only reading that gives i2's lap lists of both the team's logs and the app's). A packet starts at the
+    /// first sample at or after its moment, as the team's logger writes them, or a sample next to it when that one is
+    /// taken - always with its last sample less than a second after the moment. Line crossings are placed first, then splits; a moment with no free room is left out. The counters run in
+    /// time order.
     /// </summary>
     internal static List<(double T, int Id, string Kind, string Source)> PlaceBeacons(
         short[] nb, double hz, IEnumerable<(double T, int Id, string Kind, string Source)> events)
     {
-        int per = Math.Max(1, (int)Math.Round(hz));
         var used = new bool[nb.Length];
         var got = new List<(int S, double T, int Ms, int Id, string Kind, string Source)>();
         bool Free(int s)
@@ -249,12 +249,14 @@ public static class MotecLapFix
             double sec = Math.Floor(tt + 1e-9);
             int ms = (int)Math.Round((tt - sec) * 1000);
             if (ms >= 1000) { sec += 1; ms -= 1000; }
-            int first = (int)sec * per;                              // the samples of that second: first .. first + per - 1
-            int last = first + Math.Max(0, per - 3);                 // keep the milliseconds word (third sample) in it too
-            int after = Math.Max(first, (int)Math.Ceiling(tt * hz - 1e-9));
+            // the packet's last sample must be at or after the moment and less than a second after it
+            int after = (int)Math.Ceiling(tt * hz - 1e-9);          // the first sample at or after the moment
             int at = -1;
-            for (int s = after; s <= last && at < 0; s++) if (Free(s)) at = s;
-            for (int s = Math.Min(after - 1, last); s >= first && at < 0; s--) if (Free(s)) at = s;
+            foreach (int s in new[] { after, after + 1, after - 1, after - 2, after - 3 })
+            {
+                double end = (s + 3) / hz;
+                if (end >= tt - 1e-9 && end < tt + 1 - 1e-9 && Free(s)) { at = s; break; }
+            }
             if (at < 0) continue;
             for (int k = at; k < at + 4; k++) used[k] = true;
             got.Add((at, sec + ms / 1000.0, ms, e.Id, e.Kind, e.Source));
