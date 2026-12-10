@@ -37,21 +37,12 @@ internal static partial class LogChannels
         new("Eng Oil Temp", "Eng Oil", "C", 7, Group.Vehicle, ChannelKind.Real, 5, 100, f => f.T(372)),
         new("Fuel Level", "Fuel", "l", 8, Group.Vehicle, ChannelKind.Real, 5, 100, f => f.T(524)),
         new("Battery Charge Level", "Bat Lev", "%", 301, Group.Vehicle_1, ChannelKind.Real, 2, 100, f => f.T(704) * 100),
-<<<<<<< HEAD
-        new("Brake Temp FL", "Brke FL", "C", 1, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(0, 24)),
-        new("Brake Temp FR", "Brke FR", "C", 2, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(1, 24)),
-        new("Brake Temp RL", "Brke RL", "C", 3, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(2, 24)),
-        new("Brake Temp RR", "Brke RR", "C", 4, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(3, 24)),
-        new("GPS Latitude", "GPS Lat", "deg", 13, Group.Vehicle, ChannelKind.Real, 5, 100, f => f.T(176) / 111319.49),
-        new("GPS Longitude", "GPS Lon", "deg", 14, Group.Vehicle, ChannelKind.Real, 5, 100, f => f.T(160) / 111319.49),
-=======
         new("Brake Temp FL", "Brke FL", "C", 1, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(0, 24) - 273.15),
         new("Brake Temp FR", "Brke FR", "C", 2, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(1, 24) - 273.15),
         new("Brake Temp RL", "Brke RL", "C", 3, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(2, 24) - 273.15),
         new("Brake Temp RR", "Brke RR", "C", 4, Group.Wheels, ChannelKind.Real, 10, 100, f => f.W(3, 24) - 273.15),
         new("GPS Latitude", "GPS Lat", "deg", 13, Group.Vehicle, ChannelKind.Real, 5, 100, f => f.T(176) / 111132.954),
         new("GPS Longitude", "GPS Lon", "deg", 14, Group.Vehicle, ChannelKind.Real, 5, 100, f => f.T(160) / 111132.954 - 135),
->>>>>>> main
         new("Ambient Temperature", "Ambient", "C", 701, Group.Weather, ChannelKind.Real, 10, 100, f => f.S(228)),
         new("Track Temperature", "Track", "C", 700, Group.Weather, ChannelKind.Real, 10, 100, f => f.S(236)),
         new("Wheel Rot Speed FL", "Rot FL", "rad/s", 1100, Group.Wheels, ChannelKind.Real, 20, 100, f => -f.W(0, 40)),
