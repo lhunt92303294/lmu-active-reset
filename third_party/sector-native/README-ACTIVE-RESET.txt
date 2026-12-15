@@ -97,3 +97,7 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   v0.16.5: layouts/build-24cb5ac9.json - LMU V1.5 hotfix (public, 9 Dec 2026). Every hook target and the wheel
   inertia, fuel mass and tyre inertia partition code match V1.5 apart from their addresses; data addresses from
   lmuport.py, the vtable addresses also checked by their contents; 0 struct fields disagree. No bodywork port.
+  v0.19.5: layouts/build-1cfbeb12.json - LMU V1.5 hotfix 2 (public, 15 Dec 2026). Every hook target and the wheel
+  inertia, fuel mass and tyre inertia partition code match the V1.5 hotfix apart from their addresses; the vehicle
+  structure grew 8 bytes (all vehicle offsets +8); data addresses from lmuport.py, the vtables checked slot by slot by
+  their code; 0 struct fields disagree. No bodywork port.

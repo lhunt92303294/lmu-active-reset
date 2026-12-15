@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.19.5
+
+- **LMU V1.5 hotfix 2 support** (15 December 2026, exe 1cfbeb12): the exact restore, the exact restore after the pits,
+  tyre pressures and rims, and the pit limiter work on the new hotfix. Without it this hotfix fell back to the position
+  restore, which then couldn't restore the tyre air and rim temperatures ("not known for this LMU build yet").
+  Save a new checkpoint after updating: checkpoints saved before it don't have the rim temperatures.
+
 ## v0.19.4
 
 - 0.19.3 was released without this change by mistake; use 0.19.4.
