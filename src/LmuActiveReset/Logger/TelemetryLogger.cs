@@ -96,6 +96,9 @@ public sealed class TelemetryLogger : IDisposable
         }
     }
 
+    /// <summary>v0.19.7: the folder the logs are written to (for the file chooser's shortcut).</summary>
+    public string LogFolder { get { lock (_lock) return _settings.LogFolder; } }
+
     public void OpenFolder()
     {
         string dir;

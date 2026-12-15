@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.19.7
+
+- **Telemetry: no more clicking through from C:.** The file chooser for "Fix a MoTeC log…" and "Convert an LMU
+  recording…" now opens in the folder of the newest log or recording, and has shortcuts to the folder used last,
+  DAMPlugin's log folder (read from DAMPlugin.ini, inside the LMU folder), the app logger's folder, LMU's recordings and
+  the LMU folder.
+
 ## v0.19.6
 
 - **Saved checkpoints are deleted after an LMU update.** A checkpoint kept on another LMU version could only bring back

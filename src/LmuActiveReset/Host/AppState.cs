@@ -73,21 +73,31 @@ public sealed class AppState
 
     /// <summary>Directory listing for the in-app file browser. kind = "sound" lists audio files (custom sounds); other
     /// kinds list only folders (choosing the Le Mans Ultimate folder).</summary>
-    public Dictionary<string, object?> ListDir(string path, bool showAll, string kind = "", string? lmuFolder = null)
+    public Dictionary<string, object?> ListDir(string path, bool showAll, string kind = "", string? lmuFolder = null, string? appLogFolder = null)
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         bool sound = kind == "sound";
         bool pack = kind == "pack";   // v0.15.0: a build pack file to import (.bin, or the downloaded .zip)
         bool motec = kind == "motec";  // v0.16.4: a MoTeC log (.ld) to fix
         bool duck = kind == "duckdb";  // v0.17.0: an LMU telemetry recording (.duckdb) to convert
+        string motecDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MoTeC");
+        // v0.19.7: where the logs and recordings are (DAMPlugin's log folder, the app's logger, the folder used last)
+        string? damDir = motec || duck ? LogFolders.DamPlugin(lmuFolder) : null;
+        string? lastDir = motec || duck ? LastFolder(kind) : null;
+        var recordings = duck ? MotecConvert.RecordingFolders(lmuFolder).Where(Directory.Exists).ToList() : new List<string>();
         if (path.Length == 0)
         {
             string music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
             string downloads = Path.Combine(home, "Downloads");
-            string motecDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MoTeC");
+            // the folder of the newest log (or recording) - usually the one to fix - else the folder used last
+            string? newest = motec ? LogFolders.FolderOfNewest([damDir, appLogFolder, lastDir], "*.ld", 3)
+                           : duck ? LogFolders.FolderOfNewest([.. recordings, lastDir], "*.duckdb", 1) : null;
             path = sound && Directory.Exists(music) ? music : pack && Directory.Exists(downloads) ? downloads
+                 : newest != null ? newest
+                 : (motec || duck) && lastDir != null ? lastDir
+                 : motec && damDir != null ? damDir
                  : motec && Directory.Exists(motecDir) ? motecDir
-                 : duck ? MotecConvert.RecordingFolders(lmuFolder).FirstOrDefault(Directory.Exists) ?? home : home;
+                 : duck ? recordings.FirstOrDefault() ?? home : home;
         }
         try { path = Path.GetFullPath(path); } catch { throw new UserError("That folder does not exist."); }
         if (!Directory.Exists(path)) throw new UserError("That folder does not exist.");
@@ -120,6 +130,18 @@ public sealed class AppState
         entries.AddRange(files.OrderByDescending(f => f.M).Select(f => f.E));
         string? parent = Path.GetDirectoryName(path);
         var shortcuts = new List<Dictionary<string, object?>>();
+        // v0.19.7: for logs and recordings, their own folders first
+        if (motec || duck)
+        {
+            var own = new List<(string, string?)> { ("Last used", lastDir) };
+            if (motec) own.AddRange([("DAMPlugin logs", damDir), ("App logger", appLogFolder)]);
+            else own.AddRange(recordings.Select(r => ("LMU recordings", (string?)r)));
+            own.Add(("LMU folder", lmuFolder));
+            foreach (var (label, dir) in own)
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)
+                    && !shortcuts.Any(x => string.Equals((string?)x["path"], dir, StringComparison.OrdinalIgnoreCase)))
+                    shortcuts.Add(new() { ["name"] = label, ["path"] = dir });
+        }
         foreach (var (label, dir) in new[]
                  {
                      ("Home", home), ("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
@@ -133,6 +155,29 @@ public sealed class AppState
             ["path"] = path, ["parent"] = parent != null && parent != path ? parent : "", ["entries"] = entries,
             ["shortcuts"] = shortcuts, ["drives"] = drives,
         };
+    }
+
+    /// <summary>v0.19.7: the folder a file of this kind ("motec", "duckdb") was last fixed or converted from, if it still exists.</summary>
+    private string? LastFolder(string kind)
+    {
+        lock (_lock)
+            return J.Get(_cfg, "last_folders") is JsonObject o && J.Str(J.Get(o, kind)) is { Length: > 0 } d && Directory.Exists(d) ? d : null;
+    }
+
+    /// <summary>v0.19.7: remembers the folder of a file that was fixed or converted, for the next time.</summary>
+    public void RememberFolder(string kind, string file)
+    {
+        string? dir;
+        try { dir = Path.GetDirectoryName(Path.GetFullPath(file)); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return; }
+        if (string.IsNullOrEmpty(dir)) return;
+        lock (_lock)
+        {
+            if (J.Get(_cfg, "last_folders") is not JsonObject o) { o = new JsonObject(); _cfg["last_folders"] = o; }
+            o[kind] = dir;
+            try { J.SaveFile(ConfigPath, _cfg); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppInfo.Log("Last folder not saved: " + e.Message); }
+        }
     }
 
     public static Dictionary<string, object?> OpenLogFolder()

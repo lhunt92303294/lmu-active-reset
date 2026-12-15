@@ -36,7 +36,7 @@ public sealed class Api
             case "update/install": _updates.Install(); return _updates.View();
             case "update/releases": return _updates.Releases(J.Bool(J.Get(b, "force")));          // v0.18.0: the version history
             case "update/install-version": _updates.InstallVersion(Req(b, "version")); return _updates.View();
-            case "fs": return _st.ListDir(J.Str(J.Get(b, "path")), J.Bool(J.Get(b, "show_all")), J.Str(J.Get(b, "kind")), _reset.LmuFolder);
+            case "fs": return _st.ListDir(J.Str(J.Get(b, "path")), J.Bool(J.Get(b, "show_all")), J.Str(J.Get(b, "kind")), _reset.LmuFolder, _logger.LogFolder);
             case "settings": _st.UpdateSettings(b); return Empty();
             case "log": return AppState.OpenLogFolder();
             case "licences": return AppState.LicenceText();
@@ -45,6 +45,7 @@ public sealed class Api
             case "motec/fix":   // v0.16.4: rebuild the lap beacons of a MoTeC log recorded with restores
             {
                 var r = MotecLapFix.Fix(Req(b, "path"));
+                _st.RememberFolder("motec", Req(b, "path"));
                 return new Dictionary<string, object?>
                 {
                     ["output"] = r.Output, ["restores"] = r.Restores, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["splits"] = r.Splits, ["notes"] = r.Notes,
@@ -55,6 +56,7 @@ public sealed class Api
             case "motec/convert":   // v0.17.0: an LMU telemetry recording (.duckdb) to a MoTeC log (.ld)
             {
                 var r = MotecConvert.Convert(Req(b, "path"));
+                _st.RememberFolder("duckdb", Req(b, "path"));
                 return new Dictionary<string, object?>
                 {
                     ["output"] = r.Output, ["channels"] = r.Channels, ["duration"] = r.Duration, ["restores"] = r.Restores,

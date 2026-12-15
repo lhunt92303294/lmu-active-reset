@@ -1,4 +1,4 @@
-# LMU Active Reset v0.19.6 – Tutorial
+# LMU Active Reset v0.19.7 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -269,6 +269,11 @@ The **Telemetry** page (left side) has two tools. Both write a new file and neve
 the buttons, or drag MoTeC logs (`.ld`) and LMU recordings (`.duckdb`) onto the app window - several at once is fine.
 The results (laps with LMU's lap number, where they start in the log, and their times) stay on the page, with
 **Show in folder**.
+
+The file chooser opens in the folder of your newest log (or recording), so the one to fix is usually at the top. Its
+shortcuts on the left go straight to **Last used** (the folder you fixed or converted from last), **DAMPlugin logs**
+(the folder in DAMPlugin.ini, inside the LMU folder), **App logger** (the Logger page's folder), **LMU recordings** and
+the **LMU folder**.
 
 - **Fix a MoTeC log…** - a MoTeC logger marks the laps late or not at all after a restore, so full laps show cut in MoTeC.
   The fix writes "… (laps fixed).ld" next to the log, with every lap starting where LMU timed it and every restore as
