@@ -533,6 +533,13 @@ public sealed class ResetController : IDisposable
             _state["engine"] = engine;
         }
         _basic.DropCheckpoint();
+        // v0.19.6: saved checkpoints from another LMU version are deleted (their car state would not come back)
+        if (engine != null && ResetRuntime.CurrentExeHash is { } exe)
+        {
+            int gone = BasicReset.DeleteSavedFromOtherVersions(exe);
+            if (gone > 0)
+                Note($"Deleted {gone} saved checkpoint{(gone == 1 ? "" : "s")} from another LMU version - their tyre pressures, rims and fuel would not come back. Save new ones.", "waiting");
+        }
         lock (_lock) { _pitCopy = false; _pitConfirmedId = -1; _savedInUse = false; _savedExact = false; _keptExactSeq = -1; _pitFallbackActive = false; }
         // places proven on Sector's build, moved to this build with its layout (only for builds with Sector support)
         _basic.SeedFile = engine == "sector"

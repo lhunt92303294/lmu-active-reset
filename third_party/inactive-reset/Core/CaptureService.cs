@@ -143,6 +143,10 @@ public sealed class CaptureService(SharedMemoryReader reader)
         if (checkpoint.CapturedSimulationTime is { } time)
             json["captured_simulation_time_s"] = time;
 
+        // Active Reset patch (v0.19.6): the LMU version it was saved on (saved checkpoints of other versions are deleted)
+        if (!string.IsNullOrEmpty(checkpoint.ExecutableSha256))
+            json["game"] = new JsonObject { ["executable_sha256"] = checkpoint.ExecutableSha256 };
+
         if (checkpoint.LocalVelocityMetresPerSecond is { } velocity)
             json["motion"] = new JsonObject
             {

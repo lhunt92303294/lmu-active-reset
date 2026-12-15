@@ -1,4 +1,4 @@
-# LMU Active Reset v0.19.5 – Tutorial
+# LMU Active Reset v0.19.6 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -212,13 +212,15 @@ A checkpoint normally belongs to the session you saved it in. On the **Saved** p
 **Exact saved checkpoints:** with **Exact restore after the pits** switched on (Restore → Options, on by default) when you save and
 keep a checkpoint, Sector's exact copy is kept too (the list shows "exact (Sector)"). **Drive here** then restores it
 exactly - tyres, brakes, fuel, energy, engine - like a restore after the pits: the suspension follows the setup you
-drive now. It needs the same LMU version (and car and track); otherwise, or when Sector refuses it (another tyre
+drive now. It needs the same car and track; when Sector refuses it (another tyre
 compound or engine configuration, for example), the checkpoint is restored as a position restore, with the speed,
 gear and car values it was kept with.
 
 The list shows the checkpoints for the track you are on first; checkpoints made with another car, or on another track,
-can't be used there (the pose and the speed belong to that car). The car values only come back on the same LMU
-version they were kept with; otherwise the position, speed and gear still do. **Open folder** shows the files: one
+can't be used there (the pose and the speed belong to that car). **After an LMU update the saved checkpoints are
+deleted:** their tyre pressures, rims, fuel and other car values can't come back on another LMU version, so the app
+removes every saved checkpoint that wasn't kept on the LMU version you start (the activity list says how many). Keep
+new ones after each update. **Open folder** shows the files: one
 `.json` per checkpoint (and a `.carstate` with its car values) - copy them to a teammate's folder to share them.
 
 ### “Save rejected … Code 9300x”

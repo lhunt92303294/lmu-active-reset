@@ -35,6 +35,22 @@ public static class SectorSaved
         File.Move(tmp, path, true);
     }
 
+    /// <summary>v0.19.6: the LMU version (executable SHA-256) the file was kept on, or null when it can't be read.</summary>
+    public static string? ExeOf(string path)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var head = new byte[4096];
+            int n = f.Read(head, 0, head.Length);
+            int nl = Array.IndexOf(head, (byte)'\n', 0, n);
+            if (nl <= 0) return null;
+            using var doc = JsonDocument.Parse(head.AsMemory(0, nl));
+            return doc.RootElement.TryGetProperty("exe_sha256", out var e) ? e.GetString() : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
+    }
+
     /// <summary>The file's data when it fits the LMU version and module running now; otherwise null and why.</summary>
     public static byte[]? Read(string path, string? exeSha256, out string why)
     {

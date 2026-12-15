@@ -754,7 +754,7 @@ public sealed class BasicReset
                 Name = n == 1 ? name : $"{name} ({n})", TrackName = cp.TrackName, VehicleName = cp.VehicleName, Pose = cp.Pose,
                 CapturedUtc = cp.CapturedUtc ?? DateTimeOffset.UtcNow, CapturedSimulationTime = cp.CapturedSimulationTime,
                 LapDistance = cp.LapDistance, Gear = cp.Gear, Tyres = cp.Tyres, LocalVelocityMetresPerSecond = cp.LocalVelocityMetresPerSecond,
-                Restoration = cp.Restoration, ExecutableSha256 = cp.ExecutableSha256,
+                Restoration = cp.Restoration, ExecutableSha256 = ResetRuntime.CurrentExeHash ?? cp.ExecutableSha256,
             };
             try { path = CaptureService.Save(copy, SavedRoot); }
             catch (CheckpointException e) when (e.Message.Contains("already exists", StringComparison.Ordinal)) { }
@@ -822,6 +822,9 @@ public sealed class BasicReset
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException or CheckpointException or KeyNotFoundException or InvalidOperationException)
         { return new(false, "This saved checkpoint can't be read: " + Clean(e.Message)); }
         if (CurrentCar() is not { } now) return new(false, "Drive on track first - a saved checkpoint is loaded for the car you are driving.");
+        // v0.19.6: never a checkpoint from another LMU version (its car state would not come back - tyre pressures, rims)
+        if (ResetRuntime.CurrentExeHash is not { } exeNow || !string.Equals(SavedVersion(cp), exeNow, StringComparison.OrdinalIgnoreCase))
+            return new(false, "This checkpoint was saved on another LMU version, so its tyre pressures, rims and fuel can't be restored. Save a new checkpoint.");
         if (!string.Equals(now.Track, cp.TrackName, StringComparison.OrdinalIgnoreCase))
             return new(false, $"This checkpoint is for {cp.TrackName}; you are on {now.Track}.");
         if (!string.Equals(now.Vehicle, cp.VehicleName, StringComparison.OrdinalIgnoreCase))
@@ -854,9 +857,50 @@ public sealed class BasicReset
         return new(true, $"“{cp.Name}” loaded.{carText}", cp.SpeedKmh, issue == null);
     }
 
-    public void DeleteSaved(string id)
+    /// <summary>v0.19.6: the LMU version (executable SHA-256) a saved checkpoint was kept on: from the checkpoint itself,
+    /// else its car state, else its exact copy; null when none of them says (kept before 0.19.6 without either).</summary>
+    private static string? SavedVersion(Checkpoint cp)
     {
-        var path = SavedPath(id);
+        if (!string.IsNullOrEmpty(cp.ExecutableSha256)) return cp.ExecutableSha256;
+        if (cp.SourcePath == null) return null;
+        var carFile = Path.ChangeExtension(cp.SourcePath, ".carstate");
+        if (File.Exists(carFile))
+            try
+            {
+                if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(carFile))?["exe_sha256"]?.GetValue<string>() is { Length: > 0 } h) return h;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
+        var sectorFile = Path.ChangeExtension(cp.SourcePath, ".sector");
+        return File.Exists(sectorFile) ? SectorSaved.ExeOf(sectorFile) : null;
+    }
+
+    /// <summary>v0.19.6: deletes every saved checkpoint that was not kept on this LMU version (and those that don't say
+    /// which version they were kept on): after a game update their car state - tyre pressures, rims, fuel - would not be
+    /// restored, and a driver might not notice. Returns how many were deleted.</summary>
+    public static int DeleteSavedFromOtherVersions(string exeSha256)
+    {
+        if (string.IsNullOrEmpty(exeSha256) || !Directory.Exists(SavedRoot)) return 0;
+        int deleted = 0;
+        foreach (var cp in Checkpoint.LoadAll(SavedRoot))
+        {
+            if (cp.SourcePath == null) continue;
+            if (string.Equals(SavedVersion(cp), exeSha256, StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                DeleteFiles(cp.SourcePath);
+                deleted++;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { AppInfo.Log($"Saved checkpoint from another LMU version not deleted ({Path.GetFileName(cp.SourcePath)}): {e.Message}"); }
+        }
+        if (deleted > 0) AppInfo.Log($"Deleted {deleted} saved checkpoint(s) kept on another LMU version (LMU {exeSha256[..Math.Min(8, exeSha256.Length)]} now).");
+        return deleted;
+    }
+
+    public void DeleteSaved(string id) => DeleteFiles(SavedPath(id));
+
+    private static void DeleteFiles(string path)
+    {
         File.Delete(path);
         var carFile = Path.ChangeExtension(path, ".carstate");
         if (File.Exists(carFile)) File.Delete(carFile);

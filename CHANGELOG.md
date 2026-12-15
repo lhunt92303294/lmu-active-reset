@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.19.6
+
+- **Saved checkpoints are deleted after an LMU update.** A checkpoint kept on another LMU version could only bring back
+  the position, speed and gear - not its tyre pressures, rims or fuel - and that was easy to miss. When the app sees an
+  LMU version a saved checkpoint wasn't kept on, it now deletes it (with its car values and exact copy) and says so in
+  the activity list. Saved checkpoints now record the LMU version they were kept on; ones kept by older app versions
+  without car values don't say, and are deleted too. A checkpoint from another LMU version can no longer be loaded.
+
 ## v0.19.5
 
 - **LMU V1.5 hotfix 2 support** (15 December 2026, exe 1cfbeb12): the exact restore, the exact restore after the pits,

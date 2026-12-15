@@ -269,3 +269,7 @@ Active Reset patch 33 (v0.15.8) - virtual energy needs the physics
 Active Reset patch 34 (v0.16.4) - lap start times
   ActiveResetCarTelemetry.cs: CarTelemetry gets LapNumber (mLapNumber), LapStartET (TelemInfoV01.mLapStartET, the
     double right after mLapNumber at +24) and TrackName (mTrackName), for the app's lap record (MoTeC lap fix).
+
+Active Reset patch 35 (v0.19.6) - the LMU version in a saved checkpoint
+  CaptureService.cs: Save writes "game": { "executable_sha256" } when the checkpoint has one (Checkpoint.Load already
+    reads it), so the app can delete saved checkpoints kept on another LMU version.
