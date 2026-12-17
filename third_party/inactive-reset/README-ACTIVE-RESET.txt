@@ -278,3 +278,9 @@ Active Reset patch 36 (v0.19.8) - fuel / virtual-energy estimate probe (read onl
   ActiveResetEstimateProbe.cs (new) and two calls in ActiveResetLapProbe.cs: at saves, restores, when the lap distance
     wraps and when one of LMU's per-lap trackers changes, lap-probe.log gets the vehicle's line bookkeeping and the
     strategy record's fuel and virtual-energy trackers. LMU V1.5 hotfix 2 (exe 1cfbeb12) only. Nothing is written to the game.
+
+Active Reset patch 37 (v0.19.9) - LMU's fuel / VE lap history put back after a restore
+  ActiveResetLapHistory.cs (new) and CarStateService.ReadLapHistory (ActiveResetLapCount.cs): with each checkpoint the
+    fuel and VE trackers of the car's strategy record (bytes 0x00..0xA8) are kept; after a restore (both engines) they
+    are written back if they are still the same objects, the car is the same and it has not crossed the line since.
+    LMU V1.5 hotfix 2 (exe 1cfbeb12) only.

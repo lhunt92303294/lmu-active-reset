@@ -1,4 +1,4 @@
-# LMU Active Reset v0.19.8 – Tutorial
+# LMU Active Reset v0.19.9 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -177,6 +177,10 @@ Restoring to a checkpoint before the start/finish line and crossing it again wou
 app puts LMU's lap counter back to the lap of the checkpoint after every restore, and keeps the time into the lap as it
 was at the save - so the standings show the laps you really drove. The lap after a restore is not timed (LMU shows no
 lap time for it); the next full lap is. To turn this off: **Restore → Restore the lap counter**.
+LMU's fuel and virtual-energy laps-left estimate is put back with every restore too (on or off): LMU averages what the
+last laps used, and every crossing of the line after a restore used to count as a lap that used almost nothing. Now the
+estimate is what it was at the save, and the next crossing counts the lap from the checkpoint's lap. (LMU V1.5 hotfix 2;
+the Copy log's lap-count.log says what was done.)
 
 ### Through the pits (setup changes)
 

@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.19.9
+
+- **Fuel / VE laps-left estimate fixed after restores.** LMU averages the fuel and virtual energy of the last three
+  laps, and it counts every crossing of the start/finish line as a lap - so after a restore to before the line, each
+  crossing added a "lap" that used almost nothing, and the estimate showed far too many laps until three full laps had
+  pushed them out. The app now keeps LMU's fuel and VE lap history with each checkpoint and puts it back after every
+  restore (exact and position restore), whether "Restore the lap counter" is on or off. The next crossing then counts the
+  lap from the checkpoint's lap. LMU V1.5 hotfix 2; each restore notes it in the Copy log.
+
 ## v0.19.8
 
 - **Fuel / VE laps-left estimate after restores (diagnostics).** The Copy log now also records the values behind LMU's

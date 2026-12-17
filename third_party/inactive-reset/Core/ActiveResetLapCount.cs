@@ -79,6 +79,21 @@ public sealed partial class CarStateService
         }
     }
 
+    /// <summary>v0.19.9: LMU's fuel / VE lap history now (for the checkpoint), or null (the reason is logged).</summary>
+    public LapHistoryMark? ReadLapHistory()
+    {
+        lock (_lock)
+        {
+            try
+            {
+                var (mark, why) = LapHistory.Read(_session, _telemetry);
+                if (mark == null) LapWrite($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} fuel/VE lap history at the save: {why}\n");
+                return mark;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { LapWrite($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} fuel/VE lap history at the save not readable: {e.Message}\n"); return null; }
+        }
+    }
+
     /// <summary>The game's lap now (for the checkpoint), or null.</summary>
     public LapMark? ReadLapMark()
     {

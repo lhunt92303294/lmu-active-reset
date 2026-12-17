@@ -29,6 +29,7 @@ public sealed class BasicReset
     };
     private Checkpoint? _checkpoint;
     private LapMark? _lapMark;               // the game's lap at the save (both engines), for the lap count after a restore
+    private LapHistoryMark? _historyMark;    // v0.19.9: LMU's fuel / VE lap history at the save (both engines)
 
     /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap (setting, on by default).</summary>
     public bool LapFixEnabled { get; set; } = true;
@@ -87,7 +88,8 @@ public sealed class BasicReset
         CarStateService? service;
         lock (_lock) service = _car;
         var mark = service?.ReadLapMark();
-        lock (_lock) _lapMark = mark;
+        var history = service?.ReadLapHistory();
+        lock (_lock) { _lapMark = mark; _historyMark = history; }
         service?.LapNote(mark == null ? "lap at the save: not readable (no lap count fix for this checkpoint)" : $"lap at the save: lap {mark.LapNumber}");
     }
 
@@ -95,8 +97,23 @@ public sealed class BasicReset
     private void FixLaps(GameSession session)
     {
         LapMark? mark;
+        LapHistoryMark? history;
         CarStateService? service;
-        lock (_lock) { mark = _lapMark; service = _car; }
+        lock (_lock) { mark = _lapMark; history = _historyMark; service = _car; }
+        // v0.19.9: LMU's fuel / VE lap history as at the save - whatever the lap count setting is
+        if (history != null)
+        {
+            try
+            {
+                using var sdk = new SharedMemoryReader(SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json")));
+                service?.LapNote(LapHistory.Apply(session, sdk, history));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                AppInfo.Log("Fuel/VE lap history after restore: " + e.Message);
+                service?.LapNote("fuel/VE lap history not put back: " + e.Message);
+            }
+        }
         if (!LapFixEnabled || mark == null)
         {
             service?.LapNote(!LapFixEnabled ? "lap count not put back (switched off)" : "lap count not put back (no lap kept with this checkpoint)");
@@ -149,8 +166,9 @@ public sealed class BasicReset
     {
         LapMark? mark;
         CarStateService? service;
-        lock (_lock) { mark = _lapMark; service = _car; }
-        if (!LapFixEnabled || mark == null)
+        bool history;
+        lock (_lock) { mark = _lapMark; service = _car; history = _historyMark != null; }
+        if ((!LapFixEnabled || mark == null) && !history)
         {
             service?.LapNote(!LapFixEnabled ? "lap count not put back (switched off)" : "lap count not put back (no lap kept with this checkpoint)");
             return;
@@ -313,6 +331,7 @@ public sealed class BasicReset
             _carSnapshot = null;
             _candidate = null;
             _lapMark = null;
+            _historyMark = null;
         }
     }
 
@@ -852,6 +871,7 @@ public sealed class BasicReset
             _candidate = null;
             _savedName = cp.Name;
             _lapMark = null;
+            _historyMark = null;
             LastUsedPath = path;
         }
         return new(true, $"“{cp.Name}” loaded.{carText}", cp.SpeedKmh, issue == null);
