@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.19.10
+
+- **Switching "Restore the lap counter" on keeps your lap count.** With it off, LMU counts every crossing of the line
+  after a restore as a lap. Switching it on later and restoring took the lap counter back to the lap the checkpoint was
+  saved on (lap 50 back to lap 2). Now, when you switch it on, the checkpoint's lap follows LMU's count at that moment, so
+  the counter stays where it is and only stops counting extra laps from then on.
+
 ## v0.19.9
 
 - **Fuel / VE laps-left estimate fixed after restores.** LMU averages the fuel and virtual energy of the last three

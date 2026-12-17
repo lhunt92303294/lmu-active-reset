@@ -1121,12 +1121,18 @@ public sealed class ResetController : IDisposable
     /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap.</summary>
     public void SetLapFix(bool on)
     {
+        bool switchedOn;
         lock (_lock)
         {
+            switchedOn = on && !_settings.LapFix;
             _settings.LapFix = on;
             _basic.LapFixEnabled = on;
             SaveSettings();
         }
+        // v0.19.10: keep the laps LMU counted while it was off (the checkpoint's lap follows LMU's count now)
+        if (switchedOn)
+            try { _basic.RebaseLapMark(); }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Lap counter switched on: " + e.Message); }
     }
 
     /// <summary>Basic reset: only restore with released pedals and a centred wheel, or with any input (default).</summary>

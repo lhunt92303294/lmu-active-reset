@@ -93,6 +93,24 @@ public sealed class BasicReset
         service?.LapNote(mark == null ? "lap at the save: not readable (no lap count fix for this checkpoint)" : $"lap at the save: lap {mark.LapNumber}");
     }
 
+    /// <summary>v0.19.10: "Restore the lap counter" was switched on. The checkpoint's lap was kept when it was saved; while
+    /// the switch was off LMU counted on (each crossing after a restore is a lap), so going back to that lap would throw
+    /// away the laps counted since (lap 50 back to lap 2). The checkpoint's lap now follows LMU's lap count of this
+    /// moment: the lap the car is in, or the one before when the car is already past the checkpoint's point of the lap.</summary>
+    public void RebaseLapMark()
+    {
+        CarStateService? service;
+        LapMark? mark;
+        lock (_lock) { service = _car; mark = _lapMark; if (_savedName != null) mark = null; }
+        if (mark == null || service == null) return;
+        var now = service.ReadLapMark();
+        if (now == null || now.Vehicle != mark.Vehicle) return;
+        int lap = now.LapDistance < mark.LapDistance ? now.LapNumber - 1 : now.LapNumber;
+        if (lap <= mark.LapNumber) return;                       // nothing counted since the save
+        lock (_lock) { if (ReferenceEquals(_lapMark, mark)) _lapMark = mark with { LapNumber = lap }; }
+        service.LapNote($"lap counter switched on: the checkpoint's lap follows LMU's count now (lap {mark.LapNumber} -> {lap})");
+    }
+
     /// <summary>After a restore: LMU's lap number back to the checkpoint's lap (see LapFix). Never fails the restore.</summary>
     private void FixLaps(GameSession session)
     {
