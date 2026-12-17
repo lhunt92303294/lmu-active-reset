@@ -273,3 +273,8 @@ Active Reset patch 34 (v0.16.4) - lap start times
 Active Reset patch 35 (v0.19.6) - the LMU version in a saved checkpoint
   CaptureService.cs: Save writes "game": { "executable_sha256" } when the checkpoint has one (Checkpoint.Load already
     reads it), so the app can delete saved checkpoints kept on another LMU version.
+
+Active Reset patch 36 (v0.19.8) - fuel / virtual-energy estimate probe (read only)
+  ActiveResetEstimateProbe.cs (new) and two calls in ActiveResetLapProbe.cs: at saves, restores, when the lap distance
+    wraps and when one of LMU's per-lap trackers changes, lap-probe.log gets the vehicle's line bookkeeping and the
+    strategy record's fuel and virtual-energy trackers. LMU V1.5 hotfix 2 (exe 1cfbeb12) only. Nothing is written to the game.

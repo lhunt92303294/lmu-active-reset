@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.19.8
+
+- **Fuel / VE laps-left estimate after restores (diagnostics).** The Copy log now also records the values behind LMU's
+  fuel and virtual-energy laps-left estimate - LMU's per-lap fuel and VE history and the fuel it noted at the last line
+  crossing - at every save and restore, at every line crossing and whenever LMU updates them. It only reads, nothing in
+  the game changes. With it, the next version can put these values back on a restore. LMU V1.5 hotfix 2 only.
+
 ## v0.19.7
 
 - **Telemetry: no more clicking through from C:.** The file chooser for "Fix a MoTeC log…" and "Convert an LMU

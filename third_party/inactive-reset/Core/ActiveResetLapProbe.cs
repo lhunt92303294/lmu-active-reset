@@ -116,6 +116,7 @@ public sealed partial class CarStateService
                 var (vehicle, physics) = Car();
                 var memory = CarMemory.Read(_session.Memory, vehicle, physics);
                 DumpLapObject(memory, "at the " + what.Split(' ')[0]);
+                EstimateDump("at the " + what);          // v0.19.8: the fuel / VE estimate
                 foreach (var s in Searches().Append(_fuelSector).Append(_energySector))
                 {
                     var proven = s.Places?.Where(p => p.Laps >= 2).Take(6).ToList();
@@ -143,6 +144,8 @@ public sealed partial class CarStateService
         bool loud = sample.At <= _lapLoudUntil;
         if (key != _lapKey || loud) ProbeWrite($"{DateTime.Now:HH:mm:ss.f}    {Describe(sample)}\n");
         _lapKey = key;
+        try { EstimateStep(sample.Sdk.LapDistance); }          // v0.19.8: the fuel / VE estimate
+        catch (Exception e) when (e is not OutOfMemoryException) { /* diagnostics only */ }
         if (last == null || (sample.At - last.At).TotalSeconds > 5) return;          // a gap (menu, garage): start again
 
         // an event between the two samples: lap values may jump for reasons other than a lap - don't learn from it
