@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.19.13
+
+- **Code 93008 now says why.** When the exact restore refused a save with 93008 and no check number, the message said
+  the car "could not be checked yet", which was wrong most of the time. The module now names what it refused, and the
+  message says it plainly: damage or a mechanical failure LMU has marked on the car (check 931/933 - repair it in the
+  pits), the suspension geometry being out (932), or LMU's car data not read consistently that moment (934-936 - save
+  again). The position restore keeps working in all these cases.
+
 ## v0.19.12
 
 - **Fuel / VE laps-left estimate: near-zero laps are left out when the history is put back.** A checkpoint saved while

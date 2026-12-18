@@ -60,6 +60,17 @@ def rejection_reason(report):
         # Active Reset: the module names the check that refused a save in flow_result
         check = report.get("flow_result") if report.get("action") == 1 else 0
         code = f"{cause}, check {check}" if cause == 93008 and check else f"{cause}"
+        # Active Reset (v0.19.13): the basic check names what it refused
+        if cause == 93008 and check in (931, 932, 933):
+            reason = ("Save rejected: the car has damage or a mechanical failure that the exact restore can't save "
+                      "(LMU marks the car as failed). Repair the car in the pits (or restart the session), then save again. "
+                      "The position restore still works.")
+            if check == 932:
+                reason = ("Save rejected: the car's suspension geometry is out (damage). Repair the car in the pits "
+                          "(or restart the session), then save again. The position restore still works.")
+        elif cause == 93008 and check in (934, 935, 936):
+            reason = ("Save rejected: LMU's car data could not be read consistently this time. "
+                      "Drive on for a moment and save again.")
         return (
             f"{reason} Code {code}. "
             "If it keeps happening, press Copy log in the app and share it."

@@ -288,9 +288,31 @@ void vehicle_checkpoint_workspace_destroy(VehicleCheckpointWorkspace *work) {
     delete work;
 }
 
+// Active Reset (v0.19.13): which part of the basic shape check refused a checkpoint, for the Copy log's "check" number
+// (93008 named no check before when this check refused). 931 LMU's failure latch is set (damage / mechanical failure),
+// 932 suspension geometry status, 933 mechanical status, 934 memory not valid, 935 native cache, 936 body / constraint
+// counts or topology.
+static int shape_fail(const SnapshotFrame *frame) {
+    if (!frame || frame->root_count <= 0 || frame->root_count > 28 || frame->total_count <= 0 ||
+        frame->total_count > 32 || frame->root_count + 4 != frame->total_count || frame->constraint_count <= 0 ||
+        frame->constraint_count > 64 || !frame->topology_token)
+        return checkpoint_fail(936, CHECKPOINT_INVALID_STATE);
+    if (frame->terminal_failure)
+        return checkpoint_fail(931, CHECKPOINT_INVALID_STATE);
+    if (frame->geometry_status)
+        return checkpoint_fail(932, CHECKPOINT_INVALID_STATE);
+    if (frame->mechanical_status)
+        return checkpoint_fail(933, CHECKPOINT_INVALID_STATE);
+    if (!frame->memory_valid)
+        return checkpoint_fail(934, CHECKPOINT_INVALID_STATE);
+    return checkpoint_fail(935, CHECKPOINT_INVALID_STATE);
+}
+
 int vehicle_checkpoint_validate(VehicleCheckpointWorkspace *work, const SnapshotFrame *frame) {
-    if (!work || !valid_shape(frame))
+    if (!work)
         return CHECKPOINT_INVALID_STATE;
+    if (!valid_shape(frame))
+        return shape_fail(frame);
     reset(work);
     work->scratch = *frame;
     work->prepare_native_bank(work->scratch);

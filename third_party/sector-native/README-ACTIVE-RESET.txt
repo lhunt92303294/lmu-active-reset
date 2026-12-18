@@ -101,3 +101,5 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   inertia, fuel mass and tyre inertia partition code match the V1.5 hotfix apart from their addresses; the vehicle
   structure grew 8 bytes (all vehicle offsets +8); data addresses from lmuport.py, the vtables checked slot by slot by
   their code; 0 struct fields disagree. No bodywork port.
+  v0.19.13: vehicle_checkpoint.cpp - vehicle_checkpoint_validate tags which part of the basic shape check refused a
+  checkpoint (931 failure latch, 932 geometry, 933 mechanical, 934 memory, 935 native cache, 936 counts / topology).

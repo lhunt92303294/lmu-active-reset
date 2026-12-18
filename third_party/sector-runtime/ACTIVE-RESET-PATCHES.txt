@@ -62,3 +62,6 @@ player in control, writes only on command. Only the player's car is saved and re
    during the app's carried restore).
    v0.16.3: physical_reset_hotkeys.py names the refusing check of a 93008 save ("Code 93008, check N", from the
    report's flow_result).
+
+v0.19.13: physical_reset_hotkeys.py - 93008 with check 931..936 (the module's basic shape check) gets its own message:
+  931/933 damage or mechanical failure (repair in the pits), 932 suspension geometry, 934..936 car data not consistent.
