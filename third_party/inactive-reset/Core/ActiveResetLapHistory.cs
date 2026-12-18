@@ -12,12 +12,14 @@
 // whatever the lap count setting is: the next crossing then counts the lap from the checkpoint's lap start, as LMU's
 // own lap timing does. Offsets are for LMU V1.5 hotfix 2 (exe 1cfbeb12), read from its code and checked live; on other
 // builds nothing is kept or written.
+// v0.19.11: also after LMU rebuilt the car since the save (a restore from before the pits) - LMU then has new trackers,
+// which started over and counted every crossing after a restore as a lap (VE twice the fuel's laps on the Cadillac).
 using System.Globalization;
 namespace InactiveReset.Core;
 
 /// <summary>Both trackers at the moment a checkpoint was saved.</summary>
 public sealed record LapHistoryMark(ulong Strategy, ulong FuelTracker, ulong EnergyTracker, byte[] Fuel, byte[] Energy,
-                                    string Vehicle, double LapDistance);
+                                    string Vehicle, double LapDistance, double Et = 0, int LapNumber = 0);
 
 public static class LapHistory
 {
@@ -68,7 +70,9 @@ public static class LapHistory
         var fuel = Block(session, fuelAt);
         var energy = Block(session, energyAt);
         if (fuel == null || energy == null) return (null, "LMU's lap history not readable");
-        return (new LapHistoryMark(strategy, fuelAt, energyAt, fuel, energy, car.VehicleName, scoring.LapDistance), "");
+        int lap = new LapValidityController(session).Read(new LiveStateReader(session).ResolveSlotIndex()).LapNumber;
+        return (new LapHistoryMark(strategy, fuelAt, energyAt, fuel, energy, car.VehicleName, scoring.LapDistance,
+                                   scoring.CurrentEt, lap), "");
     }
 
     private static string Avg(byte[] b) => BitConverter.ToSingle(b, 0xA0).ToString("0.#####", CultureInfo.InvariantCulture);
@@ -82,9 +86,13 @@ public static class LapHistory
         var scoring = sdk.ReadLapScoring();
         if (car == null || scoring == null) return "fuel/VE lap history left as it is (no player car)";
         if (car.VehicleName != mark.Vehicle) return "fuel/VE lap history left as it is (another car than at the save)";
+        // v0.19.11: LMU makes new trackers when it rebuilds the car (garage, pit visit with the car reset) - the restore
+        // "from before the pits" then still belongs in them. Another session is told by its clock and lap count instead.
+        int lapNow = new LapValidityController(session).Read(new LiveStateReader(session).ResolveSlotIndex()).LapNumber;
+        if (scoring.CurrentEt < mark.Et - 1 || lapNow < mark.LapNumber)
+            return "fuel/VE lap history left as it is (another session than at the save)";
         var (strategy, fuelAt, energyAt) = Pointers(session);
-        if (strategy != mark.Strategy || fuelAt != mark.FuelTracker || energyAt != mark.EnergyTracker)
-            return "fuel/VE lap history left as it is (LMU made a new one since the save - another session or car)";
+        bool rebuilt = strategy != mark.Strategy || fuelAt != mark.FuelTracker || energyAt != mark.EnergyTracker;
         var fuel = Block(session, fuelAt);
         var energy = Block(session, energyAt);
         if (fuel == null || energy == null) return "fuel/VE lap history left as it is (not readable now)";
@@ -96,7 +104,7 @@ public static class LapHistory
             return "fuel/VE lap history unchanged since the save";
         session.Memory.WriteVerified(fuelAt, mark.Fuel);
         session.Memory.WriteVerified(energyAt, mark.Energy);
-        return $"fuel/VE lap history put back: crossings {BitConverter.ToInt32(fuel, Index)} -> {BitConverter.ToInt32(mark.Fuel, Index)}, " +
+        return $"fuel/VE lap history put back{(rebuilt ? " (into the history LMU made new when it rebuilt the car)" : "")}: crossings {BitConverter.ToInt32(fuel, Index)} -> {BitConverter.ToInt32(mark.Fuel, Index)}, " +
                $"fuel per lap {Avg(fuel)} -> {Avg(mark.Fuel)}, VE per lap {Avg(energy)} -> {Avg(mark.Energy)}";
     }
 }

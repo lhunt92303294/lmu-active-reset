@@ -284,3 +284,5 @@ Active Reset patch 37 (v0.19.9) - LMU's fuel / VE lap history put back after a r
     fuel and VE trackers of the car's strategy record (bytes 0x00..0xA8) are kept; after a restore (both engines) they
     are written back if they are still the same objects, the car is the same and it has not crossed the line since.
     LMU V1.5 hotfix 2 (exe 1cfbeb12) only.
+  v0.19.11: also into new trackers (LMU rebuilt the car since the save, e.g. the restore from before the pits);
+    another session is told by the session clock and the lap count instead of the tracker pointers.

@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.19.11
+
+- **Fuel / VE laps-left estimate also after a restore from before the pits.** When LMU rebuilds the car (a garage
+  visit, or a pit stop that resets the car), it starts a new fuel and VE lap history. The app took that for another
+  session and left it alone, so after restoring a checkpoint from before the pits every crossing of the line counted as
+  a lap again - VE more than fuel, which is why VE could show about twice the laps of fuel. The history is now put back
+  into LMU's new one too; only a checkpoint from another session (or another car) is left alone.
+
 ## v0.19.10
 
 - **Switching "Restore the lap counter" on keeps your lap count.** With it off, LMU counts every crossing of the line
