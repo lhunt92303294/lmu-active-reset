@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.19.12
+
+- **Fuel / VE laps-left estimate: near-zero laps are left out when the history is put back.** A checkpoint saved while
+  LMU's lap history already held a "lap" that used next to nothing (from restores before 0.19.11, or after the pits) put
+  that lap back on every restore - VE then kept showing about twice the laps of fuel. When the app puts the history back
+  it now leaves out laps that used under 0.2 % of the tank or VE, or under a quarter of the biggest lap in the history,
+  and works out LMU's average again from the laps that are left. The Copy log says how many it left out.
+
 ## v0.19.11
 
 - **Fuel / VE laps-left estimate also after a restore from before the pits.** When LMU rebuilds the car (a garage

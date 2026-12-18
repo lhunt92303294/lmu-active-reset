@@ -75,6 +75,37 @@ public static class LapHistory
                                    scoring.CurrentEt, lap), "");
     }
 
+    /// <summary>v0.19.12: a copy of a tracker without the "laps" that used next to nothing - crossings right after a
+    /// restore, kept from before this fix or from a history that could not be put back - and with the average the
+    /// estimate uses worked out again over the laps that are left (LMU: the mean of the set entries of the 3-lap ring).
+    /// A lap counts as next to nothing below 0.2 % of the tank (or VE) or a quarter of the biggest lap in the ring.</summary>
+    public static (byte[] Clean, int Dropped) Clean(byte[] tracker)
+    {
+        var t = (byte[])tracker.Clone();
+        float F(int i) => BitConverter.ToSingle(t, i * 4);
+        void Set(int i, float v) => BitConverter.TryWriteBytes(t.AsSpan(i * 4, 4), v);
+        float max = 0;
+        for (int i = 30; i <= 32; i++) max = Math.Max(max, F(i));
+        int dropped = 0;
+        for (int i = 30; i <= 32; i++)
+        {
+            float v = F(i);
+            if (v <= 0 || (v >= 0.002f && v >= 0.25f * max)) continue;
+            Set(i, -1f);
+            if (F(i + 3) == v) Set(i + 3, -1f);                  // the second ring holds the same laps
+            dropped++;
+        }
+        if (dropped == 0) return (t, 0);
+        float sum = 0; int n = 0;
+        for (int i = 30; i <= 32; i++) if (F(i) > 0) { sum += F(i); n++; }
+        float avg = n > 0 ? sum / n : 0f;
+        BitConverter.TryWriteBytes(t.AsSpan(0xA0, 4), avg);
+        BitConverter.TryWriteBytes(t.AsSpan(0xA4, 4), n > 0 ? avg : -1f);
+        float last = BitConverter.ToSingle(t, 0x98);
+        if (last > 0 && (last < 0.002f || last < 0.25f * max)) BitConverter.TryWriteBytes(t.AsSpan(0x98, 4), n > 0 ? avg : -1f);
+        return (t, dropped);
+    }
+
     private static string Avg(byte[] b) => BitConverter.ToSingle(b, 0xA0).ToString("0.#####", CultureInfo.InvariantCulture);
 
     /// <summary>After a restore: both trackers as they were at the save. Returns what was done.</summary>
@@ -100,11 +131,16 @@ public static class LapHistory
         // crossing from the checkpoint's level already - putting the history back would lose the lap
         if (mark.LapDistance - scoring.LapDistance > 500)
             return "fuel/VE lap history left as it is (the car crossed the line right after the restore)";
-        if (fuel.AsSpan().SequenceEqual(mark.Fuel) && energy.AsSpan().SequenceEqual(mark.Energy))
+        // v0.19.12: never put back "laps" that used next to nothing (a checkpoint saved while they were in the history)
+        var (fuelMark, fuelDropped) = Clean(mark.Fuel);
+        var (energyMark, energyDropped) = Clean(mark.Energy);
+        string cleaned = fuelDropped + energyDropped == 0 ? ""
+            : $" (left out {fuelDropped} fuel and {energyDropped} VE lap{(fuelDropped + energyDropped == 1 ? "" : "s")} that used next to nothing)";
+        if (fuel.AsSpan().SequenceEqual(fuelMark) && energy.AsSpan().SequenceEqual(energyMark))
             return "fuel/VE lap history unchanged since the save";
-        session.Memory.WriteVerified(fuelAt, mark.Fuel);
-        session.Memory.WriteVerified(energyAt, mark.Energy);
-        return $"fuel/VE lap history put back{(rebuilt ? " (into the history LMU made new when it rebuilt the car)" : "")}: crossings {BitConverter.ToInt32(fuel, Index)} -> {BitConverter.ToInt32(mark.Fuel, Index)}, " +
-               $"fuel per lap {Avg(fuel)} -> {Avg(mark.Fuel)}, VE per lap {Avg(energy)} -> {Avg(mark.Energy)}";
+        session.Memory.WriteVerified(fuelAt, fuelMark);
+        session.Memory.WriteVerified(energyAt, energyMark);
+        return $"fuel/VE lap history put back{(rebuilt ? " (into the history LMU made new when it rebuilt the car)" : "")}{cleaned}: crossings {BitConverter.ToInt32(fuel, Index)} -> {BitConverter.ToInt32(fuelMark, Index)}, " +
+               $"fuel per lap {Avg(fuel)} -> {Avg(fuelMark)}, VE per lap {Avg(energy)} -> {Avg(energyMark)}";
     }
 }
