@@ -18,13 +18,14 @@ public sealed class AppState
     // v0.20.0: the background behind the pages (Settings -> Appearance)
     private string _background;
     private string _waveColor;
+    private string _accentCustom;      // v0.20.1: the colour of the "custom" accent
     private double _bgDim;
     private bool _bgMotionWithLmu;
     private readonly Updater _updates;
     private readonly System.Threading.Timer _updateTimer;
 
     /// <summary>Accent colours for Settings -> Appearance (the web page has the matching CSS) and the overlay's save colour.</summary>
-    public static readonly string[] Accents = ["cyan", "red", "orange", "green", "pink"];
+    public static readonly string[] Accents = ["cyan", "red", "orange", "green", "pink", "custom"];   // custom: accent_custom (v0.20.1)
 
     private static string Accent(string? s) => Accents.Contains(s) ? s! : "cyan";
 
@@ -45,7 +46,10 @@ public sealed class AppState
         _cfg = J.LoadFile(ConfigPath);
         _theme = J.Str(J.Get(_cfg, "theme"), "dark") == "light" ? "light" : "dark";
         _accent = Accent(J.Str(J.Get(_cfg, "accent"), "cyan"));
-        StatusOverlay.SetAccent(_accent);
+        _accentCustom = Colour(J.Str(J.Get(_cfg, "accent_custom")), "#8b5cf6");
+        if (_accentCustom == "rainbow") _accentCustom = "#8b5cf6";
+        StatusOverlay.SetAccent(_accent, _accentCustom);
+        TitleBar.SetTheme(_theme);
         _updateCheck = J.Get(_cfg, "update_check") is not { } u || J.Bool(u);
         _background = Background(J.Str(J.Get(_cfg, "background"), "none"));
         _waveColor = Colour(J.Str(J.Get(_cfg, "wave_color")), "rainbow");
@@ -63,7 +67,7 @@ public sealed class AppState
                 ["app"] = AppInfo.Name, ["short_name"] = AppInfo.ShortName, ["version"] = AppInfo.Version, ["author"] = AppInfo.Author,
                 ["settings"] = new Dictionary<string, object?>
                 {
-                    ["theme"] = _theme, ["accent"] = _accent, ["update_check"] = _updateCheck,
+                    ["theme"] = _theme, ["accent"] = _accent, ["accent_custom"] = _accentCustom, ["update_check"] = _updateCheck,
                     ["background"] = _background, ["wave_color"] = _waveColor, ["bg_dim"] = _bgDim, ["bg_motion_with_lmu"] = _bgMotionWithLmu,
                 },
                 ["update"] = _updates.View(),
@@ -78,6 +82,7 @@ public sealed class AppState
             {
                 if (k == "theme") _theme = J.Str(node) == "light" ? "light" : "dark";
                 if (k == "accent") _accent = Accent(J.Str(node));
+                if (k == "accent_custom" && Colour(J.Str(node), "") is { Length: 7 } ac && ac[0] == '#') _accentCustom = ac;
                 if (k == "background") _background = Background(J.Str(node));
                 if (k == "wave_color") _waveColor = Colour(J.Str(node), _waveColor);
                 if (k == "bg_dim") _bgDim = Math.Clamp(J.Num(node), 0, 0.85);
@@ -91,11 +96,13 @@ public sealed class AppState
             _cfg["update_check"] = _updateCheck;
             _cfg["theme"] = _theme;
             _cfg["accent"] = _accent;
+            _cfg["accent_custom"] = _accentCustom;
             _cfg["background"] = _background;
             _cfg["wave_color"] = _waveColor;
             _cfg["bg_dim"] = _bgDim;
             _cfg["bg_motion_with_lmu"] = _bgMotionWithLmu;
-            StatusOverlay.SetAccent(_accent);
+            StatusOverlay.SetAccent(_accent, _accentCustom);
+            TitleBar.SetTheme(_theme);
             J.SaveFile(ConfigPath, _cfg);
         }
     }

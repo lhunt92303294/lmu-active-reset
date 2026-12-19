@@ -1,4 +1,4 @@
-# LMU Active Reset v0.20.0 – Tutorial
+# LMU Active Reset v0.20.1 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -344,6 +344,9 @@ need an app update. Without internet the page shows the newest BoP it has.
 **Settings → Background** puts a background behind the pages and, blurred, behind the menu: carbon fibre, brushed
 aluminium, asphalt, dark wood or space, or one that moves - RGB wave (rainbow or a colour of your choice, like a gaming
 keyboard), drifting stars, aurora, racing line or rain on glass. **Dim the background** keeps text easy to read.
+
+**Accent colour:** pick one of the colours, or the last swatch for any colour you like. With a background chosen,
+**Match the background** offers a colour that goes with it.
 
 Moving backgrounds stand still while LMU is running, so they take nothing from the game (switch on **Keep it moving
 while LMU is running** to change that). They also stand still while the window is hidden and when Windows is set to

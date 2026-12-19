@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.20.1
+
+- **The window's title bar** follows the app's theme (dark or light) instead of Windows' white bar.
+- **Backgrounds show through the menu more** (blurred), also the still ones like wood and carbon.
+- **Your own accent colour:** the last swatch in Settings → Appearance opens a colour picker. With a background,
+  **Match the background** offers a colour that goes with it (with the RGB wave: the wave's colour). The overlay and the
+  logo follow it (the logo takes the nearest of its colours).
+
 ## v0.20.0
 
 - **New look.** Every page is reworked: a short title, the most important card at the top, and settings as rows with

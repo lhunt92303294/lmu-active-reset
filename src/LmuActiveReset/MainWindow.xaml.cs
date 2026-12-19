@@ -25,6 +25,7 @@ public partial class MainWindow : Window
         if (Height > work.Height) Height = Math.Max(MinHeight, work.Height);
         if (MinHeight > work.Height) MinHeight = Math.Max(600, work.Height);
         if (MinWidth > work.Width) MinWidth = Math.Max(900, work.Width);
+        SourceInitialized += (_, _) => TitleBar.Attach(this);     // v0.20.1: a title bar in the app's theme
         Loaded += async (_, _) => await StartAsync();
         Closing += OnClosing;
         StateChanged += OnStateChanged;

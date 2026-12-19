@@ -174,16 +174,45 @@ const ACCENTS = {
   cyan: ['#2ee6ff', '#00aef0', 'Cyan'], red: ['#ff3b4a', '#e11d2e', 'Red'], orange: ['#ff9a1f', '#f07800', 'Orange'],
   green: ['#2ef08a', '#10b860', 'Green'], pink: ['#ff4fb8', '#e6249a', 'Pink'],
 };
-async function setAccent(name) {
+async function setAccent(name, hex) {
   S.settings.accent = name;
+  if (hex) S.settings.accent_custom = hex;
   renderChrome();
-  try { await api('settings', { accent: name }); } catch (e) { /* ignore */ }
+  try { await api('settings', hex ? { accent: name, accent_custom: hex } : { accent: name }); } catch (e) { /* ignore */ }
+}
+/* v0.20.1: a custom accent colour - the shades the page uses are worked out from the one colour (and the logo takes the
+   preset colour nearest to it) */
+function applyCustomAccent(hex) {
+  const root = document.documentElement, st = root.style;
+  const props = ['--accent', '--accent-2', '--accent-ink', '--accent-rgb', '--accent-text'];
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) { props.forEach(p => st.removeProperty(p)); delete root.dataset.logo; return; }
+  const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const mix = (to, t) => c.map(v => Math.round(v + (to - v) * t));
+  const css = a => 'rgb(' + a.join(',') + ')';
+  const lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+  const light = root.dataset.theme === 'light';
+  const main = light && lum > 0.62 ? mix(0, 0.3) : c;            // a very light colour is darkened on the light theme
+  const ml = (0.2126 * main[0] + 0.7152 * main[1] + 0.0722 * main[2]) / 255;
+  st.setProperty('--accent', css(main));
+  st.setProperty('--accent-2', css(main.map(v => Math.round(v * 0.86))));
+  st.setProperty('--accent-ink', ml > 0.5 ? '#0b0d10' : '#ffffff');
+  st.setProperty('--accent-rgb', main.join(', '));
+  st.setProperty('--accent-text', css(light ? mix(0, 0.38) : mix(255, 0.4)));
+  // the logo: the preset nearest in hue (cyan is the standard logo)
+  const [r, g, b] = c.map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  let hue = 0;
+  if (mx !== mn) hue = (mx === r ? (g - b) / (mx - mn) + (g < b ? 6 : 0) : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4) * 60;
+  const presets = [['', 190], ['red', 355], ['orange', 33], ['green', 148], ['pink', 323]];
+  let best = presets[0], bd = 999;
+  for (const p of presets) { const d = Math.min(Math.abs(hue - p[1]), 360 - Math.abs(hue - p[1])); if (d < bd) { bd = d; best = p; } }
+  if (best[0]) root.dataset.logo = best[0]; else delete root.dataset.logo;
 }
 function renderChrome() {
   if (!S) return;
   document.documentElement.dataset.theme = S.settings.theme === 'light' ? 'light' : 'dark';
-  const accent = ACCENTS[S.settings.accent] ? S.settings.accent : 'cyan';
+  const accent = ACCENTS[S.settings.accent] || S.settings.accent === 'custom' ? S.settings.accent : 'cyan';
   if (accent === 'cyan') delete document.documentElement.dataset.accent; else document.documentElement.dataset.accent = accent;
+  applyCustomAccent(accent === 'custom' ? S.settings.accent_custom : null);
   try { localStorage.setItem('ar.theme', document.documentElement.dataset.theme); localStorage.setItem('ar.accent', accent); } catch (e) { /* ignore */ }
   $('#themeBtn').replaceChildren(ic(S.settings.theme === 'light' ? 'moon' : 'sun'));
   $('#versionChip').textContent = 'v' + S.version;
@@ -418,6 +447,9 @@ const BGS = {
     }
   } },
 };
+// v0.20.1: an accent colour that goes with each background (Settings → Match the background); the RGB wave uses its colour
+const BG_ACCENT = { carbon: '#cbd5e1', aluminium: '#7dd3fc', asphalt: '#facc15', wood: '#e0a060', space: '#a78bfa', waves: 'wave', stars: '#93c5fd',
+  aurora: '#34d399', rain: '#60a5fa' };
 const BG_ORDER = ['none', 'carbon', 'aluminium', 'asphalt', 'wood', 'space', 'waves', 'stars', 'aurora', 'racingline', 'rain'];
 const WAVE_COLOURS = ['rainbow', '#3b82f6', '#22d3ee', '#a855f7', '#ec4899', '#ef4444', '#f97316', '#22c55e', '#e5e7eb'];
 const BGR = { name: 'none', raf: 0, st: null, w: 0, h: 0, lastDraw: 0, t0: performance.now() };
@@ -513,7 +545,19 @@ function renderSettingsGeneral() {
               return h('button', { class: 'swatch' + (on ? ' active' : ''), role: 'radio', 'aria-checked': String(on), 'aria-label': label,
                 style: '--sw: ' + (theme === 'light' ? lt : dk), title: label + ' accent',
                 onclick: () => { if (!on) setAccent(k).then(renderSettingsGeneral); } }, h('i'));
-            })) }),
+            }),
+            h('label', { class: 'swatch custom-swatch' + (S.settings.accent === 'custom' ? ' active' : ''), title: 'Your own colour',
+              style: '--sw: ' + (S.settings.accent_custom || '#8b5cf6') },
+              h('i'), h('input', { type: 'color', value: S.settings.accent_custom || '#8b5cf6', 'aria-label': 'Your own accent colour',
+                oninput: e => { S.settings.accent = 'custom'; S.settings.accent_custom = e.target.value; renderChrome(); },
+                onchange: e => setAccent('custom', e.target.value).then(renderSettingsGeneral) }))) }),
+          BG_ACCENT[bgName] && !(bgName === 'waves' && (S.settings.wave_color || 'rainbow') === 'rainbow') ? (() => {
+            const hx = bgName === 'waves' ? S.settings.wave_color : BG_ACCENT[bgName];
+            const on = S.settings.accent === 'custom' && (S.settings.accent_custom || '').toLowerCase() === hx.toLowerCase();
+            return setRow('Match the background', { hint: on ? 'The accent colour matches ' + BGS[bgName].label.toLowerCase() + '.' : 'An accent colour that goes with ' + BGS[bgName].label.toLowerCase() + '.',
+              control: h('button', { class: 'btn small', disabled: on, onclick: () => setAccent('custom', hx).then(renderSettingsGeneral) },
+                h('i', { class: 'dot-sw', style: { background: hx } }), on ? 'In use' : 'Use this colour') });
+          })() : null,
           setRow('Show the start animation', { hint: 'The logo when the app opens.', checked: splashOn,
             onchange: v => { try { localStorage.setItem('ar.splash', v ? 'on' : 'off'); } catch (er) { /* ignore */ } } })),
         h('p', { class: 'hint' }, 'Updates and the version history are on the Updates page.')),

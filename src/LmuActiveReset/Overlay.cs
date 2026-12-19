@@ -45,8 +45,10 @@ public sealed class StatusOverlay : Window
     private static Color Brand = Color.FromRgb(0x2e, 0xe6, 0xff);            // save: the app's accent colour (cyan by default)
 
     /// <summary>The save colour follows the accent chosen under Settings -> Appearance (same values as style.css, dark).</summary>
-    public static void SetAccent(string accent) => Brand = accent switch
+    public static void SetAccent(string accent, string? custom = null) => Brand = accent switch
     {
+        "custom" when custom is { Length: 7 } && custom[0] == '#' && int.TryParse(custom.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out int rgb)
+            => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb),
         "red" => Color.FromRgb(0xff, 0x3b, 0x4a),
         "orange" => Color.FromRgb(0xff, 0x9a, 0x1f),
         "green" => Color.FromRgb(0x2e, 0xf0, 0x8a),

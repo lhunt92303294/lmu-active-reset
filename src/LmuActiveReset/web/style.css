@@ -844,7 +844,7 @@ body.dragging-files::after { content: ''; position: fixed; inset: 6px; border: 2
 body.has-bg #bg { display: block; }
 body.has-bg .main { background: transparent; }
 /* the background also runs behind the menu, blurred */
-body.has-bg .rail { background: color-mix(in srgb, var(--bg2) 58%, transparent); backdrop-filter: blur(18px) saturate(1.15); border-right-color: color-mix(in srgb, var(--line) 70%, transparent); }
+body.has-bg .rail { background: color-mix(in srgb, var(--bg2) 38%, transparent); backdrop-filter: blur(14px) saturate(1.2); border-right-color: color-mix(in srgb, var(--line) 70%, transparent); }
 body.has-bg .card, body.has-bg .rs-launch, body.has-bg .tel-drop { background: color-mix(in srgb, var(--panel) 88%, transparent); }
 body.has-bg.bg-static .card, body.has-bg.bg-static .rs-launch { backdrop-filter: blur(8px); }
 body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparent); }
@@ -864,3 +864,14 @@ body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparen
 @media (max-width: 1250px) { .ov-hero { grid-template-columns: 1fr; } }
 .set-row .swatch { padding: 5px; gap: 0; }
 .bad { color: var(--bad); }
+
+/* v0.20.1: custom accent colour - the logo takes the nearest preset colour */
+:root[data-logo="red"] img.brand-logo, :root[data-logo="red"] img.sp-logo, :root[data-logo="red"] img.about-logo { content: url(/logo-red.png); }
+:root[data-logo="orange"] img.brand-logo, :root[data-logo="orange"] img.sp-logo, :root[data-logo="orange"] img.about-logo { content: url(/logo-orange.png); }
+:root[data-logo="green"] img.brand-logo, :root[data-logo="green"] img.sp-logo, :root[data-logo="green"] img.about-logo { content: url(/logo-green.png); }
+:root[data-logo="pink"] img.brand-logo, :root[data-logo="pink"] img.sp-logo, :root[data-logo="pink"] img.about-logo { content: url(/logo-pink.png); }
+.custom-swatch { position: relative; cursor: pointer; }
+.custom-swatch i { background: conic-gradient(from 0deg, #ff3b4a, #ff9a1f, #facc15, #2ef08a, #2ee6ff, #8b5cf6, #ff4fb8, #ff3b4a) !important; }
+.custom-swatch.active i { background: var(--sw) !important; }
+.custom-swatch input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+.dot-sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
