@@ -111,9 +111,52 @@ public sealed class BasicReset
         service.LapNote($"lap counter switched on: the checkpoint's lap follows LMU's count now (lap {mark.LapNumber} -> {lap})");
     }
 
+    private CancellationTokenSource? _historyWatch;
+
+    /// <summary>
+    /// v0.20.2: after every restore, watch LMU's next two line crossings (at most 3 minutes) and take a "lap" that used
+    /// next to nothing out of the fuel / VE history again (LapHistory.Repair) - also when no history could be kept with
+    /// the checkpoint. Only writes LMU's lap history, and only on builds whose layout is known. A new restore starts over.
+    /// </summary>
+    private void WatchLapHistory()
+    {
+        var cts = new CancellationTokenSource();
+        lock (_lock) { _historyWatch?.Cancel(); _historyWatch = cts; }
+        var token = cts.Token;
+        Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(300, token);
+                using var session = GameSession.Attach(Offsets, forWriting: true);
+                if (!LapHistory.Known(session)) return;
+                var last = LapHistory.Crossing(session);
+                // the exact restore reports a moment late: a crossing right after the restore may already be counted
+                string? first = LapHistory.Repair(session);
+                if (first != null) { CarStateService? service; lock (_lock) service = _car; service?.LapNote(first); }
+                var until = DateTime.UtcNow + TimeSpan.FromMinutes(3);
+                for (int crossings = 0; crossings < 2 && DateTime.UtcNow < until;)
+                {
+                    await Task.Delay(500, token);
+                    var now = LapHistory.Crossing(session);
+                    if (now == null || now == last) continue;
+                    last = now;
+                    crossings++;
+                    await Task.Delay(300, token);                  // LMU has written the lap
+                    string? done = LapHistory.Repair(session);
+                    if (done != null) { CarStateService? service; lock (_lock) service = _car; service?.LapNote(done); }
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Fuel/VE lap history watch: " + e.Message); }
+            finally { lock (_lock) if (_historyWatch == cts) _historyWatch = null; cts.Dispose(); }
+        });
+    }
+
     /// <summary>After a restore: LMU's lap number back to the checkpoint's lap (see LapFix). Never fails the restore.</summary>
     private void FixLaps(GameSession session)
     {
+        WatchLapHistory();
         LapMark? mark;
         LapHistoryMark? history;
         CarStateService? service;
@@ -188,6 +231,7 @@ public sealed class BasicReset
         lock (_lock) { mark = _lapMark; service = _car; history = _historyMark != null; }
         if ((!LapFixEnabled || mark == null) && !history)
         {
+            WatchLapHistory();          // v0.20.2: also without a kept history
             service?.LapNote(!LapFixEnabled ? "lap count not put back (switched off)" : "lap count not put back (no lap kept with this checkpoint)");
             return;
         }

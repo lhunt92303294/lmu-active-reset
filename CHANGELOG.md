@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.20.2
+
+- **Fuel / VE laps-left estimate after a restore:** when the car crossed the line right after a restore, LMU could count
+  a "lap" that used almost no fuel and show far too many laps (38 laps on the Alpine). After every restore the app now
+  watches the next two line crossings and takes such a lap out of LMU's history again. This also works for checkpoints
+  saved before LMU's first line crossing, whose history can't be kept with them.
+
 ## v0.20.1
 
 - **The window's title bar** follows the app's theme (dark or light) instead of Windows' white bar.

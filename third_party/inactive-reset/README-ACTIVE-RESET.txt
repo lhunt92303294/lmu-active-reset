@@ -294,3 +294,9 @@ Active Reset patch 38 (v0.19.15) - lighter shared-memory reads
     scoring entries of the cars in the session and, for ReadCar, the player's telemetry entry) in one hold of LMU's
     lock, instead of the whole 325 KB layout; the field offsets ReadCar needs are looked up in the layout once per
     reader. Read() still copies everything. GasLayout.For parses car-seeds.json again only when the file changed.
+
+Active Reset patch 39 (v0.20.2) - fuel / VE lap history repaired after a restore
+  LapHistory.Crossing and LapHistory.Repair: after every restore the app watches LMU's next two line crossings (at most
+    3 minutes) and takes a "lap" that used next to nothing out of both live trackers (LapHistory.Clean). When the 3-lap
+    ring is then empty, the older laps of the second ring stand in for the average. Only on LMU builds whose tracker
+    layout is known.

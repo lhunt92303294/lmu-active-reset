@@ -98,12 +98,47 @@ public static class LapHistory
         if (dropped == 0) return (t, 0);
         float sum = 0; int n = 0;
         for (int i = 30; i <= 32; i++) if (F(i) > 0) { sum += F(i); n++; }
+        // v0.20.2: no lap left in the ring - the older laps LMU keeps in the second ring stand in for the average
+        if (n == 0)
+            for (int i = 33; i <= 35; i++) if (F(i) >= 0.002f) { sum += F(i); n++; }
         float avg = n > 0 ? sum / n : 0f;
         BitConverter.TryWriteBytes(t.AsSpan(0xA0, 4), avg);
         BitConverter.TryWriteBytes(t.AsSpan(0xA4, 4), n > 0 ? avg : -1f);
         float last = BitConverter.ToSingle(t, 0x98);
         if (last > 0 && (last < 0.002f || last < 0.25f * max)) BitConverter.TryWriteBytes(t.AsSpan(0x98, 4), n > 0 ? avg : -1f);
         return (t, dropped);
+    }
+
+    /// <summary>v0.20.2: the fuel tracker and its crossing number now (null when not readable), to see a crossing happen.</summary>
+    public static (ulong Tracker, int Crossing)? Crossing(GameSession session)
+    {
+        if (!Known(session)) return null;
+        var (_, fuelAt, _) = Pointers(session);
+        var fuel = Block(session, fuelAt);
+        return fuel == null ? null : (fuelAt, BitConverter.ToInt32(fuel, Index));
+    }
+
+    /// <summary>
+    /// v0.20.2: right after a crossing that followed a restore: takes the "lap" that used next to nothing out of LMU's
+    /// live trackers again (see Clean). This also covers a checkpoint saved without a history (before LMU's first
+    /// crossing, when its trackers don't exist yet), which therefore can't be put back: the car then crosses the line
+    /// with the checkpoint's fuel, LMU counts a lap of almost no use and the laps-left estimate jumps to tens of laps.
+    /// Returns what was done, or null when there was nothing to clean.
+    /// </summary>
+    public static string? Repair(GameSession session)
+    {
+        if (!session.Memory.CanWrite || !Known(session)) return null;
+        var (_, fuelAt, energyAt) = Pointers(session);
+        var fuel = Block(session, fuelAt);
+        var energy = Block(session, energyAt);
+        if (fuel == null || energy == null) return null;
+        var (fuelClean, fd) = Clean(fuel);
+        var (energyClean, ed) = Clean(energy);
+        if (fd + ed == 0) return null;
+        if (fd > 0) session.Memory.WriteVerified(fuelAt, fuelClean);
+        if (ed > 0) session.Memory.WriteVerified(energyAt, energyClean);
+        return $"fuel/VE lap history: left out {fd} fuel and {ed} VE lap{(fd + ed == 1 ? "" : "s")} that used next to nothing after the restore " +
+               $"(fuel per lap {Avg(fuel)} -> {Avg(fuelClean)}, VE per lap {Avg(energy)} -> {Avg(energyClean)})";
     }
 
     private static string Avg(byte[] b) => BitConverter.ToSingle(b, 0xA0).ToString("0.#####", CultureInfo.InvariantCulture);
