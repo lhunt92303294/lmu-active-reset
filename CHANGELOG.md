@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.19.15
+
+- **Lighter on LMU and the PC.** No change to how resets, restores or logs work.
+  - The car-state reads the app takes ten times a second (damage check, lap record, lap count, fuel / VE) now copy only
+    the player's part of LMU's shared memory - about a fifth of what they copied before - so LMU's shared-memory lock is
+    held for much less time. Where the fields are in that memory is looked up once, not on every read.
+  - Looking for a running LMU (every 1.5 s) lists the Windows processes once instead of twice.
+  - The app window (refreshed twice a second) no longer reads the sound settings and the tyre layout file from disk each
+    time; they are read again only when they change.
+  - Small savings in the key watch and the telemetry logger.
+
 ## v0.19.14
 
 - **A checkpoint kept after a refused save now has its own lap.** When the exact restore refused a save (for example

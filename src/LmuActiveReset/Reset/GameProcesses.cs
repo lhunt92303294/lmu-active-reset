@@ -66,7 +66,14 @@ public static class GameProcesses
             catch { /* process ended */ }
             finally { p.Dispose(); }
         }
-        if (eac || all || string.IsNullOrEmpty(installation)) return games;
+        return eac || all ? games : InFolder(games, installation);
+    }
+
+    /// <summary>v0.19.15: the copies of <see cref="Discover"/>(all: true) started from the chosen installation folder - the
+    /// same list a second Discover(installation) gave, without listing every process again.</summary>
+    public static List<Game> InFolder(List<Game> games, string? installation)
+    {
+        if (string.IsNullOrEmpty(installation) || games.Any(g => g.Eac)) return games;
         string wanted = Path.GetFullPath(Path.Combine(installation, ExeName));
         return games.Where(g => g.Executable != null && g.Identity != null &&
                                 string.Equals(Path.GetFullPath(g.Executable), wanted, StringComparison.OrdinalIgnoreCase)).ToList();

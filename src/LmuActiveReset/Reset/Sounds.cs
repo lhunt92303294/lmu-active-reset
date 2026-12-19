@@ -122,6 +122,7 @@ public static class Sounds
             if (meta["volume"] is not JsonObject v) { v = new JsonObject(); meta["volume"] = v; }
             v[name] = Math.Clamp(percent, 0, MaxVolume);
             ResetSettings.WriteAtomic(MetaPath, meta.ToJsonString());
+            _meta = null;
         }
     }
 
@@ -165,10 +166,28 @@ public static class Sounds
     }
 
     // ------------------------------------------------------------------ custom sounds
+    // v0.19.15: sounds.json is read again only when it changed (the app's state is polled twice a second and read it
+    // once per sound); every caller gets its own copy, as before
+    private static JsonObject? _meta;
+    private static (DateTime Written, long Length) _metaStamp;
+
     private static JsonObject ReadMeta()
     {
-        try { if (File.Exists(MetaPath) && JsonNode.Parse(File.ReadAllText(MetaPath)) is JsonObject o) return o; }
-        catch (Exception e) when (e is IOException or JsonException) { AppInfo.Log("sounds.json: " + e.Message); }
+        try
+        {
+            var file = new FileInfo(MetaPath);
+            if (file.Exists)
+            {
+                var stamp = (file.LastWriteTimeUtc, file.Length);
+                if (_meta == null || stamp != _metaStamp)
+                {
+                    _meta = null;
+                    if (JsonNode.Parse(File.ReadAllText(MetaPath)) is JsonObject o) { _meta = o; _metaStamp = stamp; }
+                }
+                if (_meta != null) return (JsonObject)_meta.DeepClone();
+            }
+        }
+        catch (Exception e) when (e is IOException or JsonException) { _meta = null; AppInfo.Log("sounds.json: " + e.Message); }
         return new JsonObject();
     }
 
@@ -219,6 +238,7 @@ public static class Sounds
                 var meta = ReadMeta();
                 meta[name] = Path.GetFileName(source);
                 ResetSettings.WriteAtomic(MetaPath, meta.ToJsonString());
+                _meta = null;
             }
         }
         catch (UserError) { throw; }
@@ -244,6 +264,7 @@ public static class Sounds
             var meta = ReadMeta();
             meta.Remove(name);
             ResetSettings.WriteAtomic(MetaPath, meta.ToJsonString());
+            _meta = null;
         }
     }
 

@@ -1064,6 +1064,33 @@ public sealed partial class CarStateService : IDisposable
         /// <summary>The places for this exact exe: car-seeds.json's "tyre" block, else Sector's build, else null.</summary>
         public static GasLayout? For(string? seedFile, string hash)
         {
+            // v0.19.15: car-seeds.json is parsed again only when it (or the exe) changed - the app's state, polled twice a
+            // second, asks for this
+            (DateTime, long)? stamp = null;
+            try
+            {
+                if (!string.IsNullOrEmpty(seedFile))
+                {
+                    var file = new FileInfo(seedFile);
+                    if (file.Exists) stamp = (file.LastWriteTimeUtc, file.Length);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return Find(seedFile, hash);                                  // not cached: its state is unknown
+            }
+            lock (CacheLock)
+                if (_cached is { } c && c.Seed == seedFile && c.Hash == hash && c.Stamp == stamp) return c.Layout;
+            var layout = Find(seedFile, hash);
+            lock (CacheLock) _cached = (seedFile, hash, stamp, layout);
+            return layout;
+        }
+
+        private static readonly object CacheLock = new();
+        private static (string? Seed, string Hash, (DateTime, long)? Stamp, GasLayout? Layout)? _cached;
+
+        private static GasLayout? Find(string? seedFile, string hash)
+        {
             try
             {
                 if (!string.IsNullOrEmpty(seedFile) && File.Exists(seedFile) && JsonNode.Parse(File.ReadAllText(seedFile)) is JsonObject root &&

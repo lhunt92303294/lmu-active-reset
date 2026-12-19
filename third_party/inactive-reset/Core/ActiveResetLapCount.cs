@@ -21,15 +21,17 @@ public sealed partial class SharedMemoryReader
     private const int VehTotalLaps = 100, VehSector = 102, VehBestLap = 144, VehLastLap = 168, VehPitstops = 192, VehInPits = 198,
         VehLapStartEt = 256, VehTimeIntoLap = 464, VehCountLapFlag = 506;
 
+    private int? _currentEt;          // v0.19.15: looked up in the layout once
+
     /// <summary>The player's lap state from the scoring part of the shared memory, or null without a player car.</summary>
     public LapScoring? ReadLapScoring()
     {
         lock (_readLock)
         {
             ObjectDisposedException.ThrowIf(_view == 0, this);
-            _gate.Copy(() => Marshal.Copy(_view, _copy, 0, _copy.Length));
+            CopyPlayerParts(telemetry: false);            // v0.19.15: only the parts read here
             if (ReadByte(_offsets.PlayerHasVehicle) == 0) return null;
-            int currentEt = _offsets.Layout.GetProperty("scoringInfo").GetProperty("mCurrentET").GetInt32();
+            int currentEt = _currentEt ??= _offsets.Layout.GetProperty("scoringInfo").GetProperty("mCurrentET").GetInt32();
             var count = Math.Clamp(ReadInt32(_offsets.ScoringInfo + _offsets.NumVehicles), 0, 104);
             for (var i = 0; i < count; i++)
             {

@@ -165,11 +165,13 @@ internal sealed class Frame
     public string VehicleClass => HasVeh ? Text(Veh, 200, 32) : "";
     public string TerrainName(int w) => Text(Telem, WheelBase + w * WheelSize + 160, 16);
 
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);     // v0.19.15: one instance (read per frame)
+
     public static string Text(byte[] b, int at, int len)
     {
         int end = at;
         while (end < at + len && b[end] != 0) end++;
-        try { return new UTF8Encoding(false, true).GetString(b, at, end - at).Trim(); }
+        try { return StrictUtf8.GetString(b, at, end - at).Trim(); }
         catch (DecoderFallbackException) { return Encoding.Latin1.GetString(b, at, end - at).Trim(); }
     }
 }

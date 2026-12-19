@@ -414,7 +414,7 @@ public sealed class ResetController : IDisposable
             Publish("setup", "Choose your Le Mans Ultimate folder under Setup.", true);
             return;
         }
-        var games = GameProcesses.Discover(_settings.LmuFolder);
+        var games = GameProcesses.InFolder(all, _settings.LmuFolder);     // v0.19.15: no second process listing
         if (games.Count != 1)
         {
             _blockedIdentity = null;
@@ -685,6 +685,8 @@ public sealed class ResetController : IDisposable
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
 
+    private static readonly int[] Modifiers = { 0x10, 0x11, 0x12, 0x5B, 0x5C };     // Shift, Ctrl, Alt, both Windows keys
+
     private void PollKeys()
     {
         int pid;
@@ -702,7 +704,7 @@ public sealed class ResetController : IDisposable
         GetWindowThreadProcessId(GetForegroundWindow(), out uint fg);
         bool focus = fg == (uint)pid;
         // like the listener: no key action while Shift, Ctrl, Alt or Windows is held
-        bool modifier = sector && new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
+        bool modifier = sector && Modifiers.Any(vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
         bool s = focus && !modifier && save != null && (GetAsyncKeyState(save.VirtualKey) & 0x8000) != 0;
         bool r = focus && !modifier && restore != null && (GetAsyncKeyState(restore.VirtualKey) & 0x8000) != 0;
         if (sector)

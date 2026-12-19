@@ -288,3 +288,9 @@ Active Reset patch 37 (v0.19.9) - LMU's fuel / VE lap history put back after a r
     another session is told by the session clock and the lap count instead of the tracker pointers.
   v0.19.12: LapHistory.Clean - near-zero laps (< 0.002 or < 1/4 of the biggest) are left out of the 3-lap ring
     (floats 30..32, and the same value at 33..35) and +0xA0/+0xA4 (and +0x98 if it was one) worked out again.
+
+Active Reset patch 38 (v0.19.15) - lighter shared-memory reads
+  SharedMemoryReader.ReadCar and ReadLapScoring copy only what they read (the player flags, the scoring info, the
+    scoring entries of the cars in the session and, for ReadCar, the player's telemetry entry) in one hold of LMU's
+    lock, instead of the whole 325 KB layout; the field offsets ReadCar needs are looked up in the layout once per
+    reader. Read() still copies everything. GasLayout.For parses car-seeds.json again only when the file changed.
