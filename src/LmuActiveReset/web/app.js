@@ -62,6 +62,9 @@ const ICONS = {
   rec: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
   chart: '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>',
   doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  scale: '<line x1="12" y1="3" x2="12" y2="21"/><line x1="7" y1="21" x2="17" y2="21"/><line x1="4" y1="7" x2="20" y2="7"/><path d="M4 7l-3 7a3.5 3.5 0 0 0 6 0z"/><path d="M20 7l-3 7a3.5 3.5 0 0 0 6 0z"/>',
+  chev: '<polyline points="9 6 15 12 9 18"/>',
+  back: '<polyline points="15 6 9 12 15 18"/>',
 };
 function ic(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -186,6 +189,7 @@ function renderChrome() {
   $('#versionChip').textContent = 'v' + S.version;
   document.title = S.app || 'LMU Active Reset';
   $('#versionChip').title = 'About ' + document.title;
+  applyBackground();
 }
 
 /* ------------------------------------------------------------------ tabs */
@@ -197,8 +201,8 @@ function setTab(t) {
   if (S) renderPane(t);
 }
 function renderPane(t) {
-  if (t === 'reset-telemetry') { renderTelemetry(); return; }   // needs nothing from the reset state
-  if (t === 'reset-logger') { renderLogger(); loggerRefresh(); return; }
+  if (t === 'reset-telemetry') { renderTelemetryPage(); return; }   // needs nothing from the reset state
+  if (t === 'reset-bop') { renderBop(); bopLoad(false); return; }
   if (t === 'reset-updates') { renderUpdates(); return; }
   if (t === 'reset-settings') { if (!RS) resetRefresh(); renderSettingsGeneral(); return; }
   if (t.startsWith('reset-') && !RS) { resetRefresh(); return; }
@@ -218,51 +222,331 @@ function setSection(sec) {
   renderChrome();
 }
 
+/* ------------------------------------------------------------------ v0.20.0: backgrounds behind the pages
+   Every background is drawn in code (no pictures): static ones once per window size, animated ones at most 30 times a
+   second - and only while the window is visible. Animated backgrounds stand still while LMU runs (unless the user
+   allows it) and when Windows asks for less motion, so they take nothing from the game. */
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const hexRgb = hx => { const n = parseInt(/^#[0-9a-f]{6}$/i.test(hx || '') ? hx.slice(1) : '3b82f6', 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const accentRgb = () => (getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '46, 230, 255').trim();
+function vignette(c, w, hh, a) {
+  const g = c.createRadialGradient(w / 2, hh / 2, Math.min(w, hh) * 0.25, w / 2, hh / 2, Math.max(w, hh) * 0.75);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,' + a + ')');
+  c.fillStyle = g; c.fillRect(0, 0, w, hh);
+}
+const BGS = {
+  carbon: { label: 'Carbon fibre', draw(c, w, hh) {
+    const t = document.createElement('canvas'); t.width = t.height = 16;
+    const p = t.getContext('2d');
+    p.fillStyle = '#121315'; p.fillRect(0, 0, 16, 16);
+    const cell = (x, y, horiz) => {
+      const g = horiz ? p.createLinearGradient(x, y, x, y + 8) : p.createLinearGradient(x, y, x + 8, y);
+      g.addColorStop(0, '#1b1c1f'); g.addColorStop(0.5, '#2c2e33'); g.addColorStop(1, '#17181a');
+      p.fillStyle = g; p.fillRect(x + 0.5, y + 0.5, 7, 7);
+    };
+    cell(0, 0, true); cell(8, 8, true); cell(8, 0, false); cell(0, 8, false);
+    c.fillStyle = c.createPattern(t, 'repeat'); c.fillRect(0, 0, w, hh);
+    const sheen = c.createLinearGradient(0, 0, w, hh);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.05)'); sheen.addColorStop(0.45, 'rgba(255,255,255,0)'); sheen.addColorStop(1, 'rgba(255,255,255,0.03)');
+    c.fillStyle = sheen; c.fillRect(0, 0, w, hh); vignette(c, w, hh, 0.55);
+  } },
+  aluminium: { label: 'Brushed aluminium', draw(c, w, hh) {
+    const g = c.createLinearGradient(0, 0, 0, hh);
+    g.addColorStop(0, '#41464d'); g.addColorStop(0.5, '#2b2f34'); g.addColorStop(1, '#383c42');
+    c.fillStyle = g; c.fillRect(0, 0, w, hh);
+    const r = rng(7);
+    for (let i = 0; i < hh * 1.6; i++) {
+      const y = r() * hh, a = r() * 0.07;
+      c.fillStyle = (r() < 0.5 ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + a + ')';
+      c.fillRect(r() * w * 0.3 - w * 0.2, y, w * (0.6 + r()), 1);
+    }
+    const sh = c.createLinearGradient(0, 0, w, 0);
+    sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.35, 'rgba(255,255,255,0.07)'); sh.addColorStop(0.6, 'rgba(255,255,255,0)');
+    c.fillStyle = sh; c.fillRect(0, 0, w, hh); vignette(c, w, hh, 0.45);
+  } },
+  asphalt: { label: 'Asphalt', draw(c, w, hh) {
+    c.fillStyle = '#1c1d20'; c.fillRect(0, 0, w, hh);
+    const r = rng(11);
+    for (let i = 0; i < 18; i++) {
+      const x = r() * w, y = r() * hh, rad = 80 + r() * 260, g = c.createRadialGradient(x, y, 0, x, y, rad);
+      const v = r() < 0.5 ? '255,255,255' : '0,0,0';
+      g.addColorStop(0, 'rgba(' + v + ',0.05)'); g.addColorStop(1, 'rgba(' + v + ',0)');
+      c.fillStyle = g; c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    const n = Math.round(w * hh / 14);
+    for (let i = 0; i < n; i++) {
+      const l = r(), s = r() < 0.92 ? 1 : 2;
+      c.fillStyle = l < 0.5 ? 'rgba(0,0,0,' + (0.2 + l * 0.4) + ')' : 'rgba(' + (150 + l * 60 | 0) + ',' + (150 + l * 60 | 0) + ',' + (155 + l * 60 | 0) + ',' + (0.08 + (l - 0.5) * 0.3) + ')';
+      c.fillRect(r() * w, r() * hh, s, s);
+    }
+    vignette(c, w, hh, 0.5);
+  } },
+  wood: { label: 'Dark wood', draw(c, w, hh) {
+    const r = rng(23), pw = 150;
+    for (let x = 0, k = 0; x < w; x += pw, k++) {
+      const base = [52 + r() * 14, 33 + r() * 9, 22 + r() * 7];
+      c.fillStyle = 'rgb(' + base.map(v => v | 0).join(',') + ')'; c.fillRect(x, 0, pw, hh);
+      for (let i = 0; i < 46; i++) {
+        const gx = x + r() * pw, amp = 2 + r() * 7, f = 0.004 + r() * 0.01, ph = r() * 6.28, a = 0.06 + r() * 0.12;
+        c.strokeStyle = r() < 0.6 ? 'rgba(20,11,6,' + a + ')' : 'rgba(120,80,50,' + a * 0.7 + ')';
+        c.lineWidth = 0.6 + r() * 1.6; c.beginPath();
+        for (let y = 0; y <= hh; y += 8) { const xx = gx + Math.sin(y * f + ph) * amp + Math.sin(y * f * 3.1 + ph) * amp * 0.3; y ? c.lineTo(xx, y) : c.moveTo(xx, y); }
+        c.stroke();
+      }
+      if (r() < 0.5) {      // a knot now and then
+        const kx = x + 30 + r() * (pw - 60), ky = r() * hh;
+        for (let j = 6; j > 0; j--) { c.strokeStyle = 'rgba(25,13,7,0.25)'; c.lineWidth = 1; c.beginPath(); c.ellipse(kx, ky, j * 3, j * 7, 0, 0, 6.29); c.stroke(); }
+      }
+      c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x, 0, 2, hh);
+      c.fillStyle = 'rgba(255,255,255,0.04)'; c.fillRect(x + 2, 0, 1, hh);
+    }
+    vignette(c, w, hh, 0.55);
+  } },
+  space: { label: 'Space', draw(c, w, hh) {
+    const g = c.createLinearGradient(0, 0, w, hh);
+    g.addColorStop(0, '#04050b'); g.addColorStop(1, '#0a0f20');
+    c.fillStyle = g; c.fillRect(0, 0, w, hh);
+    const r = rng(5);
+    const neb = [[0.72, 0.25, '120,60,200'], [0.85, 0.55, '40,90,210'], [0.25, 0.8, '200,50,140'], [0.55, 0.4, '40,160,200']];
+    c.globalCompositeOperation = 'lighter';
+    for (const [fx, fy, col] of neb) for (let i = 0; i < 6; i++) {
+      const x = w * fx + (r() - 0.5) * w * 0.25, y = hh * fy + (r() - 0.5) * hh * 0.25, rad = Math.max(w, hh) * (0.12 + r() * 0.18);
+      const ng = c.createRadialGradient(x, y, 0, x, y, rad);
+      ng.addColorStop(0, 'rgba(' + col + ',0.10)'); ng.addColorStop(1, 'rgba(' + col + ',0)');
+      c.fillStyle = ng; c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    c.globalCompositeOperation = 'source-over';
+    const n = Math.round(w * hh / 1800);
+    for (let i = 0; i < n; i++) {
+      const x = r() * w, y = r() * hh, s = r(), a = 0.3 + r() * 0.7;
+      c.fillStyle = 'rgba(255,255,255,' + a + ')';
+      c.beginPath(); c.arc(x, y, s < 0.97 ? 0.4 + s * 0.7 : 1.6, 0, 6.29); c.fill();
+      if (s > 0.985) { const sg = c.createRadialGradient(x, y, 0, x, y, 8); sg.addColorStop(0, 'rgba(200,220,255,0.35)'); sg.addColorStop(1, 'rgba(200,220,255,0)'); c.fillStyle = sg; c.fillRect(x - 8, y - 8, 16, 16); }
+    }
+  } },
+  // a gamer-keyboard RGB wave: the colours run across the window from left to right (rainbow, or one colour pulsing)
+  waves: { label: 'RGB wave', animated: true, scale: 0.25, draw(c, w, hh, t) {
+    const colour = S && S.settings.wave_color || 'rainbow';
+    c.fillStyle = '#05060a'; c.fillRect(0, 0, w, hh);
+    const g = c.createLinearGradient(0, hh * 0.15, w, hh * 0.85);       // slightly diagonal, like across a keyboard
+    const shift = (t * 0.00006) % 1;
+    if (colour === 'rainbow') {
+      for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, 'hsla(' + Math.round((i / 12 - shift) * 360 + 3600) % 360 + ',95%,55%,0.55)');
+    } else {
+      const [R, G, B] = hexRgb(colour);
+      for (let i = 0; i <= 24; i++) {
+        const a = 0.08 + 0.5 * Math.pow(0.5 + 0.5 * Math.cos(((i / 24) * 2 - shift * 2) * Math.PI * 2), 2);
+        g.addColorStop(i / 24, 'rgba(' + R + ',' + G + ',' + B + ',' + a.toFixed(3) + ')');
+      }
+    }
+    c.fillStyle = g; c.fillRect(0, 0, w, hh);
+    const v = c.createLinearGradient(0, 0, 0, hh);      // darker at the top, brightest along the bottom edge
+    v.addColorStop(0, 'rgba(5,6,10,0.75)'); v.addColorStop(0.55, 'rgba(5,6,10,0.25)'); v.addColorStop(1, 'rgba(5,6,10,0)');
+    c.fillStyle = v; c.fillRect(0, 0, w, hh);
+  } },
+  stars: { label: 'Drifting stars', animated: true, init(w, hh) {
+    const r = rng(3), n = Math.round(w * hh / 2600);
+    return { s: Array.from({ length: n }, () => ({ x: r() * w, y: r() * hh, z: 0.2 + r() * 0.8, p: r() * 6.28 })) };
+  }, draw(c, w, hh, t, st) {
+    c.fillStyle = '#04060c'; c.fillRect(0, 0, w, hh);
+    const g = c.createRadialGradient(w * 0.75, hh * 0.2, 0, w * 0.75, hh * 0.2, Math.max(w, hh) * 0.6);
+    g.addColorStop(0, 'rgba(60,70,140,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, w, hh);
+    for (const s of st.s) {
+      const x = ((s.x - t * 0.006 * s.z) % w + w) % w;
+      const tw = 0.55 + 0.45 * Math.sin(t * 0.0015 * s.z + s.p);
+      c.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.6 * s.z * tw) + ')';
+      c.fillRect(x, s.y, s.z > 0.85 ? 2 : 1, s.z > 0.85 ? 2 : 1);
+    }
+  } },
+  aurora: { label: 'Aurora', animated: true, scale: 0.35, draw(c, w, hh, t) {
+    c.fillStyle = '#030712'; c.fillRect(0, 0, w, hh);
+    c.globalCompositeOperation = 'lighter';
+    const bands = [['46,240,170', 0.30, 0.00011], ['60,140,255', 0.42, 0.00008], ['170,80,255', 0.36, 0.00013]];
+    bands.forEach(([col, fy, sp], k) => {
+      for (let x = 0; x <= w; x += 5) {
+        const y = hh * fy + Math.sin(x / w * 5 + t * sp * 6.283 + k * 2) * hh * 0.08 + Math.sin(x / w * 11 - t * sp * 4) * hh * 0.03;
+        const hgt = hh * (0.18 + 0.1 * Math.sin(x / w * 7 + t * sp * 5 + k));
+        const g = c.createLinearGradient(0, y - hgt, 0, y + hgt * 0.3);
+        g.addColorStop(0, 'rgba(' + col + ',0)'); g.addColorStop(0.75, 'rgba(' + col + ',0.30)'); g.addColorStop(1, 'rgba(' + col + ',0)');
+        c.fillStyle = g; c.fillRect(x, y - hgt, 5, hgt * 1.3);
+      }
+    });
+    c.globalCompositeOperation = 'source-over';
+  } },
+  racingline: { label: 'Racing line', animated: true, init(w, hh) {
+    // an imagined circuit (no real track): a closed curve from a few harmonics
+    const pts = [], cx = w * 0.58, cy = hh * 0.52, rx = Math.min(w * 0.36, hh * 0.62), ry = hh * 0.36;
+    for (let i = 0; i <= 720; i++) {
+      const a = i / 720 * 6.2832;
+      const rr = 1 + 0.18 * Math.sin(3 * a + 0.6) + 0.08 * Math.sin(5 * a + 1.9) + 0.05 * Math.cos(7 * a);
+      pts.push([cx + Math.cos(a) * rx * rr, cy + Math.sin(a) * ry * rr * (1 + 0.12 * Math.cos(2 * a))]);
+    }
+    return { pts };
+  }, draw(c, w, hh, t, st) {
+    c.fillStyle = '#06080c'; c.fillRect(0, 0, w, hh);
+    const acc = accentRgb(), P = st.pts, n = P.length - 1;
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    c.strokeStyle = 'rgba(255,255,255,0.07)'; c.lineWidth = 14; c.beginPath(); P.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.10)'; c.lineWidth = 1; c.stroke();
+    const head = Math.floor(t * 0.012) % n, trail = 110;
+    for (let k = trail; k > 0; k--) {
+      const i0 = (head - k + n) % n, i1 = (i0 + 1) % n, a = (1 - k / trail);
+      c.strokeStyle = 'rgba(' + acc + ',' + (a * 0.55) + ')'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(P[i0][0], P[i0][1]); c.lineTo(P[i1][0], P[i1][1]); c.stroke();
+    }
+    const [hx, hy] = P[head];
+    const g = c.createRadialGradient(hx, hy, 0, hx, hy, 26); g.addColorStop(0, 'rgba(' + acc + ',0.55)'); g.addColorStop(1, 'rgba(' + acc + ',0)');
+    c.fillStyle = g; c.fillRect(hx - 26, hy - 26, 52, 52);
+    c.fillStyle = 'rgb(' + acc + ')'; c.beginPath(); c.arc(hx, hy, 3.5, 0, 6.29); c.fill();
+  } },
+  rain: { label: 'Rain on glass', animated: true, init(w, hh) {
+    const r = rng(17);
+    const bokeh = Array.from({ length: 26 }, () => ({ x: r() * w, y: r() * hh, r: 30 + r() * 90, c: ['255,170,60', '80,150,255', '255,80,90', '200,200,220'][r() * 4 | 0], a: 0.10 + r() * 0.14 }));
+    const drops = Array.from({ length: Math.round(w * hh / 9000) }, () => ({ x: r() * w, y: r() * hh, r: 1 + r() * 3.2, v: 0, wait: r() * 8000 }));
+    return { bokeh, drops, r, last: 0 };
+  }, draw(c, w, hh, t, st) {
+    c.fillStyle = '#080a0f'; c.fillRect(0, 0, w, hh);
+    for (const b of st.bokeh) { const g = c.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r); g.addColorStop(0, 'rgba(' + b.c + ',' + b.a + ')'); g.addColorStop(1, 'rgba(' + b.c + ',0)'); c.fillStyle = g; c.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2); }
+    const dt = st.last ? Math.min(100, t - st.last) : 16; st.last = t;
+    for (const d of st.drops) {
+      if (d.wait > 0) d.wait -= dt;
+      else if (d.r > 2.4) { d.v = Math.min(0.12, d.v + 0.0004 * dt); d.y += d.v * dt; if (d.y > hh + 10) { d.y = -10; d.x = st.r() * w; d.v = 0; d.wait = st.r() * 9000; } }
+      else d.wait = 2000 + st.r() * 6000;
+      if (d.v > 0.02) { c.strokeStyle = 'rgba(200,215,235,0.07)'; c.lineWidth = d.r * 0.9; c.beginPath(); c.moveTo(d.x, d.y - 40); c.lineTo(d.x, d.y); c.stroke(); }
+      c.fillStyle = 'rgba(210,225,245,0.28)'; c.beginPath(); c.arc(d.x, d.y, d.r, 0, 6.29); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.arc(d.x - d.r * 0.3, d.y - d.r * 0.35, d.r * 0.3, 0, 6.29); c.fill();
+    }
+  } },
+};
+const BG_ORDER = ['none', 'carbon', 'aluminium', 'asphalt', 'wood', 'space', 'waves', 'stars', 'aurora', 'racingline', 'rain'];
+const WAVE_COLOURS = ['rainbow', '#3b82f6', '#22d3ee', '#a855f7', '#ec4899', '#ef4444', '#f97316', '#22c55e', '#e5e7eb'];
+const BGR = { name: 'none', raf: 0, st: null, w: 0, h: 0, lastDraw: 0, t0: performance.now() };
+const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() {} };
+function bgMoving() {
+  const b = BGS[BGR.name];
+  if (!b || !b.animated || document.hidden || reduceMotion.matches) return false;
+  return !!(S && S.settings.bg_motion_with_lmu) || !(RS && RS.game && RS.game.running);
+}
+function bgFrame(now) {
+  BGR.raf = 0;
+  const b = BGS[BGR.name], cv = $('#bgCanvas');
+  if (!b || !cv) return;
+  if (now - BGR.lastDraw >= 33 || !BGR.lastDraw) {            // at most 30 frames a second
+    BGR.lastDraw = now;
+    b.draw(cv.getContext('2d'), BGR.w, BGR.h, now - BGR.t0, BGR.st);
+  }
+  if (bgMoving()) BGR.raf = requestAnimationFrame(bgFrame);
+}
+function bgResize() {
+  const b = BGS[BGR.name], cv = $('#bgCanvas'), host = $('#bg');
+  if (!b || !cv || !host) return;
+  const sc = b.scale || 1, r = host.getBoundingClientRect();
+  BGR.w = Math.max(1, Math.round(r.width * sc)); BGR.h = Math.max(1, Math.round(r.height * sc));
+  cv.width = BGR.w; cv.height = BGR.h;
+  BGR.st = b.init ? b.init(BGR.w, BGR.h) : null;
+  BGR.lastDraw = 0;
+  cancelAnimationFrame(BGR.raf); BGR.raf = 0;
+  bgFrame(performance.now());
+}
+/* called whenever the settings or LMU's state change: picks the background and starts or stops its motion */
+function applyBackground() {
+  const name = S && BGS[S.settings.background] ? S.settings.background : 'none';
+  document.body.classList.toggle('has-bg', name !== 'none');
+  document.body.classList.toggle('bg-static', name !== 'none' && !BGS[name].animated);
+  document.documentElement.style.setProperty('--bg-dim', String(S ? S.settings.bg_dim ?? 0.35 : 0.35));
+  if (name !== BGR.name) { BGR.name = name; if (name !== 'none') requestAnimationFrame(bgResize); else { cancelAnimationFrame(BGR.raf); BGR.raf = 0; } return; }
+  if (name !== 'none' && !BGR.raf && bgMoving()) BGR.raf = requestAnimationFrame(bgFrame);
+}
+window.addEventListener('resize', () => { clearTimeout(bgResize.t); bgResize.t = setTimeout(() => { if (BGR.name !== 'none') bgResize(); }, 150); });
+document.addEventListener('visibilitychange', applyBackground);
+reduceMotion.addEventListener && reduceMotion.addEventListener('change', applyBackground);
+/* a small still picture of a background (Settings) */
+function bgPreview(name, canvas) {
+  const b = BGS[name]; if (!b) return;
+  const w = canvas.width = 236, hh = canvas.height = 148;
+  const c = canvas.getContext('2d');
+  b.draw(c, w, hh, 52000, b.init ? b.init(w, hh) : null);
+}
+async function setBg(patch) {
+  Object.assign(S.settings, patch);
+  applyBackground();
+  if (patch.background || patch.wave_color) { if (BGR.name !== 'none') bgResize(); }
+  try { await api('settings', patch); } catch (e) { /* ignore */ }
+}
+
 /* ------------------------------------------------------------------ settings */
 function renderSettingsGeneral() {
   const theme = S.settings.theme === 'light' ? 'light' : 'dark';
   let splashOn = true;
   try { splashOn = localStorage.getItem('ar.splash') !== 'off'; } catch (e) { /* ignore */ }
   const set = RS ? RS.settings : null;
-  const seg = (value, label, icon) => h('button', { class: 'seg' + (theme === value ? ' active' : ''), onclick: () => {
+  const pane = $('#pane-reset-settings');
+  if (!pane || !S) return;
+  if (document.activeElement && document.activeElement.classList.contains('bg-range')) return;     // don't disturb dragging the slider
+  const seg = (value, label, icon) => h('button', { class: 'seg' + (theme === value ? ' active' : ''), role: 'radio', 'aria-checked': String(theme === value), onclick: () => {
     if (theme !== value) $('#themeBtn').click();
     setTimeout(renderSettingsGeneral, 30);
   } }, ic(icon), label);
-  const pane = $('#pane-reset-settings');
-  if (!pane || !S) return;
   const keep = pane.scrollTop;
+  const bgName = BGS[S.settings.background] ? S.settings.background : 'none';
+  const animated = !!(BGS[bgName] && BGS[bgName].animated);
+  const tiles = BG_ORDER.map(name => {
+    const b = BGS[name];
+    const cv = b ? h('canvas', { width: 236, height: 148 }) : null;
+    if (cv) requestAnimationFrame(() => bgPreview(name, cv));
+    return h('button', { class: 'bg-tile' + (bgName === name ? ' active' : ''), role: 'radio', 'aria-checked': String(bgName === name), 'aria-label': b ? b.label : 'Plain',
+      onclick: () => { if (bgName !== name) setBg({ background: name }).then(renderSettingsGeneral); } },
+      cv || h('i', { class: 'none-fill' }), b && b.animated ? h('em', null, 'MOVES') : null, h('span', null, b ? b.label : 'Plain'));
+  });
+  const wc = S.settings.wave_color || 'rainbow';
+  const dim = h('b', null, Math.round((S.settings.bg_dim ?? 0.35) * 100) + '%');
   put(pane,
-    h('div', { class: 'pane-head' }, h('h2', null, 'Settings'), h('p', { class: 'lead' }, 'Settings for the whole app. The Active Reset options are on their own pages.')),
-    h('div', { class: 'rs-grid two' },
+    pageHead('Settings', 'Settings for the whole app. The Active Reset options are on their own pages.'),
+    h('div', { class: 'grid2' },
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Appearance')),
-        h('div', { class: 'seg-row' }, seg('dark', 'Dark', 'moon'), seg('light', 'Light', 'sun')),
-        h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Accent colour' },
-          Object.entries(ACCENTS).map(([k, [dark, light, label]]) => {
-            const on = (S.settings.accent || 'cyan') === k;
-            return h('button', { class: 'swatch' + (on ? ' active' : ''), role: 'radio', 'aria-checked': String(on),
-              style: '--sw: ' + (theme === 'light' ? light : dark), title: label + ' accent',
-              onclick: () => { if (!on) setAccent(k).then(renderSettingsGeneral); } }, h('i'), label);
-          })),
-        h('label', { class: 'switch-row' },
-          h('input', { type: 'checkbox', checked: splashOn, onchange: e => { try { localStorage.setItem('ar.splash', e.target.checked ? 'on' : 'off'); } catch (er) { /* ignore */ } } }),
-          h('i', { class: 'switch' }), h('span', null, 'Show the start animation')),
+        cardTitle('Appearance'),
+        h('div', { class: 'set-rows' },
+          setRow('Theme', { control: h('div', { class: 'seg-row', role: 'radiogroup', 'aria-label': 'Theme' }, seg('dark', 'Dark', 'moon'), seg('light', 'Light', 'sun')) }),
+          setRow('Accent colour', { control: h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Accent colour', style: { margin: 0 } },
+            Object.entries(ACCENTS).map(([k, [dk, lt, label]]) => {
+              const on = (S.settings.accent || 'cyan') === k;
+              return h('button', { class: 'swatch' + (on ? ' active' : ''), role: 'radio', 'aria-checked': String(on), 'aria-label': label,
+                style: '--sw: ' + (theme === 'light' ? lt : dk), title: label + ' accent',
+                onclick: () => { if (!on) setAccent(k).then(renderSettingsGeneral); } }, h('i'));
+            })) }),
+          setRow('Show the start animation', { hint: 'The logo when the app opens.', checked: splashOn,
+            onchange: v => { try { localStorage.setItem('ar.splash', v ? 'on' : 'off'); } catch (er) { /* ignore */ } } })),
         h('p', { class: 'hint' }, 'Updates and the version history are on the Updates page.')),
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Le Mans Ultimate folder'),
-          set ? h('span', { class: 'rs-pill ' + (set.lmu_folder_ok ? 'ok' : 'warn') }, set.lmu_folder_ok ? 'Found' : 'Not found') : null),
+        cardTitle('Le Mans Ultimate folder', set ? h('span', { class: 'rs-pill ' + (set.lmu_folder_ok ? 'ok' : 'warn') }, set.lmu_folder_ok ? 'Found' : 'Not found') : null),
         h('div', { class: 'rs-path' }, set ? (set.lmu_folder || 'Not found yet.') : '…'),
         h('div', { class: 'rs-actions' },
           h('button', { class: 'btn small', onclick: async () => { await resetApi('reset/detect', {}); renderSettingsGeneral(); } }, ic('search'), 'Find automatically'),
           h('button', { class: 'btn small', onclick: () => chooseLmuFolder().then(renderSettingsGeneral) }, ic('folder'), 'Choose folder…')),
         h('p', { class: 'hint' }, 'Used by Open LMU without EAC and by Active Reset.')),
+      h('section', { class: 'card span2' },
+        cardTitle('Background'),
+        h('div', { class: 'bg-tiles', role: 'radiogroup', 'aria-label': 'Background' }, tiles),
+        bgName === 'waves' ? setRow('Wave colours', { control: h('div', { class: 'wave-colours', role: 'radiogroup', 'aria-label': 'Wave colour' },
+          WAVE_COLOURS.map(c => h('button', { class: c === wc ? 'on' : '', role: 'radio', 'aria-checked': String(c === wc), 'aria-label': c === 'rainbow' ? 'Rainbow' : c, title: c === 'rainbow' ? 'Rainbow' : '',
+            style: { '--c': c === 'rainbow' ? 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' : c },
+            onclick: () => setBg({ wave_color: c }).then(renderSettingsGeneral) })),
+          h('input', { type: 'color', value: wc === 'rainbow' ? '#3b82f6' : wc, 'aria-label': 'Any colour', title: 'Any colour', onchange: e => setBg({ wave_color: e.target.value }).then(renderSettingsGeneral) })) }) : null,
+        bgName !== 'none' ? h('label', { class: 'range-row' }, h('span', { class: 'set-title' }, 'Dim the background'),
+          h('input', { type: 'range', class: 'bg-range', min: 0, max: 0.85, step: 0.05, value: S.settings.bg_dim ?? 0.35, 'aria-label': 'Dim the background',
+            oninput: e => { const v = parseFloat(e.target.value); dim.textContent = Math.round(v * 100) + '%'; S.settings.bg_dim = v; applyBackground(); },
+            onchange: e => { e.target.blur(); setBg({ bg_dim: parseFloat(e.target.value) }); } }), dim) : null,
+        animated ? setRow('Keep it moving while LMU is running', {
+          hint: 'Off (recommended): the background stands still while LMU runs, so it takes nothing from the game.',
+          info: 'Animated backgrounds use a little graphics card time. While Le Mans Ultimate runs they stand still unless this is on. They also stand still while the window is hidden and when Windows is set to show fewer animations.',
+          checked: !!S.settings.bg_motion_with_lmu, onchange: v => setBg({ bg_motion_with_lmu: v }) }) : null),
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Help & support')),
-        h('p', null, 'Something not working? Press ', h('b', null, 'Copy log'), ' and send it to whoever helps you. It contains the app ',
+        cardTitle('Help & support'),
+        h('p', { style: { margin: 0, lineHeight: 1.55 } }, 'Something not working? Press ', h('b', null, 'Copy log'), ' and send it to whoever helps you. It contains the app ',
           'and Windows version, the Active Reset status and the latest log lines - your Windows user name is left out.'),
         h('div', { class: 'rs-actions' }, supportButton(),
-          h('button', { class: 'btn', onclick: () => api('support/reveal', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Show log file')))),
-    aboutCard());
+          h('button', { class: 'btn', onclick: () => api('support/reveal', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Show log file'))),
+      aboutCard()));
   pane.scrollTop = keep;
 }
 
@@ -282,7 +566,7 @@ const CREDITS = 'Active Reset uses the reset module of Sector by illandiii and, 
 
 /* the About card at the bottom of the Settings page */
 function aboutCard() {
-  return h('section', { class: 'card about-card', style: { marginTop: '12px' } },
+  return h('section', { class: 'card about-card' },
     h('div', { class: 'about' },
       h('img', { src: '/logo.png', alt: '', class: 'about-logo' }),
       h('div', null,
@@ -309,6 +593,14 @@ function fmtDay(d) {
   const t = Date.parse(d + 'T12:00:00Z');
   return isNaN(t) ? d : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 }
+/* the first line of a version's notes, as plain text (v0.20.0: one line per version) */
+function notesLine(text) {
+  for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+    const l = raw.replace(/^\s*(#+|[-*]|\d+\.)\s*/, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim();
+    if (l && !/^Install:/i.test(l) && !/^v?\d+\.\d+(\.\d+)?\b/.test(l)) return l;      // not the version heading
+  }
+  return 'No release notes.';
+}
 function renderUpdates() {
   const pane = $('#pane-reset-updates');
   if (!pane || !S) return;
@@ -318,58 +610,55 @@ function renderUpdates() {
   const installing = u.status === 'downloading' || u.status === 'starting';
   const pct = u.size > 0 ? Math.min(100, Math.round(100 * u.done / u.size)) : 0;
   const keep = pane.scrollTop;
+  const good = !['available', 'error'].includes(u.status);
   put(pane,
-    h('div', { class: 'pane-head' }, h('h2', null, 'Updates'),
-      h('p', { class: 'lead' }, 'Check for a new version, see what changed in each version, or go back to an earlier one. ',
-        'Your settings, sounds and saved checkpoints are kept.')),
-    h('section', { class: 'card upd-now' },
-      h('div', { class: 'card-title' }, h('span', null, 'This version'),
-        h('span', { class: 'rs-pill ' + (u.status === 'available' ? 'warn' : u.status === 'error' ? 'bad' : 'ok') },
-          u.status === 'available' ? 'Update available' : u.status === 'error' ? 'Check failed' : busy ? 'Working…' : 'Installed')),
-      h('div', { class: 'upd-version' }, h('b', null, 'v' + S.version), h('span', { class: 'muted' }, S.app || 'LMU Active Reset')),
-      h('p', { class: 'muted small' }, updateText(u) || 'Not checked yet.'),
-      installing ? h('div', null, h('p', { class: 'small' }, (u.status === 'starting' ? 'Starting the setup for ' : 'Downloading ') + u.version + '…' +
-        (u.status === 'downloading' ? ' ' + pct + ' %' + (u.size ? ' of ' + fmtMB(u.size) : '') : '')),
-        h('div', { class: 'update-progress' }, h('i', { style: { width: (u.status === 'starting' ? 100 : pct) + '%' } }))) : null,
-      u.error && u.status !== 'error' ? h('p', { class: 'hint bad' }, u.error) : null,
-      h('div', { class: 'rs-actions' },
-        ibtn('btn', 'refresh', 'Check for updates', async () => {
-          try { const r = await api('update/check', {}); S.update = r; renderUpdate(r); loadReleases(true); } catch (e) { toast(e.message, 'error'); }
-        }, { disabled: busy }),
-        u.status === 'available' ? ibtn('btn primary', 'download', 'Install version ' + u.version, installUpdate, { disabled: busy }) : null),
-      h('label', { class: 'switch-row' },
-        h('input', { type: 'checkbox', checked: S.settings.update_check !== false, onchange: async e => {
-          S.settings.update_check = e.target.checked;
-          try { await api('settings', { update_check: e.target.checked }); } catch (er) { /* ignore */ }
-          setTimeout(pollUpdate, 1500);
-        } }),
-        h('i', { class: 'switch' }), h('span', null, 'Check for updates automatically')),
-      h('p', { class: 'hint' }, 'The automatic check runs when the app starts and every 6 hours, and offers full releases only. ',
-        'Pre-releases (test versions) are in the list below and can be installed from there.')),
-    h('section', { class: 'card upd-history' },
-      h('div', { class: 'card-title' }, h('span', null, 'Version history'),
-        ibtn('btn small', 'refresh', UPD.loading ? 'Loading…' : 'Refresh', () => loadReleases(true), { disabled: UPD.loading })),
-      UPD.error ? h('p', { class: 'hint bad' }, UPD.error) : null,
-      !UPD.list && UPD.loading ? h('p', { class: 'muted small' }, 'Loading the versions from GitHub…') : null,
-      UPD.list && !UPD.list.length ? h('p', { class: 'muted small' }, 'No versions found.') : null,
-      (UPD.list || []).map(r => {
-        const open = UPD.open.has(r.version);
-        const action = r.installed ? null : !r.installable ? h('span', { class: 'muted small' }, 'No setup')
-          : ibtn('btn small' + (r.newer ? ' primary' : ''), r.newer ? 'download' : 'undo', r.newer ? 'Update to this version' : 'Go back to this version',
-              () => installVersion(r), { disabled: busy });
-        return h('div', { class: 'upd-row' + (r.installed ? ' current' : '') },
-          h('div', { class: 'upd-main' },
-            h('b', null, 'v' + r.version),
-            r.installed ? h('span', { class: 'rs-pill ok' }, 'Installed') : null,
-            r.latest ? h('span', { class: 'rs-pill warn' }, 'Latest') : null,
-            r.prerelease ? h('span', { class: 'rs-pill wait' }, 'Pre-release') : null,
-            h('span', { class: 'muted small upd-date' }, fmtDay(r.date))),
-          h('div', { class: 'upd-btns' },
-            h('button', { class: 'btn small', onclick: () => { open ? UPD.open.delete(r.version) : UPD.open.add(r.version); renderUpdates(); } },
-              open ? 'Hide changes' : 'What\'s new'),
-            action),
-          open ? h('div', { class: 'update-notes upd-notes' }, notesView(r.notes)) : null);
-      })));
+    pageHead('Updates', 'Check for a new version, see what changed, or go back to an earlier one. Settings, sounds and saved checkpoints are kept.'),
+    h('div', { class: 'stack' },
+      h('section', { class: 'card upd-now ' + (u.status === 'available' ? 'top-accent' : u.status === 'error' ? 'top-bad' : 'top-good') },
+        h('div', { class: 'status-card' },
+          h('div', { class: 'status-ic ' + (u.status === 'error' ? 'bad' : good ? 'good' : '') }, ic(u.status === 'available' ? 'download' : u.status === 'error' ? 'x' : 'check')),
+          h('div', { class: 'grow' },
+            h('div', { class: 'eyebrow' }, 'This version'),
+            h('div', { class: 'big' }, 'v' + S.version + (u.status === 'available' ? ' · version ' + u.version + ' is available' : u.status === 'current' ? ' · up to date' : '')),
+            h('div', { class: 'muted small' }, updateText(u) || 'Not checked yet.')),
+          h('div', { class: 'rs-actions', style: { margin: 0 } },
+            ibtn('btn', 'refresh', 'Check for updates', async () => {
+              try { const r = await api('update/check', {}); S.update = r; renderUpdate(r); loadReleases(true); } catch (e) { toast(e.message, 'error'); }
+            }, { disabled: busy }),
+            u.status === 'available' ? ibtn('btn primary', 'download', 'Install version ' + u.version, installUpdate, { disabled: busy }) : null)),
+        installing ? h('div', null, h('p', { class: 'small' }, (u.status === 'starting' ? 'Starting the setup for ' : 'Downloading ') + u.version + '…' +
+          (u.status === 'downloading' ? ' ' + pct + ' %' + (u.size ? ' of ' + fmtMB(u.size) : '') : '')),
+          h('div', { class: 'update-progress' }, h('i', { style: { width: (u.status === 'starting' ? 100 : pct) + '%' } }))) : null,
+        u.error && u.status !== 'error' ? h('p', { class: 'hint bad' }, u.error) : null,
+        h('div', { style: { marginTop: '10px' } },
+          setRow('Check for updates automatically', { hint: 'At start and every 6 hours, for full releases only. Pre-releases (test versions) can be installed from the list below.',
+            checked: S.settings.update_check !== false, onchange: async v => {
+              S.settings.update_check = v;
+              try { await api('settings', { update_check: v }); } catch (er) { /* ignore */ }
+              setTimeout(pollUpdate, 1500);
+            } }))),
+      h('section', { class: 'card upd-history', style: { margin: 0 } },
+        cardTitle('Version history', ibtn('btn small', 'refresh', UPD.loading ? 'Loading…' : 'Refresh', () => loadReleases(true), { disabled: UPD.loading })),
+        UPD.error ? h('p', { class: 'hint bad' }, UPD.error) : null,
+        !UPD.list && UPD.loading ? h('p', { class: 'muted small' }, 'Loading the versions from GitHub…') : null,
+        UPD.list && !UPD.list.length ? h('p', { class: 'muted small' }, 'No versions found.') : null,
+        (UPD.list || []).map(r => {
+          const open = UPD.open.has(r.version);
+          const toggle = () => { open ? UPD.open.delete(r.version) : UPD.open.add(r.version); renderUpdates(); };
+          const action = r.installed ? null : !r.installable ? h('span', { class: 'muted small' }, 'No setup')
+            : h('button', { class: 'btn small' + (r.newer ? ' primary' : ''), disabled: busy, onclick: () => installVersion(r) }, r.newer ? 'Update' : 'Go back');
+          return h('div', { class: 'upd-line' + (r.installed ? ' current' : '') + (open ? ' open' : '') },
+            h('button', { class: 'tog', 'aria-expanded': String(open), 'aria-label': (open ? 'Hide' : 'Show') + ' the changes of ' + r.version, onclick: toggle }, ic('chev')),
+            h('span', { class: 'v' }, 'v' + r.version),
+            h('span', { class: 'd' }, fmtDay(r.date)),
+            h('span', { class: 'p' },
+              r.installed ? h('span', { class: 'rs-pill ok' }, 'Installed') : null,
+              r.latest ? h('span', { class: 'rs-pill warn' }, 'Latest') : null,
+              r.prerelease ? h('span', { class: 'rs-pill wait' }, 'Pre') : null),
+            h('span', { class: 'sum', title: notesLine(r.notes), onclick: toggle, style: { cursor: 'pointer' } }, notesLine(r.notes)),
+            h('span', null, action),
+            open ? h('div', { class: 'update-notes upd-notes' }, notesView(r.notes)) : null);
+        }))));
   pane.scrollTop = keep;
 }
 async function installVersion(r) {
@@ -462,6 +751,24 @@ function agoText(sec) {
 const rsSwitch = (checked, onchange, label) => h('label', { class: 'switch-row' },
   h('input', { type: 'checkbox', checked, onchange: e => onchange(e.target.checked) }), h('i', { class: 'switch' }), h('span', null, label));
 
+/* v0.20.0: building blocks of the pages - a page head, a setting row (title, info button, short explanation, switch) */
+const pageHead = (title, lead, actions) => h('div', { class: 'pane-head rs-head' },
+  h('div', null, h('h2', null, title), lead ? h('p', { class: 'lead' }, lead) : null),
+  actions ? h('div', { class: 'page-actions' }, actions) : null);
+const infoBtn = (title, text) => text ? h('button', { class: 'info-btn', type: 'button', 'aria-label': 'More about: ' + title,
+  'data-tip': text, 'data-tip-title': title }, 'i') : null;
+const swEl = (checked, onchange, label, disabled) => h('label', { class: 'sw' },
+  h('input', { type: 'checkbox', checked, disabled, 'aria-label': label, onchange: e => onchange(e.target.checked) }), h('i', { class: 'switch' }));
+function setRow(title, o = {}) {
+  return h('div', { class: 'set-row' + (o.hint ? '' : ' center') },
+    h('div', { class: 'set-text' },
+      h('div', { class: 'set-title' }, title, infoBtn(title, o.info)),
+      o.hint ? h('div', { class: 'set-hint' }, o.hint) : null),
+    o.control || (o.onchange ? swEl(o.checked, o.onchange, title, o.disabled) : null));
+}
+const cardTitle = (title, right) => h('div', { class: 'card-title' }, h('span', null, title), right || null);
+const fmtClock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+
 async function resetAction(action) {
   if (UI.rsBusy) return;
   UI.rsBusy = action; renderResetPanes();
@@ -490,82 +797,97 @@ function renderResetHome() {
   const keyHint = k => h('kbd', null, k);
   const steps = [
     ['LMU folder chosen', set.lmu_folder_ok],
-    ['LMU running without Easy Anti-Cheat', game.running && !game.eac],
+    ['LMU without Easy Anti-Cheat', game.running && !game.eac],
     [set.all_sessions ? 'Offline session, driving' : 'Offline Practice, driving', ['starting', 'active', 'paused'].includes(phase)],
     ['Connected to the car', active],
     ['Checkpoint saved', cp || pit],
   ];
-  let next = steps.findIndex(s => !s[1]);
-  put(pane,
-    h('div', { class: 'pane-head rs-head' },
-      h('div', null, h('h2', null, 'Active Reset'),
-        h('p', { class: 'lead' }, 'Save your car, drive a corner or a sector, and jump back to try again. ' +
-          (basic ? 'Offline Practice only.' : set.all_sessions ? 'Offline sessions only; only your own car is reset.' : 'Offline Practice only.'))),
-    ),
-    h('section', { class: 'rs-launch' + (game.eac ? ' bad' : '') },
-      h('div', { class: 'rs-launch-text' },
-        h('b', null, game.eac ? 'LMU is running with Easy Anti-Cheat' : game.running ? 'Le Mans Ultimate is running' : game.launching ? (game.stage || 'Starting Le Mans Ultimate…') : 'Start Le Mans Ultimate without Easy Anti-Cheat'),
-        h('span', { class: 'muted small' }, set.lmu_folder_ok ? h('span', null, 'From ', h('code', null, set.lmu_folder), '  ') : 'LMU folder not found.  ',
-          h('a', { href: '#', onclick: e => { e.preventDefault(); chooseLmuFolder(); } }, set.lmu_folder_ok ? 'Change' : 'Choose folder'),
-          set.lmu_folder_ok ? null : h('span', null, '  ·  ', h('a', { href: '#', onclick: e => { e.preventDefault(); resetApi('reset/detect', {}); } }, 'Find automatically')))),
-      h('button', { class: 'btn primary rs-big', disabled: game.running || game.launching || !set.lmu_folder_ok, onclick: () => resetApi('reset/launch', {}) },
-        ic('external'), h('span', null, game.running ? 'LMU is open' : game.launching ? 'Starting…' : 'Open LMU without EAC'))),
+  const next = steps.findIndex(s => !s[1]);
+  const folderLine = h('span', null, set.lmu_folder_ok ? h('span', null, 'From ', h('code', null, set.lmu_folder), '  ·  ') : 'LMU folder not found.  ',
+    h('a', { href: '#', onclick: e => { e.preventDefault(); chooseLmuFolder(); } }, set.lmu_folder_ok ? 'Change' : 'Choose folder'),
+    set.lmu_folder_ok ? null : h('span', null, '  ·  ', h('a', { href: '#', onclick: e => { e.preventDefault(); resetApi('reset/detect', {}); } }, 'Find automatically')));
+  // what the hero card says: the next step until everything is ready, then the status
+  let eyebrow = 'Next step', title, sub = null, action = null, heroCls = 'warn';
+  if (game.eac) {
+    eyebrow = 'Status'; heroCls = 'bad'; title = 'LMU is running with Easy Anti-Cheat';
+    sub = 'Quit Le Mans Ultimate and start it again with Open LMU without EAC - Active Reset only works offline, without Easy Anti-Cheat.';
+  } else if (next === 0) {
+    title = 'Choose the Le Mans Ultimate folder';
+    sub = 'Active Reset needs to know where LMU is installed. In Steam: right-click LMU → Manage → Browse local files.';
+    action = [h('button', { class: 'btn', onclick: () => resetApi('reset/detect', {}) }, ic('search'), 'Find automatically'),
+      h('button', { class: 'btn primary rs-big', onclick: () => chooseLmuFolder() }, ic('folder'), h('span', null, 'Choose folder…'))];
+  } else if (next === 1) {
+    title = game.launching ? (game.stage || 'Starting Le Mans Ultimate…') : 'Start Le Mans Ultimate without Easy Anti-Cheat';
+    sub = folderLine;
+    action = h('button', { class: 'btn primary rs-big', disabled: game.launching, onclick: () => resetApi('reset/launch', {}) },
+      ic('external'), h('span', null, game.launching ? 'Starting…' : 'Open LMU without EAC'));
+  } else {
+    eyebrow = next === 4 ? 'Next step' : 'Status';
+    heroCls = cls;
+    title = st.message || (next === 2 ? (set.all_sessions ? 'Drive in an offline session' : 'Drive in an offline Practice session')
+      : next === 3 ? 'Connecting to the car…' : next === 4 ? 'Save your first checkpoint' : label);
+    sub = st.detail || (next === 4 ? h('span', null, 'Drive to where you want to start, then press ', keyHint(set.save_key), '.') : null);
+    if (phase === 'error' || phase === 'stopped') action = h('button', { class: 'btn', onclick: () => resetApi('reset/reconnect', {}) }, ic('refresh'), 'Reconnect');
+  }
+  const banners = [
     game.error ? h('div', { class: 'rs-banner bad' }, ic('x'), h('span', null, game.error)) : null,
     !RS.runtime.ok ? h('div', { class: 'rs-banner bad' }, ic('x'), h('span', null, RS.runtime.problem)) : null,
     basic ? h('div', { class: 'rs-banner basic', title: 'The exact restore is made for specific LMU versions and comes back by itself when it supports yours (for example after an app update).' },
       ic('bolt'), h('div', null, h('b', null, 'Position restore'), ' - for this LMU version Active Reset uses the position restore: position, direction, speed and gear, ',
       'and the car values it has learned (fuel, energy, temperatures, tyre wear, pit limiter - see Restore); ', h('b', null, 'not damage'),
       '. Offline Practice, on track.')) : null,
-    h('div', { class: 'rs-grid rs-over' },
-      h('section', { class: 'card rs-status ' + cls },
-        h('div', { class: 'card-title' }, h('span', null, 'Status'), h('span', { class: 'rs-pill ' + cls }, label)),
-        h('div', { class: 'rs-message' }, st.message || 'Waiting for Le Mans Ultimate…'),
-        st.detail ? h('div', { class: 'rs-detail muted small' }, st.detail) : null,
-        st.readiness ? h('div', { class: 'rs-readiness small' }, st.readiness) : null,
-        st.restart_lmu ? h('ol', { class: 'rs-steps' },
-          h('li', null, 'Close the ', h('b', null, 'Sector'), ' app completely (also from the system tray) and any other copy of Active Reset.'),
-          h('li', null, 'Quit Le Mans Ultimate.'),
-          h('li', null, 'Start it again with ', h('b', null, 'Open LMU without EAC'), ' - Active Reset connects by itself when you drive.')) : null,
-        h('div', { class: 'rs-actions' },
-          h('button', { class: 'btn primary rs-big', disabled: !active || !!UI.rsBusy, onclick: () => resetAction('save') },
-            ic('flag'), h('span', null, UI.rsBusy === 'save' ? 'Saving…' : 'Save checkpoint'), keyHint(set.save_key)),
-          h('button', { class: 'btn rs-big', disabled: (!pit && (!active || !cp)) || !!UI.rsBusy, onclick: () => resetAction('restore') },
-            ic('undo'), h('span', null, UI.rsBusy === 'restore' ? 'Restoring…' : 'Restore'), keyHint(set.restore_key))),
-        h('p', { class: 'hint' }, 'The keys work while LMU is the active window. ',
-          set.save_button || set.restore_button ? 'Your wheel buttons work at any time while connected.' : 'Wheel buttons can be set under Controls.')),
+    st.restart_lmu ? h('ol', { class: 'rs-steps' },
+      h('li', null, 'Close the ', h('b', null, 'Sector'), ' app completely (also from the system tray) and any other copy of Active Reset.'),
+      h('li', null, 'Quit Le Mans Ultimate.'),
+      h('li', null, 'Start it again with ', h('b', null, 'Open LMU without EAC'), ' - Active Reset connects by itself when you drive.')) : null,
+  ].filter(Boolean);
+  put(pane,
+    pageHead('Active Reset', 'Save your car, drive a corner or a sector, and jump back to try again. ' +
+      (basic ? 'Offline Practice only.' : set.all_sessions ? 'Offline sessions only; only your own car is reset.' : 'Offline Practice only.')),
+    h('section', { class: 'card hero ' + heroCls },
+      h('ol', { class: 'steps-bar', 'aria-label': 'Getting ready' }, steps.map(([t, ok], i) =>
+        h('li', { class: ok ? 'done' : (i === next ? 'next' : '') }, h('i'), h('span', null, (i + 1) + ' · ' + t)))),
+      h('div', { class: 'hero-next' },
+        h('div', { class: 'grow' },
+          h('div', { class: 'card-title' }, h('span', null, eyebrow), h('span', { class: 'rs-pill ' + cls }, label)),
+          h('div', { class: 'hero-title' }, title),
+          sub ? h('div', { class: 'hero-sub' }, sub) : null,
+          st.readiness ? h('div', { class: 'rs-readiness small' }, st.readiness) : null),
+        action ? h('div', { class: 'rs-actions', style: { margin: 0, flex: 'none' } }, action) : null),
+      banners.length ? h('div', { class: 'hero-banners' }, banners) : null,
+      h('div', { class: 'hero-keys' },
+        h('button', { class: 'btn primary', disabled: !active || !!UI.rsBusy, onclick: () => resetAction('save') },
+          ic('flag'), h('span', null, UI.rsBusy === 'save' ? 'Saving…' : 'Save checkpoint'), keyHint(set.save_key)),
+        h('button', { class: 'btn', disabled: (!pit && (!active || !cp)) || !!UI.rsBusy, onclick: () => resetAction('restore') },
+          ic('undo'), h('span', null, UI.rsBusy === 'restore' ? 'Restoring…' : 'Restore'), keyHint(set.restore_key)),
+        h('p', { class: 'hint' }, 'Keys work while LMU is the active window; ',
+          set.save_button || set.restore_button ? 'wheel buttons at any time while connected.' : 'wheel buttons can be set under Controls.'))),
+    h('div', { class: 'ov3' },
       h('section', { class: 'card rs-cp' },
-        h('div', { class: 'card-title' }, h('span', null, 'Checkpoint')),
-        cp ? h('div', { class: 'rs-cp-body' },
-          h('div', { class: 'rs-big-num' }, st.saved_speed_kmh != null ? Math.round(st.saved_speed_kmh) : '–', h('small', null, ' km/h')),
-          h('div', { class: 'muted' }, RS.saved_name && basic ? 'Saved checkpoint “' + RS.saved_name + '”' : 'Saved ' + agoText(st.saved_at)),
-          h('div', { class: 'rs-kv' }, h('span', null, 'Restores'), h('b', null, String(st.restore_count || 0))),
-          h('div', { class: 'rs-kv', title: kindHelp }, h('span', null, 'Type'), h('b', null, kind)))
-          : pit ? h('div', { class: 'rs-cp-body' },
+        cardTitle('Checkpoint', cp || pit ? h('span', { class: 'muted small', title: kindHelp, style: { textTransform: 'none', letterSpacing: 0 } }, kind) : null),
+        h('div', { class: 'card-body' },
+          cp ? [
+            h('div', { class: 'rs-big-num' }, st.saved_speed_kmh != null ? Math.round(st.saved_speed_kmh) : '–', h('small', null, ' km/h')),
+            h('div', { class: 'muted' }, RS.saved_name && basic ? 'Saved checkpoint “' + RS.saved_name + '”' : 'Saved ' + agoText(st.saved_at)),
+            h('div', { class: 'rs-kv' }, h('span', null, 'Restores'), h('b', null, String(st.restore_count || 0)))]
+          : pit ? [
             h('div', { class: 'rs-big-num' }, st.pit_saved_speed_kmh != null ? Math.round(st.pit_saved_speed_kmh) : '–', h('small', null, ' km/h')),
             h('div', { class: 'muted' }, RS.saved_name ? 'Saved checkpoint “' + RS.saved_name + '”' : 'From before the pits'),
             h('div', { class: 'rs-kv' }, h('span', null, 'Restores'), h('b', null, String(st.pit_restores || 0))),
-            h('div', { class: 'rs-kv', title: kindHelp }, h('span', null, 'Type'), h('b', null, kind)),
             h('div', { class: 'muted small' }, RS.saved_name ? 'Restored exactly when it was kept with Sector\'s exact copy, otherwise as a position restore with its car values.'
-              : 'LMU rebuilt the car in the garage. Restore brings you back here with the saved car values; save again on track for the exact restore.'))
-          : h('div', { class: 'muted rs-cp-none' }, 'No checkpoint yet. Drive to where you want to start, then press ', keyHint(set.save_key), '.')),
-      h('section', { class: 'card rs-game' },
-        h('div', { class: 'card-title' }, h('span', null, 'Le Mans Ultimate'),
-          h('span', { class: 'rs-pill ' + (game.eac ? 'bad' : game.running ? 'ok' : game.launching ? 'wait' : 'idle') },
-            game.eac ? 'Running with EAC' : game.running ? 'Running' : game.launching ? 'Starting…' : 'Not running')),
-        h('ol', { class: 'rs-steps two' }, steps.map(([t, ok], i) => h('li', { class: ok ? 'done' : (i === next ? 'next' : '') },
-          h('span', { class: 'rs-step-ic' }, ok ? ic('check') : String(i + 1)), h('span', null, t))))),
+              : 'LMU rebuilt the car in the garage. Restore brings you back here with the saved car values; save again on track for the exact restore.')]
+          : [h('div', { style: { fontSize: '15px', fontWeight: 650 } }, 'No checkpoint yet'),
+             h('div', { class: 'muted small' }, 'Drive to where you want to start, then press ', keyHint(set.save_key), '.')])),
+      h('section', { class: 'card rs-attempts-card' },
+        cardTitle('Attempt timer', h('a', { href: '#', onclick: e => { e.preventDefault(); setTab('reset-log'); }, style: { textTransform: 'none', letterSpacing: 0 } }, 'Practice log →')),
+        h('div', { class: 'card-body' }, attemptBox())),
       h('section', { class: 'card rs-log' },
-        h('div', { class: 'card-title' }, h('span', null, 'Activity'),
-          (phase === 'error' || phase === 'stopped') ? h('button', { class: 'btn small', onclick: () => resetApi('reset/reconnect', {}) }, ic('refresh'), 'Reconnect') : null),
+        h('div', { class: 'card-title' }, h('span', null, 'Activity')),
         h('div', { class: 'rs-events-wrap' },
           RS.events.length ? h('ul', { class: 'rs-events' }, RS.events.slice(0, 40).map(e => h('li', { class: e.kind },
-            h('span', { class: 'muted small' }, new Date(e.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })),
+            h('span', { class: 'muted small' }, fmtClock(e.t)),
             h('span', null, e.message, e.detail ? h('small', { class: 'rs-ev-detail' }, e.detail) : null))))
-            : h('p', { class: 'muted' }, 'Nothing has happened yet.'))),
-      h('section', { class: 'card rs-attempts-card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Attempt timer'),
-          h('button', { class: 'btn small', onclick: () => setTab('reset-log') }, ic('clock'), 'Practice log')),
-        attemptBox())));
+            : h('p', { class: 'muted' }, 'Nothing has happened yet.')))));
 }
 
 /* "Copy log": everything needed to help, on the clipboard (and saved as support-log.txt) */
@@ -610,48 +932,54 @@ function renderResetLog() {
   if (!pane || !RS) return;
   if (document.activeElement && document.activeElement.id === 'rsFinish') return;     // don't disturb typing
   const A = RS.attempts || {}, cps = A.checkpoints || [];
-  const finishInput = h('input', { type: 'number', id: 'rsFinish', min: 20, max: 20000, step: 10, value: Math.round(A.finish_m || 400) });
+  const keep = pane.scrollTop;
+  const finishInput = h('input', { type: 'number', id: 'rsFinish', min: 20, max: 20000, step: 10, value: Math.round(A.finish_m || 400), 'aria-label': 'Finish distance in metres' });
   const saveFinish = () => { const m = parseFloat(finishInput.value); if (isFinite(m)) resetApi('reset/finish', { m }); };
   finishInput.addEventListener('change', saveFinish);
   finishInput.addEventListener('keydown', e => { if (e.key === 'Enter') { saveFinish(); finishInput.blur(); } });
-  const table = cp => h('table', { class: 'rs-log-table' },
-    h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'From'), h('th', null, 'Time'), h('th', null, 'To best'), h('th', null, 'Result'),
-      h('th', null, 'Started'))),
-    h('tbody', null, cp.attempts.map(a => h('tr', { class: (a.best ? 'best ' : '') + a.state },
-      h('td', null, String(a.no)), h('td', null, a.from === 'save' ? 'Save' : 'Restore'),
-      h('td', { class: 'num' }, a.state === 'running' ? fmtSec(a.running_s) : fmtSec(a.time)),
-      h('td', { class: 'num' }, a.best ? 'Best' : fmtDelta(a.delta)),
-      h('td', null, ATTEMPT_STATE[a.state] || a.state),
-      h('td', { class: 'muted' }, new Date(a.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }))))));
+  UI.plOpen = UI.plOpen || new Set();
+  const table = cp => {
+    const all = UI.plOpen.has(cp.no), list = all ? cp.attempts : cp.attempts.slice(0, 6);
+    return [h('table', { class: 'rs-log-table' },
+      h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'From'), h('th', null, 'Time'), h('th', null, 'To best'), h('th', null, 'Result'),
+        h('th', null, 'Started'))),
+      h('tbody', null, list.map(a => h('tr', { class: (a.best ? 'best ' : '') + a.state },
+        h('td', null, String(a.no)), h('td', null, a.from === 'save' ? 'Save' : 'Restore'),
+        h('td', { class: 'num' }, a.state === 'running' ? fmtSec(a.running_s) : fmtSec(a.time)),
+        h('td', { class: 'num' }, a.best ? 'Best' : fmtDelta(a.delta)),
+        h('td', null, ATTEMPT_STATE[a.state] || a.state),
+        h('td', { class: 'muted' }, fmtClock(a.start)))))),
+      cp.attempts.length > 6 ? h('a', { href: '#', class: 'pl-more', style: { display: 'inline-block' }, onclick: e => {
+        e.preventDefault(); all ? UI.plOpen.delete(cp.no) : UI.plOpen.add(cp.no); renderResetLog(); } }, all ? 'Show fewer' : 'Show all ' + cp.attempts.length) : null];
+  };
+  const total = cps.reduce((n, c) => n + c.attempts.length, 0);
   put(pane,
-    h('div', { class: 'pane-head' }, h('h2', null, 'Practice log'),
-      h('p', { class: 'lead' }, 'Every checkpoint with all its attempts. An attempt starts when you save or restore and is timed until the car has ',
-        'driven the finish distance past the checkpoint. Restoring earlier counts as an attempt that did not finish.')),
-    h('div', { class: 'rs-grid two' },
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Finish of an attempt')),
-        h('div', { class: 'rs-finish' },
-          h('label', null, finishInput, h('span', null, 'metres after the checkpoint')),
-          h('button', { class: 'btn small', title: 'Drive to the point where an attempt should end, then press this', onclick: () => resetApi('reset/finish', { here: true }) },
-            ic('flag'), 'Set at the car\'s position')),
-        h('p', { class: 'hint' }, 'Tip: save the checkpoint before the corner, drive to the exit and press ', h('b', null, 'Set at the car\'s position'),
-          '. Times come from LMU\'s position data and are accurate to a few hundredths of a second - good for comparing your attempts.'),
-        A.problem ? h('p', { class: 'hint bad' }, A.problem) : null),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Log')),
-        h('p', { class: 'muted' }, cps.length ? cps.length + (cps.length === 1 ? ' checkpoint' : ' checkpoints') + ' · ' +
-          cps.reduce((n, c) => n + c.attempts.length, 0) + ' attempts this session' : 'Nothing logged yet.'),
-        h('div', { class: 'rs-actions' },
-          h('button', { class: 'btn', disabled: !cps.length, onclick: async () => {
-            try { const r = await api('reset/log-export', {}); toast('Saved ' + r.path.split(/[\\/]/).pop(), 'ok'); } catch (e) { toast(e.message, 'error'); } } },
-            ic('download'), 'Export as CSV'),
-          h('button', { class: 'btn danger', disabled: !cps.length, onclick: () => resetApi('reset/log-clear', {}) }, ic('x'), 'Clear log')))),
-    cps.length ? cps.map(cp => h('section', { class: 'card rs-log-cp' },
-      h('div', { class: 'card-title' }, h('span', null, 'Checkpoint ' + cp.no),
-        h('span', { class: 'muted small' }, (cp.speed_kmh != null ? Math.round(cp.speed_kmh) + ' km/h · ' : '') + 'finish ' + Math.round(cp.finish_m) + ' m · ' +
-          cp.restores + (cp.restores === 1 ? ' restore' : ' restores') + ' · best ' + fmtSec(cp.best) + (cp.avg != null ? ' · average ' + fmtSec(cp.avg) : ''))),
-      table(cp)))
-      : h('div', { class: 'empty' }, h('b', null, 'No attempts yet'), h('span', null, 'Save a checkpoint in an offline session and drive.')));
+    pageHead('Practice log', 'Every attempt of this session, timed from the checkpoint to the finish distance. Restoring earlier counts as an attempt that did not finish.',
+      [h('button', { class: 'btn', disabled: !cps.length, onclick: async () => {
+        try { const r = await api('reset/log-export', {}); toast('Saved ' + r.path.split(/[\\/]/).pop(), 'ok'); } catch (e) { toast(e.message, 'error'); } } },
+        ic('download'), 'Export as CSV'),
+       h('button', { class: 'btn danger', disabled: !cps.length, onclick: () => resetApi('reset/log-clear', {}) }, ic('x'), 'Clear log')]),
+    h('div', { class: 'stack' },
+      h('section', { class: 'card status-card top-accent' },
+        h('div', { class: 'grow' },
+          h('div', { class: 'card-title', style: { marginBottom: '4px' } }, h('span', null, 'Finish of an attempt')),
+          h('div', { class: 'muted small' }, 'Tip: save before the corner, drive to the exit and press Set at the car\'s position. Times come from LMU\'s position data ',
+            'and are accurate to a few hundredths of a second.'),
+          A.problem ? h('div', { class: 'hint bad' }, A.problem) : null),
+        h('label', { class: 'rs-finish', style: { margin: 0 } }, finishInput, h('span', { class: 'muted' }, 'metres after the checkpoint')),
+        h('button', { class: 'btn', title: 'Drive to the point where an attempt should end, then press this', onclick: () => resetApi('reset/finish', { here: true }) },
+          ic('flag'), 'Set at the car\'s position')),
+      h('div', { class: 'pl-summary' }, cps.length ? [h('b', null, cps.length + (cps.length === 1 ? ' checkpoint' : ' checkpoints')), '·', total + ' attempts this session'] : 'Nothing logged yet.'),
+      cps.length ? h('div', { class: 'grid2' }, cps.map(cp => h('section', { class: 'card rs-log-cp', style: { margin: 0 } },
+        cardTitle('Checkpoint ' + cp.no, h('span', { class: 'muted small', style: { textTransform: 'none', letterSpacing: 0 } },
+          (cp.speed_kmh != null ? Math.round(cp.speed_kmh) + ' km/h · ' : '') + 'finish ' + Math.round(cp.finish_m) + ' m')),
+        h('div', { class: 'pl-stats' },
+          h('div', null, h('span', null, 'Best'), h('b', { class: 'best' }, fmtSec(cp.best))),
+          h('div', null, h('span', null, 'Average'), h('b', null, fmtSec(cp.avg))),
+          h('div', null, h('span', null, 'Restores'), h('b', null, String(cp.restores)))),
+        table(cp))))
+        : h('div', { class: 'empty' }, h('b', null, 'No attempts yet'), h('span', null, 'Save a checkpoint in an offline session and drive.'))));
+  pane.scrollTop = keep;
 }
 
 /* key names used by the reset listener (no modifiers) */
@@ -694,96 +1022,104 @@ function renderResetControls() {
     const b = which === 'save' ? s.save_button : s.restore_button;
     const capturing = RS.capture === which;
     return h('div', { class: 'rs-bind' },
-      h('div', null, h('b', null, title)),
-      capturing ? h('span', { class: 'rs-capture' }, 'Press the button on your wheel…')
-        : (b ? h('span', { class: 'rs-key wide' }, b.label) : h('span', { class: 'muted' }, 'Not set')),
+      h('div', null, h('b', null, title), h('span', { class: 'muted small' }, b ? b.label : 'Not set')),
+      capturing ? h('span', { class: 'rs-capture' }, 'Press the button on your wheel…') : h('span'),
       h('div', { class: 'rs-bind-btns' },
         capturing ? h('button', { class: 'btn small', onclick: () => resetApi('reset/capture-cancel', {}) }, 'Cancel')
-          : h('button', { class: 'btn small', onclick: () => resetApi('reset/capture', { action: which }) }, b ? 'Change' : 'Set button'),
-        b && !capturing ? h('button', { class: 'btn small danger', title: 'Remove', onclick: () => resetApi('reset/clear-button', { action: which }) }, ic('x')) : null));
+          : h('button', { class: 'btn small' + (b ? '' : ' primary'), onclick: () => resetApi('reset/capture', { action: which }) }, b ? 'Change' : 'Set button'),
+        b && !capturing ? h('button', { class: 'btn small danger', title: 'Remove', 'aria-label': 'Remove this button', onclick: () => resetApi('reset/clear-button', { action: which }) }, ic('x')) : null));
   };
+  const n = RS.devices.length;
   put($('#pane-reset-controls'),
-    h('div', { class: 'pane-head' }, h('h2', null, 'Controls'),
-      h('p', { class: 'lead' }, 'Choose how you save and restore checkpoints while driving: keyboard keys, buttons on your wheel or button box, or both.')),
-    h('div', { class: 'rs-grid two' },
+    pageHead('Controls', 'Which keys and wheel buttons save and restore, and the sounds you hear.'),
+    h('div', { class: 'grid2' },
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Keyboard')),
+        cardTitle('Keyboard'),
         keyRow('save', 'Save checkpoint'), keyRow('restore', 'Restore checkpoint'),
-        h('p', { class: 'hint' }, 'Single keys only (no Ctrl, Alt or Shift). The keys only work while LMU is the active window, so pick keys LMU does not use. Changes apply immediately.')),
+        h('p', { class: 'hint' }, 'Single keys only (no Ctrl, Alt or Shift). They work while LMU is the active window, so pick keys LMU doesn\'t use.')),
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Wheel & button box')),
+        cardTitle('Wheel & button box', h('span', { class: 'wheel-pill' + (n ? '' : ' none'), title: n ? RS.devices.join(', ') : '' },
+          n ? n + (n === 1 ? ' controller connected' : ' controllers connected') : 'No controller found')),
         btnRow('save', 'Save checkpoint'), btnRow('restore', 'Restore checkpoint'),
         RS.capture_note ? h('p', { class: 'hint bad' }, RS.capture_note) : null,
         RS.devices_problem ? h('p', { class: 'hint bad' }, RS.devices_problem) : null,
-        h('p', { class: 'hint' }, RS.devices.length ? 'Detected: ' + RS.devices.join(', ') + '.' : 'No wheel or controller detected right now. Is it switched on and connected?',
-          ' Every button can be used, also while LMU is the active window. The app only reads the buttons; LMU keeps using the wheel as normal.')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Sounds')),
-        rsSwitch(s.sound, on => resetApi('reset/sound', { on }), 'Play a sound when a checkpoint is saved, restored or rejected'),
-        soundRow('save', 'Checkpoint saved'), soundRow('restore', 'Checkpoint restored'), soundRow('rejected', 'Rejected'),
-        h('p', { class: 'hint' }, 'Use your own sound: WAV, MP3, M4A, AAC, WMA or FLAC. The app keeps a converted copy (the first ',
-          h('b', null, '5 seconds'), '), so you can move or delete the original file. A new sound is used straight away, also while you drive. ',
-          'Each sound has its own volume (0-150%; 100% = as recorded), for the default tones and your own files alike - you hear it after you let go of the slider.'))));
-  stackCols($('#pane-reset-controls .rs-grid.two'), [0, 2]);
+        h('p', { class: 'hint' }, n ? 'Works at any time, also while LMU is the active window. The app only reads the buttons.'
+          : 'No wheel or controller detected right now. Is it switched on and connected?')),
+      h('section', { class: 'card span2' },
+        cardTitle('Sounds'),
+        setRow('Play a sound when a checkpoint is saved, restored or rejected', { checked: s.sound, onchange: on => resetApi('reset/sound', { on }) }),
+        h('div', { class: 'snd-tiles' },
+          soundTile('save', 'Checkpoint saved', 'var(--accent)'), soundTile('restore', 'Checkpoint restored', 'var(--blue)'), soundTile('rejected', 'Rejected', 'var(--bad)')),
+        h('p', { class: 'hint' }, 'Your own sound: WAV, MP3, M4A, AAC, WMA or FLAC. The app keeps a converted copy (the first 5 seconds), so you can move or delete ',
+          'the original. Volume 0-150% (100% = as recorded); you hear it after you let go of the slider.'))));
 }
 
-/* the position restore: when it is used, its options and what it has learned about the car */
+/* the restore: which one is used now, its options (v0.20.0: with an info button each) and the car values it has learned */
 function renderResetRestore() {
   const pane = $('#pane-reset-restore');
   if (!pane || !RS) return;
   const s = RS.settings, st = RS.status || {};
-  const basic = st.engine === 'basic';
+  const basic = st.engine === 'basic', exact = st.engine === 'sector';
   const rows = s.basic_car || [];
   const learned = rows.filter(r => r.learned).length;
+  const carOn = s.basic_car_state !== false;
+  const keep = pane.scrollTop;
+  const diag = h('details', { class: 'diag', open: !!(UI.diagOpen || s.pit_test), ontoggle: e => { UI.diagOpen = e.target.open; } },
+    h('summary', { class: 'muted small', style: { cursor: 'pointer', padding: '10px 0 4px' } }, 'Diagnostics'),
+    setRow('Pit test' + (s.pit_test_running ? ' - running' : ''), {
+      hint: 'Compares the car at saves, after the pits and after restores, and writes it to the Copy log. Reads only.',
+      info: 'Test version: records the car\'s full physics state at every save, after the pits and after every restore, and writes what matches and what changed to the Copy log. It only reads. While it is on, saves and restores use the position restore (Sector\'s exact restore is off). Switching it on or off drops the current checkpoint. Turn it off for normal driving. Only on the LMU version Sector was made for: on other versions it is ignored.',
+      checked: !!s.pit_test, onchange: on => resetApi('reset/pit-test', { on }) }));
   put(pane,
-    h('div', { class: 'pane-head' }, h('h2', null, 'Restore'),
-      h('p', { class: 'lead' }, 'Active Reset restores ', h('b', null, 'exactly'), ' on the LMU versions it was made for. The ', h('b', null, 'position restore'),
-        ' takes over after the garage (LMU rebuilds the car) and on LMU versions the exact restore doesn\'t support yet - the app chooses by itself.')),
-    h('div', { class: 'rs-grid two' },
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'In use now'),
-          h('span', { class: 'rs-pill ' + (st.engine ? 'ok' : 'idle') }, basic ? 'Position restore' : st.engine === 'sector' ? 'Exact restore' : 'No LMU')),
-        h('p', { class: 'hint' }, basic ? 'This LMU version gets the position restore: position, direction, speed and gear, and the car values below. Not damage.'
-          : st.engine === 'sector' ? 'Exact restore: everything comes back as it was. After the garage the checkpoint is restored as a position restore (below).'
-          : 'Start LMU to see which restore your version gets.')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Options')),
-        rsSwitch(s.through_pits !== false, on => resetApi('reset/through-pits', { on }), 'Keep the checkpoint through the garage'),
-        h('p', { class: 'hint' }, 'Save, go to the garage (e.g. to change the setup), drive out and press Restore: you are back at the checkpoint with the saved car values. ',
-          'Offline Practice only.'),
-        rsSwitch(s.basic_restore_speed !== false, on => resetApi('reset/basic-speed', { on }), 'Restore speed and gear'),
-        h('p', { class: 'hint' }, 'Off: the position restore always puts the car back standing still.'),
-        rsSwitch(!!s.basic_require_released, on => resetApi('reset/basic-released', { on }), 'Wait for released pedals and a centred wheel'),
-        h('p', { class: 'hint' }, 'Off (default): the restore happens at once and your inputs act on the car straight away.'),
-        rsSwitch(s.lap_fix !== false, on => resetApi('reset/lap-fix', { on }), 'Restore the lap counter'),
-        h('p', { class: 'hint' }, 'After a restore LMU\'s lap counter goes back to the lap of the checkpoint, so crossing the line again ',
-          'doesn\'t add a lap to the standings. The lap after a restore is never timed.'),
-        rsSwitch(s.exact_after_pits !== false, on => resetApi('reset/exact-after-pits', { on }), 'Exact restore after the pits'),
-        h('p', { class: 'hint' }, 'On by default: after a garage or pit visit, Restore uses Sector\'s exact restore for everything except ',
-          'the suspension, instead of the position restore. Uses the Active Reset build of Sector\'s module. Suspension and aero setup changes ',
-          'are kept. If the car changed too much (another tyre compound, another engine or gearbox configuration, a damaged wheel, damaged aero ',
-          'with another aero setup), it falls back to the position restore and the Copy log says why. Switching it on or off ',
-          'reconnects the reset and drops the current checkpoint.'),
-        rsSwitch(!!s.pit_test, on => resetApi('reset/pit-test', { on }), 'Pit test (diagnostics)' + (s.pit_test_running ? ' - running' : '')),
-        h('p', { class: 'hint' }, 'Test version: records the car\'s full physics state at every save, after the pits and after every restore, ',
-          'and writes what matches and what changed to the Copy log. It only reads. While it is on, saves and restores use the ',
-          'position restore (Sector\'s exact restore is off). Switching it on or off drops the current checkpoint. Turn it off for normal driving. ',
-          'Only on the LMU version Sector was made for: on other versions it is ignored.')),
-      h('section', { class: 'card rs-carstate-card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Car values'),
-          s.basic_car_state !== false && rows.length > 1 ? h('span', { class: 'rs-pill ' + (learned === rows.length ? 'ok' : 'wait') }, learned + ' of ' + rows.length + ' learned') : null),
-        rsSwitch(s.basic_car_state !== false, on => resetApi('reset/basic-car', { on }), 'Save and restore the car values'),
-        s.basic_car_state !== false && rows.length ? h('div', { class: 'rs-carstate' },
-          rows.map(r => h('div', { class: 'rs-carrow' + (r.learned ? ' ok' : '') },
-            h('span', null, r.label), h('span', { class: 'muted' }, r.status)))) : null,
-        h('p', { class: 'hint' }, 'While you drive, the app learns (read-only) where this LMU version keeps each value by following LMU\'s own telemetry; ',
-          'what one car taught it is used for every car. Each value is checked again at every save and restore. A damaged car can\'t be saved.'))));
-  stackCols($('#pane-reset-restore .rs-grid.two'), [0, 1]);
+    pageHead('Restore', 'How a checkpoint is put back, and what comes back with it. The app chooses the restore by itself.'),
+    h('div', { class: 'stack' },
+      h('section', { class: 'card status-card ' + (st.engine ? 'top-good' : '') },
+        h('div', { class: 'status-ic' + (st.engine ? ' good' : '') }, ic(st.engine ? 'check' : 'clock')),
+        h('div', { class: 'grow' },
+          h('div', { class: 'eyebrow' }, 'In use now'),
+          h('div', { class: 'big' }, basic ? 'Position restore' : exact ? 'Exact restore' : 'No LMU yet'),
+          h('div', { class: 'muted small' }, basic ? 'This LMU version gets the position restore: position, direction, speed and gear, and the car values on the right. Not damage.'
+            : exact ? 'Everything comes back as it was. After the garage (LMU rebuilds the car) the checkpoint is restored as a position restore.'
+            : 'Start LMU to see which restore your version gets.')),
+        h('div', { style: { display: 'flex', gap: '8px', flex: 'none' } },
+          h('span', { class: 'rs-pill ' + (exact ? 'ok' : 'idle') }, 'Exact'), h('span', { class: 'rs-pill ' + (basic ? 'ok' : 'idle') }, 'Position'))),
+      h('div', { class: 'grid2' },
+        h('section', { class: 'card' },
+          cardTitle('Options'),
+          h('div', { class: 'set-rows' },
+            setRow('Keep the checkpoint through the garage', { hint: 'Offline Practice only.',
+              info: 'Save, go to the garage (for example to change the setup), drive out and press Restore: you are back at the checkpoint with the saved car values. Offline Practice only.',
+              checked: s.through_pits !== false, onchange: on => resetApi('reset/through-pits', { on }) }),
+            setRow('Restore speed and gear', { hint: 'Position restore: the car comes back moving, as at the save.',
+              info: 'On: the position restore puts the car back with the speed and gear it had at the save, so you can practise a corner at full speed. Off: the position restore always puts the car back standing still. The exact restore always restores everything.',
+              checked: s.basic_restore_speed !== false, onchange: on => resetApi('reset/basic-speed', { on }) }),
+            setRow('Wait for released pedals and a centred wheel', { hint: 'The restore waits until you let go.',
+              info: 'Off (default): the restore happens at once and your inputs act on the car straight away. On: the restore waits until the pedals are released and the wheel is centred, so you don\'t start with a stab of throttle.',
+              checked: !!s.basic_require_released, onchange: on => resetApi('reset/basic-released', { on }) }),
+            setRow('Restore the lap counter', { hint: 'LMU\'s lap counter goes back to the lap of the checkpoint.',
+              info: 'After a restore LMU\'s lap counter goes back to the lap of the checkpoint, so crossing the line again doesn\'t add a lap to the standings. The lap after a restore is never timed.',
+              checked: s.lap_fix !== false, onchange: on => resetApi('reset/lap-fix', { on }) }),
+            setRow('Exact restore after the pits', { hint: 'Everything except the suspension comes back exactly after a setup change.',
+              info: 'On by default: after a garage or pit visit, Restore uses Sector\'s exact restore for everything except the suspension, instead of the position restore. Suspension and aero setup changes are kept. If the car changed too much (another tyre compound, another engine or gearbox configuration, a damaged wheel, damaged aero with another aero setup), it falls back to the position restore and the Copy log says why. Switching it on or off reconnects the reset and drops the current checkpoint.',
+              checked: s.exact_after_pits !== false, onchange: on => resetApi('reset/exact-after-pits', { on }) })),
+          diag),
+        h('section', { class: 'card rs-carstate-card' },
+          cardTitle('Car values', carOn && rows.length > 1 ? h('span', { class: 'rs-pill ' + (learned === rows.length ? 'ok' : 'wait') }, learned + ' of ' + rows.length + ' learned') : null),
+          carOn && rows.length > 1 ? h('div', { class: 'cv-bar' }, h('i', { style: { width: Math.round(100 * learned / rows.length) + '%' } })) : null,
+          setRow('Save and restore the car values', { info: 'Used by the position restore: the values below are saved with the checkpoint and put back at a restore.',
+            checked: carOn, onchange: on => resetApi('reset/basic-car', { on }) }),
+          carOn && rows.length ? h('div', { class: 'rs-carstate' },
+            rows.map(r => h('div', { class: 'rs-carrow' + (r.learned ? ' ok' : '') },
+              h('span', null, r.label), h('span', { class: 'muted' }, r.status)))) : null,
+          h('p', { class: 'hint' }, 'While you drive, the app learns (read-only) where this LMU version keeps each value by following LMU\'s own telemetry; ',
+            'what one car taught it is used for every car. Each value is checked again at every save and restore. A damaged car can\'t be saved.')))));
+  pane.scrollTop = keep;
 }
 
-/* ------------------------------------------------------------------ v0.17.3: Telemetry page
-   The MoTeC lap fix (a log recorded with restores) and the converter for LMU's own recordings (.duckdb). Files can be
-   picked or dropped anywhere on the window; the window hands the dropped files' paths to the page (see wireDrop). */
+/* ------------------------------------------------------------------ Telemetry page (v0.20.0: the Logger and the MoTeC tools are its two tabs)
+   Logger: the app's own telemetry logger - every run in LMU becomes a MoTeC log with the channel names of the team's logs;
+   Advanced sets the rate of each channel. MoTeC tools: the lap fix (a log recorded with restores) and the converter for
+   LMU's own recordings (.duckdb). Files can be picked or dropped anywhere on the window (see wireDrop). */
 const TEL = { results: [], running: false, queue: [] };
 const telKind = path => /\.ld$/i.test(path) ? 'fix' : /\.duckdb$/i.test(path) ? 'convert' : '';
 const baseName = p => String(p || '').split(/[\\/]/).pop();
@@ -794,39 +1130,58 @@ function fmtLogTime(v) {
 }
 function fmtLap(v) { const m = Math.floor(v / 60), sec = v - m * 60; return (m ? m + ':' + (sec < 10 ? '0' : '') : '') + sec.toFixed(3); }
 
-function renderTelemetry() {
+UI.telTab = 'logger';     // logger | motec | channels (Advanced, part of the Logger tab)
+function telShell() {
   const pane = $('#pane-reset-telemetry');
-  if (!pane) return;
+  let body = $('#telBody');
+  if (!body) {
+    body = h('div', { id: 'telBody' });
+    put(pane, pageHead('Telemetry', 'Log every run as a MoTeC file, and fix or convert logs for MoTeC.'), h('div', { class: 'subtabs', id: 'telTabs', role: 'tablist' }), body);
+  }
+  const lgPill = LG ? (LG.state === 'logging' ? ['Rec', 'ok'] : LG.state === 'off' ? ['Off', 'idle'] : ['On', 'warn']) : null;
+  put($('#telTabs'),
+    h('button', { class: UI.telTab !== 'motec' ? 'on' : '', role: 'tab', 'aria-selected': String(UI.telTab !== 'motec'), onclick: () => setTelTab('logger') },
+      ic('rec'), 'Logger', lgPill ? h('span', { class: 'rs-pill ' + lgPill[1] }, lgPill[0]) : null),
+    h('button', { class: UI.telTab === 'motec' ? 'on' : '', role: 'tab', 'aria-selected': String(UI.telTab === 'motec'), onclick: () => setTelTab('motec') },
+      ic('file'), 'MoTeC tools'));
+  return body;
+}
+function setTelTab(t) { UI.telTab = t; $('#pane-reset-telemetry').scrollTop = 0; renderTelemetryPage(); }
+function renderTelemetryPage() {
+  if (UI.telTab === 'motec') renderTelemetry();
+  else if (UI.telTab === 'channels') renderChannels();
+  else { renderLogger(true); loggerRefresh(); }
+}
+
+function renderTelemetry() {
+  if (UI.tab !== 'reset-telemetry' || UI.telTab !== 'motec') return;
+  const pane = $('#pane-reset-telemetry');
   const keep = pane.scrollTop;
-  put(pane,
-    h('div', { class: 'pane-head' }, h('h2', null, 'Telemetry'),
-      h('p', { class: 'lead' }, 'Fix the laps of a MoTeC log recorded with restores, or turn LMU\'s own telemetry recording into a MoTeC log. ',
-        'Drop the files anywhere in this window, or pick them below. The original files are never changed.')),
+  put(telShell(),
     h('section', { class: 'card tel-drop', id: 'telDrop' },
       h('div', { class: 'tel-drop-icon' }, ic('download')),
       h('div', { class: 'tel-drop-text' },
-        h('b', null, 'Drop MoTeC logs (.ld) or LMU recordings (.duckdb) here'),
-        h('span', null, 'Several files at once are fine; they are done one after another.')),
-      h('div', { class: 'tel-drop-btns' },
-        ibtn('btn', 'file', 'Fix a MoTeC log…', () => pickTelemetry('motec')),
-        ibtn('btn', 'file', 'Convert an LMU recording…', () => pickTelemetry('duckdb')))),
-    h('div', { class: 'rs-grid two tel-info' },
+        h('b', null, 'Drop MoTeC logs (.ld) or LMU recordings (.duckdb) anywhere in this window'),
+        h('span', null, 'Several files at once are fine; they are done one after another. The original files are never changed.'))),
+    h('div', { class: 'grid2', style: { marginTop: '12px' } },
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'MoTeC lap fix'), h('span', { class: 'muted small' }, '.ld')),
-        h('p', { class: 'hint' }, 'MoTeC loggers mark the laps late or not at all after a restore, and a lap crossed in the last 0.2 s of a second ',
-          'shows a second off, so full laps show cut or wrong in MoTeC. The fix writes a copy, "… (laps fixed).ld" next to the log, with every lap ',
-          'starting where LMU timed it and every restore as the end of a lap. Channels the logger ended early are extended so MoTeC ',
-          'doesn\'t cut the last laps.')),
+        cardTitle('MoTeC lap fix', h('span', { class: 'muted small', style: { textTransform: 'none' } }, '.ld')),
+        h('div', { style: { fontSize: '16px', fontWeight: 700, margin: '2px 0 6px' } }, 'Fix the laps of a log recorded with restores'),
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'MoTeC loggers mark the laps late or not at all after a restore, and a lap crossed in the last 0.2 s of a second ',
+          'shows a second off. The fix writes a copy, "… (laps fixed).ld" next to the log, with every lap starting where LMU timed it and every ',
+          'restore as the end of a lap. Channels the logger ended early are extended so MoTeC doesn\'t cut the last laps.'),
+        h('div', { class: 'rs-actions' }, ibtn('btn primary', 'file', 'Fix a MoTeC log…', () => pickTelemetry('motec')))),
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'LMU recording to MoTeC'), h('span', { class: 'muted small' }, '.duckdb')),
-        h('p', { class: 'hint' }, 'LMU can record telemetry itself (a .duckdb file in LMU\'s UserData\\Telemetry folder). The converter writes a ',
-          'MoTeC log (.ld, with its .ldx) with the channels and names MoTeC workbooks for LMU recordings use, and a lap at every line ',
-          'crossing. It is saved in Documents\\MoTeC (or next to the recording). Convert after the session: LMU keeps the file open while it records.'))),
+        cardTitle('LMU recording to MoTeC', h('span', { class: 'muted small', style: { textTransform: 'none' } }, '.duckdb')),
+        h('div', { style: { fontSize: '16px', fontWeight: 700, margin: '2px 0 6px' } }, 'Turn LMU\'s own recording into a MoTeC log'),
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'LMU can record telemetry itself (a .duckdb file in LMU\'s UserData\\Telemetry folder). The converter writes a ',
+          'MoTeC log (.ld with its .ldx) with the channel names MoTeC workbooks for LMU recordings use, and a lap at every line crossing. ',
+          'It is saved in Documents\\MoTeC (or next to the recording). Convert after the session: LMU keeps the file open while it records.'),
+        h('div', { class: 'rs-actions' }, ibtn('btn primary', 'file', 'Convert an LMU recording…', () => pickTelemetry('duckdb'))))),
     h('p', { class: 'hint tel-note' }, 'The lap fix uses LMU\'s lap start times, which this app keeps while it runs: with the app running during the session ',
       'every lap start is exact.'),
     TEL.results.length ? h('section', { class: 'card tel-results' },
-      h('div', { class: 'card-title' }, h('span', null, 'Results'),
-        TEL.running ? h('span', { class: 'rs-pill wait' }, 'Working…') : h('button', { class: 'btn small', onclick: () => { TEL.results = []; renderTelemetry(); } }, 'Clear')),
+      cardTitle('Results', TEL.running ? h('span', { class: 'rs-pill wait' }, 'Working…') : h('button', { class: 'btn small', onclick: () => { TEL.results = []; renderTelemetry(); } }, 'Clear')),
       TEL.results.map(telResult)) : null);
   pane.scrollTop = keep;
 }
@@ -870,6 +1225,7 @@ async function runTelemetry(paths) {
     if (!kind) { toast(baseName(p) + ': only MoTeC logs (.ld) and LMU recordings (.duckdb) can be used here.', 'error'); continue; }
     TEL.queue.push({ path: p, kind });
   }
+  UI.telTab = 'motec';
   if (UI.tab !== 'reset-telemetry') { if (UI.section !== 'reset') setSection('reset'); setTab('reset-telemetry'); }
   if (TEL.running) { renderTelemetry(); return; }
   TEL.running = true;
@@ -886,8 +1242,7 @@ async function runTelemetry(paths) {
   renderTelemetry();
 }
 
-/* ------------------------------------------------------------------ v0.19.0: Logger page
-   The app's own telemetry logger: every run in LMU becomes a MoTeC log with the channel names of the team's logs. */
+/* ---------- Logger tab */
 let LG = null;
 const LGT = { at: 0, busy: false };
 const LG_RATES = [[1, 'Minimum'], [2, 'Low'], [3, 'Normal'], [4, 'High'], [5, 'Full']];
@@ -895,6 +1250,7 @@ const LG_PREC = [[1, 'Normal'], [2, 'Precise'], [3, 'High range']];
 const LG_CAPTURE = ['Every time I get in the car', 'The car moved', 'The car left the pits', 'A timed lap was started', 'A timed lap was completed'];
 const LG_MODS = ['No modifier', 'Shift', 'Ctrl', 'Alt'];
 const lgKeyText = s => (s.modifier ? LG_MODS[s.modifier] + '+' : '') + s.key;
+const loggerVisible = () => UI.tab === 'reset-telemetry' && UI.telTab === 'logger';
 
 async function loggerRefresh() {
   if (LGT.busy) return;
@@ -902,12 +1258,12 @@ async function loggerRefresh() {
   try { LG = await api('logger/state'); LGT.at = Date.now(); } catch (e) { /* the badge keeps its last state */ }
   LGT.busy = false;
   renderLoggerBadge();
-  if (UI.tab === 'reset-logger') renderLogger();
+  if (loggerVisible()) renderLogger();
 }
 async function loggerSet(patch) {
   try { LG = await api('logger/settings', patch); LGT.at = Date.now(); } catch (e) { toast(e.message, 'error'); }
   renderLoggerBadge();
-  renderLogger(true);
+  if (loggerVisible()) renderLogger(true);
 }
 function renderLoggerBadge() {
   const b = $('#loggerBadge');
@@ -917,18 +1273,18 @@ function renderLoggerBadge() {
   b.title = LG.state === 'logging' ? 'Logging this run' : LG.state === 'off' ? 'Logging is off' : 'Logging is on: waiting for a run';
 }
 function fmtDur(v) { v = Math.round(v); const hh = Math.floor(v / 3600), m = Math.floor(v % 3600 / 60), sec = v % 60; return (hh ? hh + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0'); }
+const lgSeg = (items, value, onpick, disabled, label) => h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label || null }, items.map(([v, text]) =>
+  h('button', { class: v === value ? 'on' : '', role: 'radio', 'aria-checked': String(v === value), disabled, onclick: () => { if (v !== value) onpick(v); } }, text)));
 
 function renderLogger(force) {
-  const pane = $('#pane-reset-logger');
-  if (!pane) return;
+  if (!loggerVisible()) return;
+  const pane = $('#pane-reset-telemetry');
   // don't redraw under the cursor of a text field the user is typing in
   const ae = document.activeElement;
   if (!force && pane.contains(ae) && ((ae.tagName === 'INPUT' && ae.type === 'text') || ae.tagName === 'SELECT')) return;
   const keep = pane.scrollTop;
-  const head = h('div', { class: 'pane-head' }, h('h2', null, 'Logger'),
-    h('p', { class: 'lead' }, 'Logs every run in Le Mans Ultimate as a MoTeC file (.ld with its .ldx), with the same channel names as the team\'s logs. ',
-      'Laps start exactly where LMU timed them, so MoTeC shows LMU\'s own lap times, restores included.'));
-  if (!LG) { put(pane, head, h('p', { class: 'muted' }, 'Loading…')); return; }
+  const body = telShell();
+  if (!LG) { put(body, h('p', { class: 'muted' }, 'Loading…')); return; }
   const s = LG.settings, on = s.enabled;
   const status = {
     off: ['Logging is off', `Switch it on here, or press ${lgKeyText(s)} while LMU is running.`],
@@ -936,77 +1292,273 @@ function renderLogger(force) {
     ready: ['Ready', 'A run is logged as soon as you drive.' + (LG.frame_rate ? ` LMU sends ${LG.frame_rate} frames a second.` : '')],
     logging: ['Logging', LG.run ? [LG.run.track, LG.run.vehicle, LG.run.session].filter(Boolean).join(' · ') + ` · ${fmtDur(LG.run.duration)} · ${LG.run.laps} lap${LG.run.laps === 1 ? '' : 's'}` : ''],
   }[LG.state] || [LG.state, ''];
-  const seg = (items, value, onpick, disabled) => h('div', { class: 'seg' }, items.map(([v, label]) =>
-    h('button', { class: v === value ? 'on' : '', disabled, onclick: () => { if (v !== value) onpick(v); } }, label)));
-  const folderRow = h('div', { class: 'lg-folder' },
-    h('span', { class: 'lg-path', title: LG.folder }, LG.folder),
-    h('div', { class: 'rs-actions' },
-      ibtn('btn small', 'folder', 'Change…', async () => {
-        const p = await browse({ mode: 'folder', title: 'Choose the folder for the logs', start: LG.folder });
-        if (p) loggerSet({ folder: p });
-      }),
-      s.folder ? h('button', { class: 'btn small', onclick: () => loggerSet({ folder: '' }) }, 'Default') : null,
-      ibtn('btn small', 'external', 'Open', () => api('logger/folder', {}).catch(e => toast(e.message, 'error')))));
-  const nameInput = h('input', { type: 'text', value: s.filename, spellcheck: 'false',
+  const nameInput = h('input', { type: 'text', value: s.filename, spellcheck: 'false', 'aria-label': 'File name',
     onchange: e => loggerSet({ filename: e.target.value }), onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } });
-  const keyInput = h('input', { type: 'text', class: 'lg-key', value: s.key, maxlength: 1, spellcheck: 'false',
+  const keyInput = h('input', { type: 'text', class: 'lg-key', value: s.key, maxlength: 1, spellcheck: 'false', 'aria-label': 'Key',
     onchange: e => { const k = e.target.value.trim().toUpperCase(); if (/^[A-Z0-9]$/.test(k)) loggerSet({ key: k }); else { toast('Use one letter or digit.', 'error'); e.target.value = s.key; } } });
   const groupRow = g => {
     const v = s.groups[g.id] ?? 3;
     const items = g.base ? LG_PREC : [[0, 'Off'], ...LG_PREC];
     return h('div', { class: 'lg-group' + (v ? '' : ' off') },
-      h('div', { class: 'lg-group-name' }, h('b', null, g.id.replace('_', ' ')), h('span', { class: 'muted small' }, g.about)),
-      h('span', { class: 'muted small lg-group-n' }, `${g.channels} ch · ${g.max_rate} Hz`),
-      seg(items, v, nv => loggerSet({ groups: { [g.id]: nv } })));
+      h('div', { class: 'lg-group-name' }, h('b', null, g.id.replace('_', ' ')),
+        h('span', { class: 'muted small' }, g.about + ` · ${g.channels} ch · up to ${g.max_rate} Hz` + (g.custom ? ` · ${g.custom} own rate${g.custom === 1 ? '' : 's'}` : ''))),
+      lgSeg(items, v, nv => loggerSet({ groups: { [g.id]: nv } }), false, g.id.replace('_', ' ')));
   };
+  const logging = LG.state === 'logging';
+  put(body,
+    h('section', { class: 'card status-card ' + (logging ? 'top-bad' : on ? 'top-accent' : '') },
+      h('div', { class: 'status-ic' + (logging ? ' bad' : '') }, ic('rec')),
+      h('div', { class: 'grow' },
+        h('div', { class: 'big', style: { display: 'flex', alignItems: 'center', gap: '10px' } }, status[0],
+          LG.building ? h('span', { class: 'rs-pill wait lg-building' }, 'Writing the log…') : null),
+        h('div', { class: 'muted small' }, status[1]),
+        LG.problem ? h('div', { class: 'small bad' }, LG.problem) : null,
+        LG.note ? h('div', { class: 'muted small' }, LG.note) : null),
+      h('span', { class: 'muted small' }, 'Log telemetry'), swEl(on, v => loggerSet({ enabled: v }), 'Log telemetry')),
+    h('div', { class: 'grid2', style: { marginTop: '12px' } },
+      h('div', { class: 'col' },
+        h('section', { class: 'card' },
+          cardTitle('Recording'),
+          h('div', { class: 'set-rows' },
+            setRow('Data rate', { hint: s.data_rate === 5 ? 'Full: every channel at its full rate (100 Hz, force feedback at 400 Hz).'
+              : 'Channels are logged at different rates, as the team\'s logs do at this setting.',
+              info: 'How often the channels are logged. Normal and Full are the rates of the team\'s logs; High doubles Normal, Low halves it and Minimum is a fifth of it. Channels with their own rate (Channels → Advanced) keep it.',
+              control: lgSeg(LG_RATES, s.data_rate, v => loggerSet({ data_rate: v }), false, 'Data rate') }),
+            setRow('Keep a log when', { info: 'A run is always recorded; it is kept as a MoTeC file only when this happened during it.',
+              control: h('select', { 'aria-label': 'Keep a log when', onchange: e => loggerSet({ capture: parseInt(e.target.value, 10) }) },
+                LG_CAPTURE.map((t, i) => h('option', { value: i, selected: i === s.capture }, t))) }),
+            setRow('Logging on / off key', { hint: `Press ${lgKeyText(s)} while LMU is running.`,
+              control: h('div', { class: 'lg-keyrow' },
+                h('select', { 'aria-label': 'Modifier', onchange: e => loggerSet({ modifier: parseInt(e.target.value, 10) }) },
+                  LG_MODS.map((t, i) => h('option', { value: i, selected: i === s.modifier }, t))),
+                h('span', { class: 'muted' }, '+'), keyInput) }),
+            setRow('Sounds (logging on / off, log written)', { checked: s.sounds, onchange: v => loggerSet({ sounds: v }) }))),
+        h('section', { class: 'card' },
+          cardTitle('Files'),
+          h('div', { class: 'lg-folder' },
+            h('span', { class: 'lg-path', title: LG.folder }, LG.folder),
+            h('div', { class: 'rs-actions' },
+              ibtn('btn small', 'folder', 'Change…', async () => {
+                const p = await browse({ mode: 'folder', title: 'Choose the folder for the logs', start: LG.folder });
+                if (p) loggerSet({ folder: p });
+              }),
+              s.folder ? h('button', { class: 'btn small', onclick: () => loggerSet({ folder: '' }) }, 'Default') : null,
+              ibtn('btn small', 'external', 'Open', () => api('logger/folder', {}).catch(e => toast(e.message, 'error'))))),
+          h('div', { class: 'lg-field', style: { marginTop: '14px' } }, h('span', null, 'File name'), nameInput,
+            h('p', { class: 'hint' }, 'Tokens: <date> <time> <track> <session> <vehicle> <driver>')),
+          h('div', { class: 'set-rows' },
+            setRow('A subfolder per car class', { checked: s.class_subfolder, onchange: v => loggerSet({ class_subfolder: v }) }),
+            setRow('A subfolder per track', { checked: s.track_subfolder, onchange: v => loggerSet({ track_subfolder: v }) }),
+            setRow('Log time in local time', { hint: 'Otherwise UTC.', checked: s.local_time, onchange: v => loggerSet({ local_time: v }) })))),
+      h('div', { class: 'col' },
+        h('section', { class: 'card lg-channels', style: { margin: 0 } },
+          cardTitle('Channels', h('div', { style: { display: 'flex', gap: '8px' } },
+            h('button', { class: 'btn small', onclick: () => loggerSet({ groups: Object.fromEntries(LG.groups.map(g => [g.id, 3])) }) }, 'All on, high range'),
+            h('button', { class: 'btn small primary', onclick: () => setTelTab('channels') }, 'Advanced…'))),
+          h('p', { class: 'hint', style: { marginTop: 0 } }, 'Base channels are always logged; the extra channels can be switched off. Normal keeps files small, Precise and ',
+            'High range keep more detail (bigger files). Advanced sets the rate of each channel.'),
+          h('div', { class: 'lg-groups' },
+            h('div', { class: 'lg-sub' }, 'Base channels'), LG.groups.filter(g => g.base).map(groupRow),
+            h('div', { class: 'lg-sub' }, 'Extra channels'), LG.groups.filter(g => !g.base).map(groupRow))),
+        h('section', { class: 'card tel-results', style: { margin: 0 } },
+          cardTitle('Logs of this session'),
+          LG.recent.length ? LG.recent.map(r => h('div', { class: 'tel-res' },
+            h('div', { class: 'tel-res-head' }, h('b', { title: r.path }, r.name), h('span', { class: 'muted small' }, fmtBytes(r.bytes))),
+            h('p', { class: 'tel-sum' }, [r.track, r.vehicle, r.session].filter(Boolean).join(' · ') + ` · ${fmtDur(r.duration)} · ${r.laps} lap${r.laps === 1 ? '' : 's'}`
+              + (r.fastest ? ` · fastest ${r.fastest}` : '') + ` · ${r.channels} channels`),
+            h('div', { class: 'tel-res-foot' }, h('span', { class: 'muted small' }, r.start),
+              ibtn('btn small', 'folder', 'Show in folder', () => api('telemetry/reveal', { path: r.path }).catch(e => toast(e.message, 'error'))))))
+            : h('p', { class: 'hint' }, 'No logs yet since the app started. They are saved in the folder on the left.')))));
+  pane.scrollTop = keep;
+}
+
+/* ---------- Logger → Advanced: the rate of every channel (v0.20.0) */
+const CH = { data: null, loading: false, q: '', group: '', changed: false };
+async function channelsLoad() {
+  CH.loading = true;
+  try { CH.data = await api('logger/channels'); } catch (e) { toast(e.message, 'error'); }
+  CH.loading = false;
+  if (UI.tab === 'reset-telemetry' && UI.telTab === 'channels') renderChannels();
+}
+async function channelSet(patch) {
+  try { LG = await api('logger/settings', patch); } catch (e) { toast(e.message, 'error'); }
+  renderLoggerBadge();
+  await channelsLoad();
+}
+function renderChannels() {
+  if (UI.tab !== 'reset-telemetry' || UI.telTab !== 'channels') return;
+  const body = telShell();
+  if (!CH.data) { put(body, h('p', { class: 'muted' }, 'Loading the channels…')); if (!CH.loading) channelsLoad(); return; }
+  const D = CH.data;
+  const groups = [...new Set(D.channels.map(c => c.group))];
+  const tbody = h('tbody');
+  const custom = D.channels.filter(c => c.custom != null).length;
+  const draw = () => {
+    const q = CH.q.trim().toLowerCase();
+    const list = D.channels.filter(c => (!q || c.name.toLowerCase().includes(q)) && (!CH.group || c.group === CH.group) && (!CH.changed || c.custom != null));
+    const rows = [];
+    let last = null;
+    for (const c of list) {
+      if (c.group !== last) { last = c.group; rows.push(h('tr', { class: 'grp' }, h('td', { colspan: 5 }, c.group.replace('_', ' ') + (c.base ? ' · base' : ' · extra') + (c.group_on ? '' : ' · switched off')))); }
+      let cell;
+      if (c.fixed) cell = h('span', { class: 'dim' }, c.rate + ' Hz (fixed)');
+      else {
+        const opts = [h('option', { value: '', selected: c.custom == null }, 'Data rate (' + c.auto + ' Hz)')];
+        if (!c.base) opts.push(h('option', { value: '0', selected: c.custom === 0 }, 'Off'));
+        (c.ffb ? D.ffb_rates : D.rates).forEach(r => opts.push(h('option', { value: String(r), selected: c.custom === r }, r + ' Hz')));
+        cell = h('select', { class: c.custom != null ? 'custom' : '', disabled: !c.group_on, 'aria-label': 'Rate of ' + c.name,
+          onchange: e => channelSet({ channel_rates: { [c.name]: e.target.value === '' ? null : parseInt(e.target.value, 10) } }) }, opts);
+      }
+      rows.push(h('tr', null, h('td', null, c.name), h('td', { class: 'dim' }, c.unit || ''), h('td', { class: 'dim' }, c.normal + ' Hz'), h('td', { class: 'dim' }, c.full + ' Hz'), h('td', null, cell)));
+    }
+    put(tbody, rows.length ? rows : h('tr', null, h('td', { colspan: 5, class: 'dim' }, 'No channel matches.')));
+  };
+  const search = h('input', { type: 'search', placeholder: 'Find a channel', value: CH.q, 'aria-label': 'Find a channel', oninput: e => { CH.q = e.target.value; draw(); } });
+  put(body,
+    h('div', { class: 'rs-head', style: { marginBottom: '10px' } },
+      h('div', null,
+        h('a', { href: '#', onclick: e => { e.preventDefault(); setTelTab('logger'); } }, '← Logger'),
+        h('div', { class: 'hero-title' }, 'Channel rates'),
+        h('div', { class: 'hero-sub' }, 'How often each channel is logged. Channels on “Data rate” follow the Recording setting (now ' + LG_RATES[D.data_rate - 1][1] + '). ',
+          'A change is used from the next run on.')),
+      h('div', { class: 'page-actions' }, h('button', { class: 'btn', disabled: !custom, onclick: () => channelSet({ channel_rates_reset: true }) }, ic('undo'), 'Reset all to data rate'))),
+    h('section', { class: 'card', style: { maxWidth: '1280px' } },
+      h('div', { class: 'ch-tools' }, search,
+        h('select', { 'aria-label': 'Group', onchange: e => { CH.group = e.target.value; draw(); } },
+          h('option', { value: '' }, 'All groups'), groups.map(g => h('option', { value: g, selected: CH.group === g }, g.replace('_', ' ')))),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: CH.changed, onchange: e => { CH.changed = e.target.checked; draw(); } }), 'Only own rates (' + custom + ')'),
+        h('span', { class: 'muted small' }, 'About ', h('b', null, D.mb_per_hour + ' MB'), ' per hour of driving'))),
+    h('section', { class: 'card', style: { maxWidth: '1280px', marginTop: '12px', padding: '6px 8px 12px' } },
+      h('table', { class: 'ch-table' },
+        h('thead', null, h('tr', null, h('th', null, 'Channel'), h('th', null, 'Unit'), h('th', null, 'Normal'), h('th', null, 'Full'), h('th', null, 'Logged at'))),
+        tbody),
+      h('p', { class: 'hint', style: { padding: '0 10px' } }, 'Force feedback can go up to 400 Hz, the other channels up to 100 Hz (LMU\'s frame rate). Base channels can\'t be switched off; ',
+        'a channel of a switched-off group isn\'t logged.')));
+  draw();
+}
+
+/* ------------------------------------------------------------------ v0.20.0: Balance of Performance
+   The BoP of every track (Hypercar and LMGT3) from LMU's official BoP document, kept up to date from the repository.
+   The page opens on the track and class LMU is on and marks your car; any track can be picked. */
+const BOP = { data: null, source: '', car: null, loading: false, at: 0, track: null, cls: null, manual: false, sort: null, error: null, checking: false, checked: null };
+const BOP_COLS = {
+  hypercar: [['weight', 'Min. weight', 'kg'], ['power1', 'Power stage 1', 'kW'], ['stage1_end', 'Stage 1 end', 'km/h'], ['stage2_start', 'Stage 2 start', 'km/h'],
+    ['power2', 'Power stage 2', 'kW'], ['deploy_speed', 'Deploy speed', 'km/h'], ['stint_energy', 'Stint energy', 'MJ'], ['docking', 'Docking', 's']],
+  lmgt3: [['weight', 'Min. weight', 'kg'], ['power1', 'Power stage 1', '%'], ['stage1_end', 'Stage 1 end', 'km/h'], ['stage2_start', 'Stage 2 start', 'km/h'],
+    ['power2', 'Power stage 2', '%'], ['stint_energy', 'Stint energy', 'MJ'], ['wing_min', 'Rear wing min.', 'deg'], ['wing_max', 'Rear wing max.', 'deg'], ['ride_height', 'Min. ride height', 'mm']],
+};
+// a change that makes the car slower (red) or faster (green), as the document colours them
+const BOP_WORSE_UP = new Set(['weight', 'ride_height', 'docking']), BOP_WORSE_DOWN = new Set(['power1', 'power2', 'stint_energy']);
+async function bopLoad(check) {
+  if (BOP.loading) return;
+  BOP.loading = true;
+  try {
+    const r = await api('bop', { check: !!check });
+    BOP.data = r.data; BOP.source = r.source; BOP.car = r.car; BOP.error = r.error; BOP.checking = r.checking; BOP.checked = r.checked; BOP.at = Date.now();
+  } catch (e) { BOP.error = e.message; }
+  BOP.loading = false;
+  if (UI.tab === 'reset-bop') renderBop();
+}
+const bopNorm = t => ' ' + String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9.]+/g, ' ') + ' ';
+/* rules: every group must have one of its words in the text (whole words); the score is the number of groups */
+function bopScore(rules, text) {
+  const t = bopNorm(text);
+  for (const g of rules || []) if (!g.some(k => t.includes(bopNorm(k)))) return 0;
+  return (rules || []).length;
+}
+function bopBest(items, text) {
+  let best = null, score = 0, tie = false;
+  for (const it of items) { const s = bopScore(it.match, text); if (s > score) { best = it; score = s; tie = false; } else if (s && s === score) tie = true; }
+  return tie ? null : best;
+}
+/* the track, class and car LMU is on, as rows of the tables (null where they can't be told) */
+function bopLive() {
+  const D = BOP.data, car = BOP.car;
+  if (!D || !car) return {};
+  const track = car.track ? bopBest(D.tracks, car.track) : null;
+  const cc = String(car.class || '').toLowerCase();
+  const cls = /hyper/.test(cc) ? 'hypercar' : /gt3/.test(cc) ? 'lmgt3' : null;
+  let model = null;
+  const t0 = track || D.tracks[0];
+  if (cls) { const m = bopBest(t0[cls], car.vehicle + ' ' + car.class); model = m && m.model; }
+  else {      // no class: only when exactly one car of both classes fits
+    const hm = bopBest(t0.hypercar, car.vehicle), gm = bopBest(t0.lmgt3, car.vehicle);
+    if (hm && !gm) model = hm.model; else if (gm && !hm) model = gm.model;
+  }
+  const mcls = cls || (model ? (t0.hypercar.some(c => c.model === model) ? 'hypercar' : 'lmgt3') : null);
+  return { track: track && track.track, cls: mcls, model, live: !!car.live };
+}
+const bopVal = (v, key) => v == null ? '–' : ['docking', 'wing_min', 'wing_max'].includes(key) && Number.isInteger(v) ? v.toFixed(1) : String(v);
+function bopChg(key, d) {
+  if (d == null) return null;
+  const cls = BOP_WORSE_UP.has(key) ? (d > 0 ? 'worse' : 'better') : BOP_WORSE_DOWN.has(key) ? (d < 0 ? 'worse' : 'better') : 'same';
+  return h('span', { class: 'chg ' + cls, title: 'Changed by ' + (d > 0 ? '+' : '') + d + ' in this BoP' }, (d > 0 ? '+' : '') + d);
+}
+function renderBop() {
+  const pane = $('#pane-reset-bop');
+  if (!pane) return;
+  if (document.activeElement && document.activeElement.id === 'bopTrack') return;     // the track list is open
+  const keep = pane.scrollTop;
+  const D = BOP.data;
+  const refresh = h('button', { class: 'btn', disabled: BOP.checking, onclick: () => bopLoad(true) }, ic('refresh'), BOP.checking ? 'Checking…' : 'Check for a newer BoP');
+  const head = pageHead('Balance of Performance', 'What LMU\'s BoP gives each car on each track: minimum weight, power and energy. From LMU\'s official BoP document.', refresh);
+  if (!D) { put(pane, head, h('div', { class: 'empty' }, h('b', null, BOP.error ? 'The BoP could not be loaded' : 'Loading the BoP…'), BOP.error ? h('span', null, BOP.error) : null)); return; }
+  const live = bopLive();
+  if (!BOP.manual || !BOP.track) { BOP.track = live.track || BOP.track || D.tracks[0].track; BOP.cls = live.cls || BOP.cls || 'hypercar'; }
+  const T = D.tracks.find(t => t.track === BOP.track) || D.tracks[0];
+  const cls = BOP.cls === 'lmgt3' ? 'lmgt3' : 'hypercar';
+  const cols = BOP_COLS[cls];
+  const mine = live.model && cls === live.cls ? live.model : null;      // the same car on every track
+  let rows = T[cls].slice();
+  if (BOP.sort) {
+    const { key, dir } = BOP.sort;
+    rows.sort((a, b) => key === 'car' ? dir * (a.manufacturer + a.model).localeCompare(b.manufacturer + b.model)
+      : dir * ((a[key] ?? -Infinity) - (b[key] ?? -Infinity)));
+  }
+  const sortBy = key => { BOP.sort = BOP.sort && BOP.sort.key === key ? (BOP.sort.dir === 1 ? { key, dir: -1 } : null) : { key, dir: key === 'car' ? 1 : -1 }; renderBop(); };
+  const myRow = mine ? T[cls].find(c => c.model === mine) : null;
+  const following = !BOP.manual && !!live.track;
+  const dateText = D.date ? new Date(D.date + 'T12:00:00Z').toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   put(pane, head,
-    h('section', { class: 'card ov-main' + (LG.state === 'logging' ? ' on' : '') },
-      h('div', { class: 'ov-main-text' },
-        h('b', null, status[0], LG.building ? h('span', { class: 'rs-pill wait lg-building' }, 'Writing the log…') : null),
-        h('span', { class: 'muted small' }, status[1]),
-        LG.problem ? h('span', { class: 'small bad' }, LG.problem) : null,
-        LG.note ? h('span', { class: 'muted small' }, LG.note) : null),
-      rsSwitch(on, v => loggerSet({ enabled: v }), 'Log telemetry')),
-    h('div', { class: 'rs-grid two' },
+    h('div', { class: 'stack' },
+      h('div', { class: 'bop-info', style: { margin: '-6px 2px 0' } },
+        h('span', null, 'BoP ', h('b', null, D.bop_version || '?'), dateText ? ' · ' + dateText : ''),
+        h('span', null, BOP.source === 'downloaded' ? 'Updated from GitHub' : 'The BoP that came with this app version'),
+        BOP.error ? h('span', { class: 'bad' }, BOP.error) : null),
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Recording')),
-        h('div', { class: 'lg-field' }, h('span', null, 'Data rate'), seg(LG_RATES, s.data_rate, v => loggerSet({ data_rate: v })),
-          h('p', { class: 'hint' }, s.data_rate === 5 ? 'Full: every channel at its full rate (100 Hz, force feedback at 400 Hz).'
-            : 'Channels are logged at different rates, as the team\'s logs do at this setting. Full logs every channel at its full rate.')),
-        h('div', { class: 'lg-field' }, h('span', null, 'Keep a log when'),
-          h('select', { onchange: e => loggerSet({ capture: parseInt(e.target.value, 10) }) },
-            LG_CAPTURE.map((t, i) => h('option', { value: i, selected: i === s.capture }, t)))),
-        h('div', { class: 'lg-field' }, h('span', null, 'Logging on / off key'),
-          h('div', { class: 'lg-keyrow' },
-            h('select', { onchange: e => loggerSet({ modifier: parseInt(e.target.value, 10) }) },
-              LG_MODS.map((t, i) => h('option', { value: i, selected: i === s.modifier }, t))),
-            h('span', { class: 'muted' }, '+'), keyInput),
-          h('p', { class: 'hint' }, `Press ${lgKeyText(s)} while LMU is running to switch logging on or off.`)),
-        rsSwitch(s.sounds, v => loggerSet({ sounds: v }), 'Sounds (logging on / off, log written)')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Files')),
-        h('div', { class: 'lg-field' }, h('span', null, 'Folder'), folderRow),
-        rsSwitch(s.class_subfolder, v => loggerSet({ class_subfolder: v }), 'A subfolder per car class'),
-        rsSwitch(s.track_subfolder, v => loggerSet({ track_subfolder: v }), 'A subfolder per track'),
-        h('div', { class: 'lg-field' }, h('span', null, 'File name'), nameInput,
-          h('p', { class: 'hint' }, 'Tokens: <date> <time> <track> <session> <vehicle> <driver>')),
-        rsSwitch(s.local_time, v => loggerSet({ local_time: v }), 'Log time in local time (otherwise UTC)'))),
-    h('section', { class: 'card lg-channels' },
-      h('div', { class: 'card-title' }, h('span', null, 'Channels'),
-        h('button', { class: 'btn small', onclick: () => loggerSet({ groups: Object.fromEntries(LG.groups.map(g => [g.id, 3])) }) }, 'All on, high range')),
-      h('p', { class: 'hint' }, 'Base channels are always logged; the extra channels can be switched off. Normal keeps files small, Precise and High range ',
-        'keep more detail (bigger files).'),
-      h('div', { class: 'lg-sub' }, 'Base channels'), LG.groups.filter(g => g.base).map(groupRow),
-      h('div', { class: 'lg-sub' }, 'Extra channels'), LG.groups.filter(g => !g.base).map(groupRow)),
-    h('section', { class: 'card tel-results' },
-      h('div', { class: 'card-title' }, h('span', null, 'Logs of this session')),
-      LG.recent.length ? LG.recent.map(r => h('div', { class: 'tel-res' },
-        h('div', { class: 'tel-res-head' }, h('b', { title: r.path }, r.name), h('span', { class: 'muted small' }, fmtBytes(r.bytes))),
-        h('p', { class: 'tel-sum' }, [r.track, r.vehicle, r.session].filter(Boolean).join(' · ') + ` · ${fmtDur(r.duration)} · ${r.laps} lap${r.laps === 1 ? '' : 's'}`
-          + (r.fastest ? ` · fastest ${r.fastest}` : '') + ` · ${r.channels} channels`),
-        h('div', { class: 'tel-res-foot' }, h('span', { class: 'muted small' }, r.start),
-          ibtn('btn small', 'folder', 'Show in folder', () => api('telemetry/reveal', { path: r.path }).catch(e => toast(e.message, 'error'))))))
-        : h('p', { class: 'hint' }, 'No logs yet since the app started. They are saved in the folder above.')));
+        h('div', { class: 'bop-bar' },
+          h('label', null, 'Track',
+            h('select', { id: 'bopTrack', onchange: e => { BOP.track = e.target.value; BOP.manual = true; e.target.blur(); renderBop(); } },
+              D.tracks.map(t => h('option', { value: t.track, selected: t.track === T.track }, t.track + (t.track === live.track ? '  (you are here)' : '') + (t.new_track ? '  · new' : ''))))),
+          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Class' },
+            [['hypercar', 'Hypercar'], ['lmgt3', 'LMGT3']].map(([k, l]) => h('button', { class: cls === k ? 'on' : '', role: 'radio', 'aria-checked': String(cls === k),
+              onclick: () => { if (cls !== k) { BOP.cls = k; BOP.manual = true; renderBop(); } } }, l))),
+          following ? h('span', { class: 'bop-follow' }, live.live ? 'Following the game' : 'Last track you drove')
+            : live.track ? h('button', { class: 'btn small', onclick: () => { BOP.manual = false; renderBop(); } }, ic('undo'), 'Back to my track')
+            : h('span', { class: 'bop-follow off' }, 'Drive in LMU and the page follows your track and car')),
+        T.layouts.length || T.tyres || T.ambient_correction != null ? h('div', { class: 'bop-info', style: { marginTop: '12px' } },
+          T.layouts.length ? h('span', null, 'Layouts: ', h('b', null, T.layouts.join(', '))) : null,
+          T.tyres ? h('span', null, 'Dry tyres: ', h('b', null, T.tyres.join(', '))) : null,
+          cls === 'hypercar' && T.ambient_correction != null ? h('span', null, 'Ambient correction factor: ', h('b', null, String(T.ambient_correction))) : null) : null),
+      myRow ? h('section', { class: 'card top-accent' },
+        h('div', { class: 'bop-mine' },
+          h('div', { class: 'car' }, h('span', null, 'Your car'), h('b', null, myRow.manufacturer + ' ' + myRow.model), h('span', null, T.track)),
+          [['weight', 'Min. weight', 'kg'], ['power1', 'Power stage 1', cls === 'hypercar' ? 'kW' : '%'], ['power2', 'Power stage 2', cls === 'hypercar' ? 'kW' : '%'], ['stint_energy', 'Stint energy', 'MJ']]
+            .map(([k, l, u]) => h('div', { class: 'bop-num' }, h('span', null, l), h('b', null, bopVal(myRow[k], k)), h('small', null, u), bopChg(k, (myRow.changes || {})[k]))))) : null,
+      h('section', { class: 'card', style: { padding: '8px 10px 12px' } },
+        h('div', { class: 'bop-wrap' },
+          h('table', { class: 'bop-table' },
+            h('thead', null, h('tr', null,
+              h('th', { class: BOP.sort && BOP.sort.key === 'car' ? 'sorted' : '', onclick: () => sortBy('car'), scope: 'col' }, 'Car'),
+              cols.map(([k, l, u]) => h('th', { class: BOP.sort && BOP.sort.key === k ? 'sorted' : '', onclick: () => sortBy(k), scope: 'col', title: 'Sort by ' + l },
+                l + (BOP.sort && BOP.sort.key === k ? (BOP.sort.dir === 1 ? ' ↑' : ' ↓') : ''), h('small', null, u))))),
+            h('tbody', null, rows.map(c => h('tr', { class: c.model === mine ? 'mine' : '' },
+              h('td', null, h('b', null, c.manufacturer), h('span', { class: 'm' }, c.model)),
+              cols.map(([k]) => h('td', null, bopVal(c[k], k), bopChg(k, (c.changes || {})[k])))))))),
+        h('p', { class: 'hint', style: { padding: '0 10px' } },
+          'Minimum weight includes the driver (82 kg). ', cls === 'hypercar' ? 'Power is the maximum at Nmax including the ambient correction factor; ' : 'Power is the maximum allowed power; ',
+          'between the two power stages it is interpolated in a straight line. Changes from the previous BoP are marked in red (slower) and green (faster). ',
+          'Click a column to sort.'))));
   pane.scrollTop = keep;
 }
 
@@ -1037,8 +1589,8 @@ function wireDrop() {
   });
 }
 
-/* one sound of Active Reset: default tone or an imported file */
-function soundRow(which, title) {
+/* one sound of Active Reset (v0.20.0: a tile) - the default tone or an imported file, its volume, play and choose */
+function soundTile(which, title, dot) {
   const custom = (RS.settings.custom_sounds || {})[which];
   const play = () => api('reset/sound-test', { name: which }).catch(e => toast(e.message, 'error'));
   const choose = async () => {
@@ -1049,8 +1601,7 @@ function soundRow(which, title) {
   };
   const vol = ((RS.settings.sound_volume || {})[which]) ?? 100;
   const label = h('b', { class: 'snd-pct' }, vol + '%');
-  const slider = h('input', { type: 'range', class: 'snd-range', min: 0, max: 150, step: 5, value: vol,
-    title: 'Volume of this sound (100% = as recorded)',
+  const slider = h('input', { type: 'range', class: 'snd-range', min: 0, max: 150, step: 5, value: vol, 'aria-label': 'Volume of “' + title + '”',
     oninput: e => { label.textContent = e.target.value + '%'; },
     onchange: async e => {
       const volume = parseInt(e.target.value, 10);
@@ -1058,68 +1609,72 @@ function soundRow(which, title) {
       const r = await resetApi('reset/sound-volume', { name: which, volume });
       if (r && volume > 0) play();
     } });
-  return h('div', { class: 'rs-bind snd-row' },
-    h('div', null, h('b', null, title)),
-    custom ? h('span', { class: 'rs-key wide', title: custom }, custom) : h('span', { class: 'muted' }, 'Default tone'),
+  return h('div', { class: 'snd-tile', style: { '--dot': dot } },
+    h('div', { class: 'snd-tile-head' }, title),
+    h('div', { class: 'snd-file', title: custom || '' }, custom || 'Default tone'),
+    h('label', { class: 'snd-vol' }, slider, label),
     h('div', { class: 'rs-bind-btns' },
-      h('button', { class: 'btn small', title: 'Play this sound', onclick: play }, ic('play'), 'Play'),
-      h('button', { class: 'btn small', onclick: choose }, custom ? 'Change' : 'Choose file…'),
-      custom ? h('button', { class: 'btn small danger', title: 'Back to the default tone', onclick: () => resetApi('reset/sound-clear', { name: which }) }, ic('x')) : null),
-    h('label', { class: 'snd-vol' }, h('span', { class: 'muted small' }, 'Volume'), slider, label));
+      h('button', { class: 'btn small', onclick: play }, ic('play'), 'Play'),
+      h('button', { class: 'btn small', onclick: choose }, custom ? 'Change…' : 'Choose…'),
+      custom ? h('button', { class: 'btn small danger', title: 'Back to the default tone', 'aria-label': 'Back to the default tone', onclick: () => resetApi('reset/sound-clear', { name: which }) }, ic('x')) : null));
 }
 
 function renderResetSetup() {
-  const s = RS.settings, rt = RS.runtime;
+  const s = RS.settings, rt = RS.runtime, st = RS.status || {};
+  const engineLine = st.engine === 'sector' ? h('div', { class: 'ok-line' }, 'The exact restore supports this LMU version')
+    : st.engine === 'basic' ? h('div', { class: 'ok-line warn' }, 'This LMU version gets the position restore until an app update adds the exact restore')
+    : null;
   put($('#pane-reset-setup'),
-    h('div', { class: 'pane-head' }, h('h2', null, 'Setup'),
-      h('p', { class: 'lead' }, 'Where Le Mans Ultimate is installed, and the reset module that runs inside the game.')),
-    h('div', { class: 'rs-grid two' },
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Le Mans Ultimate folder'),
-          h('span', { class: 'rs-pill ' + (s.lmu_folder_ok ? 'ok' : 'warn') }, s.lmu_folder_ok ? 'Found' : 'Not found')),
-        h('div', { class: 'rs-path' }, s.lmu_folder || 'No folder chosen yet.'),
-        h('div', { class: 'rs-actions' },
-          h('button', { class: 'btn small', onclick: () => resetApi('reset/detect', {}) }, ic('search'), 'Find automatically'),
-          h('button', { class: 'btn small', onclick: () => chooseLmuFolder() }, ic('folder'), 'Choose folder…')),
-        h('p', { class: 'hint' }, 'In Steam: right-click LMU → Manage → Browse local files shows this folder.')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Reset module'), h('span', { class: 'rs-pill ' + (rt.ok ? 'ok' : 'bad') }, rt.ok ? 'Ready' : 'Missing')),
-        h('div', { class: 'rs-kv' }, h('span', null, 'Version'), h('b', null, 'v' + rt.revision)),
-        h('div', { class: 'rs-kv' }, h('span', null, 'Exact restore for'), h('b', null, rt.build)),
-        h('div', { class: 'rs-kv' }, h('span', null, 'Other LMU versions'), h('b', null, 'position restore')),
-        rt.problem ? h('p', { class: 'hint bad' }, rt.problem) : null,
-        h('div', { class: 'rs-actions' },
-          h('button', { class: 'btn small', onclick: () => api('reset/logs', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Open reset logs'),
-          supportButton('small'),
-          h('button', { class: 'btn small', disabled: RS.listener, onclick: () => resetApi('reset/reconnect', {}) }, ic('refresh'), 'Reconnect')),
-        h('p', { class: 'hint' }, 'After an LMU update the exact restore may not support the new version yet. Active Reset then uses the position restore ',
-          'until an app update adds it - it never connects the exact restore to a version it wasn\'t made for.')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Sessions & window')),
-        rsSwitch(!!s.all_sessions, on => resetApi('reset/all-sessions', { on }), 'Also in offline Qualifying, Warm-up and Race (not only Practice)'),
-        h('p', { class: 'hint' }, 'Only ', h('b', null, 'your own car'), ' is saved and restored. AI cars keep driving and the timing keeps running, so a restore ',
-          'in a race changes your gaps and can make the lap or sector times look odd. During a formation lap, full-course yellow or after the ',
-          'finish, saving and restoring pause; changing to another session clears the checkpoint.'),
-        rsSwitch(s.tray !== false, on => resetApi('reset/tray', { on }), 'Minimize to the system tray'),
-        h('p', { class: 'hint' }, 'The window then disappears from the taskbar and Active Reset keeps running (keys and wheel buttons too). ',
-          'Double-click the Active Reset icon next to the clock to open it again; right-click it to exit.')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Safety')),
-        h('ul', { class: 'rs-list' },
-          ['Offline only: it refuses to run while Easy Anti-Cheat is loaded.',
-           s.all_sessions ? 'Only in an offline session (Practice, Qualifying, Warm-up or Race) while you drive.' : 'Only in an offline Practice session while you drive.',
-           'The exact restore only on the LMU versions it was made for; other versions get the position restore, which refuses when it can\'t recognise the version.',
-           'Disconnects cleanly before the app closes, never in the middle of a restore.'].map(t => h('li', null, h('span', { class: 'rs-ic' }, ic('check')), h('div', null, h('span', null, t)))))),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Credits')),
-        h('p', null, 'Exact restore: the reset module and listener of ', h('b', null, 'Sector'), ' by illandiii (MIT licence). Position restore: the reset ',
-          'engine of ', h('b', null, 'Inactive Reset'), ' by Kyraws (MIT licence). The changes made for this app are listed next to their licences. Thank you both!'),
-        h('p', { class: 'muted small' }, 'Licence texts: About → Licences, and the reset-runtime and basic-reset folders next to the program.'))));
-  stackCols($('#pane-reset-setup .rs-grid.two'), [0, 2, 4]);
+    pageHead('Setup', 'Where Le Mans Ultimate is installed, and the reset module that runs inside the game.'),
+    h('div', { class: 'grid2' },
+      h('div', { class: 'col' },
+        h('section', { class: 'card' },
+          cardTitle('Le Mans Ultimate folder', h('span', { class: 'rs-pill ' + (s.lmu_folder_ok ? 'ok' : 'warn') }, s.lmu_folder_ok ? 'Found' : 'Not found')),
+          h('div', { class: 'rs-path' }, s.lmu_folder || 'No folder chosen yet.'),
+          h('div', { class: 'rs-actions' },
+            h('button', { class: 'btn small', onclick: () => resetApi('reset/detect', {}) }, ic('search'), 'Find automatically'),
+            h('button', { class: 'btn small', onclick: () => chooseLmuFolder() }, ic('folder'), 'Choose folder…')),
+          h('p', { class: 'hint' }, 'In Steam: right-click LMU → Manage → Browse local files shows this folder.')),
+        h('section', { class: 'card' },
+          cardTitle('Reset module', h('span', { class: 'rs-pill ' + (rt.ok ? 'ok' : 'bad') }, rt.ok ? 'Ready' : 'Missing')),
+          h('div', { class: 'tiles' },
+            h('div', { class: 'tile' }, h('span', null, 'Reset module'), h('b', null, 'v' + rt.revision)),
+            h('div', { class: 'tile' }, h('span', null, 'LMU version'), h('b', { title: rt.lmu_version || '' }, rt.lmu_version ? rt.lmu_version.replace(/^LMU\s+/i, '') : st.engine === 'basic' ? 'not supported yet' : '–')),
+            h('div', { class: 'tile' }, h('span', null, 'Steam build'), h('b', null, rt.steam_build || '–'))),
+          engineLine,
+          rt.problem ? h('p', { class: 'hint bad' }, rt.problem) : null,
+          h('div', { class: 'rs-actions' },
+            h('button', { class: 'btn small', onclick: () => api('reset/logs', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Open reset logs'),
+            supportButton('small'),
+            h('button', { class: 'btn small', disabled: RS.listener, onclick: () => resetApi('reset/reconnect', {}) }, ic('refresh'), 'Reconnect')),
+          h('p', { class: 'hint' }, 'After an LMU update the exact restore may not support the new version yet. Active Reset then uses the position restore ',
+            'until an app update adds it - it never connects the exact restore to a version it wasn\'t made for.')),
+        h('section', { class: 'card' },
+          cardTitle('Credits'),
+          h('p', { style: { margin: 0, lineHeight: 1.55 } }, 'Exact restore: the reset module and listener of ', h('b', null, 'Sector'), ' by illandiii (MIT licence). Position restore: the reset ',
+            'engine of ', h('b', null, 'Inactive Reset'), ' by Kyraws (MIT licence). The changes made for this app are listed next to their licences. Thank you both!'),
+          h('p', { class: 'muted small' }, 'Licence texts: About → Licences, and the reset-runtime and basic-reset folders next to the program.'))),
+      h('div', { class: 'col' },
+        h('section', { class: 'card' },
+          cardTitle('Sessions & window'),
+          h('div', { class: 'set-rows' },
+            setRow('Also in offline Qualifying, Warm-up and Race', { hint: 'Not only Practice. Only your own car is saved and restored.',
+              info: 'Only your own car is saved and restored. AI cars keep driving and the timing keeps running, so a restore in a race changes your gaps and can make the lap or sector times look odd. During a formation lap, full-course yellow or after the finish, saving and restoring pause; changing to another session clears the checkpoint.',
+              checked: !!s.all_sessions, onchange: on => resetApi('reset/all-sessions', { on }) }),
+            setRow('Minimize to the system tray', { hint: 'Keys and wheel buttons keep working.',
+              info: 'The window then disappears from the taskbar and Active Reset keeps running (keys and wheel buttons too). Double-click the Active Reset icon next to the clock to open it again; right-click it to exit.',
+              checked: s.tray !== false, onchange: on => resetApi('reset/tray', { on }) }))),
+        h('section', { class: 'card' },
+          cardTitle('Safety'),
+          h('ul', { class: 'rs-list' },
+            ['Offline only: it refuses to run while Easy Anti-Cheat is loaded.',
+             s.all_sessions ? 'Only in an offline session (Practice, Qualifying, Warm-up or Race) while you drive.' : 'Only in an offline Practice session while you drive.',
+             'The exact restore only on the LMU versions it was made for; other versions get the position restore, which refuses when it can\'t recognise the version.',
+             'Disconnects cleanly before the app closes, never in the middle of a restore.'].map(t => h('li', null, h('span', { class: 'rs-ic' }, ic('check')), h('div', null, h('span', null, t)))))))));
 }
 
 /* ------------------------------------------------------------------ saved checkpoints (kept on disk, v0.10.1) */
-const SV = { data: null, t: 0, loading: false, busy: null };
+const SV = { data: null, t: 0, loading: false, busy: null, track: null };
 async function savedLoad() {
   SV.loading = true;
   try { SV.data = await api('reset/saved', {}); } catch (e) { /* the next render retries */ }
@@ -1140,52 +1695,66 @@ const fmtSavedDate = s => s ? new Date(s * 1000).toLocaleString([], { day: 'nume
 function renderResetSaved() {
   const pane = $('#pane-reset-saved');
   if (!pane || !RS) return;
-  if (document.activeElement && document.activeElement.id === 'svName') return;      // don't disturb typing
+  const ae = document.activeElement;
+  if (ae && (ae.id === 'svName' || ae.id === 'svTrack')) return;      // don't disturb typing or an open track list
   if (!SV.loading && Date.now() - SV.t > 3000) savedLoad();
   const D = SV.data || { list: [], can_keep: false };
   const st = RS.status || {}, game = RS.game || {};
   const driving = !!st.engine && game.running && !game.eac && ['active', 'paused'].includes(rsPhase());
-  const here = D.list.filter(r => r.this_track), elsewhere = D.list.filter(r => !r.this_track);
-  const nameInput = h('input', { type: 'text', id: 'svName', maxlength: 80, placeholder: 'e.g. Turn 1 braking', disabled: !D.can_keep });
+  // v0.20.0: one list, with a track to choose (how many checkpoints each track has is in the list)
+  const trackOf = r => r.this_track ? (D.track || r.track || 'This track') : (r.track || 'Unknown track');
+  const counts = new Map();
+  if (D.track) counts.set(D.track, 0);
+  D.list.forEach(r => counts.set(trackOf(r), (counts.get(trackOf(r)) || 0) + 1));
+  const tracks = [...counts.keys()].sort((a, b) => (a === D.track ? -1 : b === D.track ? 1 : a.localeCompare(b)));
+  if (!SV.track || !counts.has(SV.track)) SV.track = D.track && counts.has(D.track) ? D.track : tracks[0] || null;
+  const shown = D.list.filter(r => trackOf(r) === SV.track);
+  const nameInput = h('input', { type: 'text', id: 'svName', maxlength: 80, placeholder: 'e.g. Turn 1 braking', disabled: !D.can_keep, 'aria-label': 'Name' });
   const keep = () => savedAct('reset/saved-keep', { name: nameInput.value }, 'keep');
   nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') { nameInput.blur(); keep(); } });
   const row = r => {
     const why = r.usable ? (driving ? '' : 'Drive on track first') : !r.this_track ? 'Saved on another track' : 'Saved with another car';
-    return h('div', { class: 'sv-row' + (r.usable ? ' ok' : '') + (D.in_use === r.name && r.usable ? ' current' : '') },
+    const inUse = D.in_use === r.name && r.usable;
+    return h('div', { class: 'sv-row' + (r.usable ? ' ok' : '') + (inUse ? ' current' : '') },
       h('div', { class: 'sv-main' },
-        h('b', null, r.name, D.in_use === r.name && r.usable ? h('span', { class: 'rs-pill ok sv-pill' }, 'In use') : null),
-        h('span', { class: 'muted small' }, [r.this_track ? null : r.track, r.car, r.speed_kmh != null ? Math.round(r.speed_kmh) + ' km/h' : 'standing',
-          fmtSavedDate(r.saved), r.exact ? 'exact (Sector)' : r.car_state ? 'with car values' : 'position only'].filter(Boolean).join(' · '))),
+        h('b', null, r.name, inUse ? h('span', { class: 'rs-pill ok sv-pill' }, 'In use') : null),
+        h('span', { class: 'muted small' }, [r.car, r.speed_kmh != null ? Math.round(r.speed_kmh) + ' km/h' : 'standing', r.usable ? null : why].filter(Boolean).join(' · '))),
+      h('span', { class: 'sv-date' }, fmtSavedDate(r.saved)),
+      h('span', { class: 'sv-kind' }, r.exact ? 'exact' : r.car_state ? 'with car values' : 'position only'),
       h('div', { class: 'rs-bind-btns' },
         h('button', { class: 'btn small' + (r.usable ? ' primary' : ''), disabled: !r.usable || !driving || !!SV.busy, title: why,
           onclick: () => savedAct('reset/saved-use', { id: r.id }, 'use:' + r.id) }, ic('undo'), SV.busy === 'use:' + r.id ? 'Going…' : 'Drive here'),
-        h('button', { class: 'btn small danger', title: 'Delete this saved checkpoint', disabled: !!SV.busy, onclick: async () => {
+        h('button', { class: 'btn small danger', title: 'Delete this saved checkpoint', 'aria-label': 'Delete ' + r.name, disabled: !!SV.busy, onclick: async () => {
           if (await askConfirm('Delete saved checkpoint', 'Delete “' + r.name + '”? This can\'t be undone.', 'Delete')) savedAct('reset/saved-delete', { id: r.id }, 'delete');
         } }, ic('x'))));
   };
+  const plural = n => n + (n === 1 ? ' checkpoint' : ' checkpoints');
   put(pane,
-    h('div', { class: 'pane-head' }, h('h2', null, 'Saved checkpoints'),
-      h('p', { class: 'lead' }, 'Keep a checkpoint and come back to it in a later session - on the same track with the same car. ',
-        'A checkpoint kept with Sector\'s exact copy is restored exactly (everything except the suspension, which follows your setup); ',
-        'otherwise as a position restore, with the car values it was kept with.')),
-    h('div', { class: 'rs-grid two' },
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Keep the current checkpoint')),
+    pageHead('Saved', 'Keep a checkpoint and come back to it in a later session, on the same track with the same car. A checkpoint kept with ' +
+      'Sector\'s exact copy is restored exactly (everything except the suspension, which follows your setup); otherwise as a position restore.'),
+    h('div', { class: 'stack' },
+      h('section', { class: 'card top-accent' },
+        cardTitle('Keep the current checkpoint'),
         h('div', { class: 'sv-keep' }, nameInput,
-          h('button', { class: 'btn primary', disabled: !D.can_keep || !!SV.busy, onclick: keep }, ic('flag'), SV.busy === 'keep' ? 'Keeping…' : 'Keep')),
+          h('button', { class: 'btn primary', disabled: !D.can_keep || !!SV.busy, onclick: keep }, ic('flag'), SV.busy === 'keep' ? 'Keeping…' : 'Keep checkpoint')),
         h('p', { class: 'hint' }, D.can_keep ? 'Keeps the checkpoint you saved last (position, speed, gear and the car values; with "Exact restore after the pits" on also Sector\'s exact copy). Leave the name empty for the track and the time.'
-          : 'Save a checkpoint on track first - then you can keep it here.'),
-        h('div', { class: 'rs-actions' }, h('button', { class: 'btn small', onclick: () => api('reset/saved-folder', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Open folder')),
-        h('p', { class: 'hint' }, 'Each checkpoint is a few files in this folder: copy them to a teammate\'s folder to share it (car values and the exact copy only work on the same LMU version).')),
+          : 'Save a checkpoint on track first - then you can keep it here.')),
       h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, D.track ? 'On ' + D.track : 'This track'),
-          D.car ? h('span', { class: 'muted small sv-car' }, D.car) : null),
-        here.length ? h('div', { class: 'sv-list' }, here.map(row))
-          : h('p', { class: 'muted' }, D.track ? 'No saved checkpoints for this track yet.' : 'Start LMU and drive on track to see the checkpoints for that track.')),
-      elsewhere.length ? h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Other tracks'), h('span', { class: 'muted small' }, String(elsewhere.length))),
-        h('div', { class: 'sv-list' }, elsewhere.map(row))) : null));
-  stackCols($('#pane-reset-saved .rs-grid.two'), [0]);
+        h('div', { class: 'sv-head' },
+          h('div', { class: 'card-title' }, h('span', null, 'Saved checkpoints')),
+          tracks.length ? h('label', null, 'Track',
+            h('select', { id: 'svTrack', onchange: e => { SV.track = e.target.value; e.target.blur(); renderResetSaved(); } },
+              tracks.map(t => h('option', { value: t, selected: t === SV.track }, t + '  ·  ' + plural(counts.get(t)) + (t === D.track ? '  (you are here)' : ''))))) : null,
+          D.car && SV.track === D.track ? h('span', { class: 'muted small sv-car' }, D.car) : null,
+          h('span', { class: 'grow' }),
+          h('button', { class: 'btn small', onclick: () => api('reset/saved-folder', {}).catch(e => toast(e.message, 'error')) }, ic('folder'), 'Open folder')),
+        shown.length ? h('div', { class: 'sv-table' },
+          h('div', { class: 'sv-th' }, h('span', null, 'Name'), h('span', null, 'Kept'), h('span', null, 'Type'), h('span')),
+          shown.map(row))
+          : h('p', { class: 'muted' }, !tracks.length ? (D.track ? 'No saved checkpoints yet.' : 'No saved checkpoints yet. Start LMU and drive on track to keep one.')
+            : 'No saved checkpoints for this track yet.'),
+        h('p', { class: 'hint' }, 'Each checkpoint is a few files in the folder: copy them to a teammate\'s folder to share one (car values and the exact copy only work on the same LMU version). ',
+          'Checkpoints of another track can be deleted here, and used when you drive there.'))));
 }
 
 /* Small windows (laptops): scale the whole page down a little, so every page still fits without scrolling.
@@ -1235,60 +1804,50 @@ function renderResetOverlay() {
   if (!pane || !RS) return;
   if (document.activeElement && document.activeElement.classList.contains('ov-range')) return;    // don't disturb dragging a slider
   const o = RS.settings.overlay || { show: false, auto_hide: true, lock: false, scale: 1, opacity: 0.72 };
-  const set = RS.settings;
-  const range = (key, min, max, step, fmt) => h('label', { class: 'ov-slider' },
-    h('span', null, key === 'scale' ? 'Size' : 'Background'),
-    h('input', { type: 'range', class: 'ov-range', min, max, step, value: o[key], oninput: e => {
+  const range = (key, label, min, max, step, fmt) => h('label', { class: 'range-row' },
+    h('span', { class: 'set-title' }, label),
+    h('input', { type: 'range', class: 'ov-range', min, max, step, value: o[key], 'aria-label': label, oninput: e => {
       const v = parseFloat(e.target.value); e.target.nextSibling.textContent = fmt(v); overlayApi({ [key]: v }, true); },
       onchange: () => setTimeout(renderResetOverlay, 250) }),
     h('b', null, fmt(o[key])));
   put(pane,
-    h('div', { class: 'pane-head rs-head' },
-      h('div', null, h('h2', null, 'Overlay'),
-        h('p', { class: 'lead' }, 'A small status window on top of Le Mans Ultimate that shows what Active Reset is doing: ',
-          'ready, checkpoint saved, restored, paused or waiting.')),
-    ),
-    h('section', { class: 'card ov-main' + (o.show ? ' on' : '') },
-      h('div', { class: 'ov-main-text' },
-        h('b', null, o.show ? 'The status overlay is on' : 'The status overlay is off'),
-        h('span', { class: 'muted small' }, o.show
-          ? (o.auto_hide ? 'It appears on top of LMU while the game is running.' : 'It is always on screen while the app is open.')
-          : 'Switch it on to see the Active Reset status on top of LMU. Nothing is shown over the game while it is off.',
-          o.show && o.hide_off_track !== false ? ' Hidden in the menus.' : '')),
-      rsSwitch(o.show, on => overlayApi(on ? { show: true } : { show: false, preview: false }), 'Show the status overlay')),
-    h('div', { class: 'rs-grid two' + (o.show ? '' : ' ov-off') },
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Preview'),
-          o.preview ? h('span', { class: 'rs-pill ok' }, 'Move mode on') : null),
-        h('div', { id: 'ovPreview' }, overlayPreview(o, RS.status)),
-        h('div', { class: 'rs-actions' },
-          h('button', { class: 'btn small' + (o.preview ? ' on' : ' primary'), 'aria-pressed': o.preview ? 'true' : 'false', disabled: !o.show,
-            title: o.show ? '' : 'Switch the overlay on first',
-            onclick: () => overlayApi(o.preview ? { preview: false } : { preview: true }) },
-            ic(o.preview ? 'check' : 'pip'), o.preview ? 'Done moving' : 'Move overlay'),
-          h('button', { class: 'btn small', disabled: !o.moved, onclick: () => overlayApi({ reset_position: true }) }, ic('undo'), 'Reset position')),
-        h('p', { class: 'hint' }, !o.show ? 'Switch the overlay on (above) to place it on your screen.' : o.preview
-          ? 'The overlay is on screen now (also without LMU) - drag it with the mouse to where you want it. Press Done moving when it\'s in place; the place is remembered.'
-          : 'Press Move overlay to put it on screen (also without LMU) and drag it to where you want it. Right-click it for more options.')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Look & behaviour')),
-        range('scale', 0.8, 1.6, 0.05, v => Math.round(v * 100) + '%'),
-        range('opacity', 0.3, 1, 0.02, v => Math.round(v * 100) + '%'),
-        rsSwitch(o.auto_hide, on => overlayApi({ auto_hide: on }), 'Only while LMU is running'),
-        rsSwitch(o.hide_off_track !== false, on => overlayApi({ hide_off_track: on }), 'Hide in the menus'),
-        h('p', { class: 'hint' }, 'The overlay disappears in LMU\'s menus, the garage screen, monitor and pause screen, and comes back ',
-          'when you drive again - also in the pit lane, where it stays visible. ', o.show && o.hide_off_track !== false && o.off_track
-            ? h('b', null, 'Hidden right now: you are in the menus.') : null),
-        rsSwitch(o.lock, on => overlayApi({ lock: on, preview: false }), 'Lock position - clicks go through to the game'),
-        h('p', { class: 'hint' }, 'When locked the overlay can\'t be dragged or right-clicked. Move overlay unlocks it until you press Done moving.')),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-title' }, h('span', null, 'Good to know')),
-        h('ul', { class: 'rs-list' },
-          ['Set LMU\'s display mode to Borderless or Windowed: Windows can\'t draw anything over a game in exclusive Fullscreen.',
-           'The overlay never takes the focus away from LMU, so your keys and wheel buttons keep working.',
-           'After a save, restore or rejected press it lights up briefly (cyan, violet, red).',
-           'It also works when the app is minimized to the system tray.'].map(t => h('li', null, h('span', { class: 'rs-ic' }, ic('check')), h('div', null, h('span', null, t))))))));
-  stackCols($('#pane-reset-overlay .rs-grid.two'), [0]);
+    pageHead('Overlay', 'A small status window on top of Le Mans Ultimate: ready, saved, restored, paused or waiting.'),
+    h('div', { class: 'stack' },
+      h('section', { class: 'card ov-hero ' + (o.show ? 'top-accent' : '') },
+        h('div', null,
+          setRow('Show the status overlay', { hint: o.show
+            ? (o.auto_hide ? 'It appears on top of LMU while the game is running.' : 'It is always on screen while the app is open.') + (o.hide_off_track !== false ? ' Hidden in the menus.' : '')
+            : 'Nothing is shown over the game while it is off.',
+            checked: o.show, onchange: on => overlayApi(on ? { show: true } : { show: false, preview: false }) }),
+          h('div', { class: 'rs-actions', style: { marginTop: '6px' } },
+            h('button', { class: 'btn small' + (o.preview ? ' on' : ' primary'), 'aria-pressed': o.preview ? 'true' : 'false', disabled: !o.show,
+              title: o.show ? '' : 'Switch the overlay on first',
+              onclick: () => overlayApi(o.preview ? { preview: false } : { preview: true }) },
+              ic(o.preview ? 'check' : 'pip'), o.preview ? 'Done moving' : 'Move overlay'),
+            h('button', { class: 'btn small', disabled: !o.moved, onclick: () => overlayApi({ reset_position: true }) }, ic('undo'), 'Reset position')),
+          h('p', { class: 'hint' }, !o.show ? 'Switch the overlay on to place it on your screen.' : o.preview
+            ? 'The overlay is on screen now (also without LMU) - drag it with the mouse to where you want it. Press Done moving when it\'s in place; the place is remembered.'
+            : 'Press Move overlay to put it on screen (also without LMU) and drag it to where you want it. Right-click it for more options.')),
+        h('div', { id: 'ovPreview' }, overlayPreview(o, RS.status))),
+      h('div', { class: 'grid2' + (o.show ? '' : ' ov-off') },
+        h('section', { class: 'card' },
+          cardTitle('Look & behaviour'),
+          range('scale', 'Size', 0.8, 1.6, 0.05, v => Math.round(v * 100) + '%'),
+          range('opacity', 'Background', 0.3, 1, 0.02, v => Math.round(v * 100) + '%'),
+          setRow('Only while LMU is running', { checked: o.auto_hide, onchange: on => overlayApi({ auto_hide: on }) }),
+          setRow('Hide in the menus', { hint: o.show && o.hide_off_track !== false && o.off_track ? 'Hidden right now: you are in the menus.' : 'Comes back when you drive again, also in the pit lane.',
+            info: 'The overlay disappears in LMU\'s menus, the garage screen, monitor and pause screen, and comes back when you drive again - also in the pit lane, where it stays visible.',
+            checked: o.hide_off_track !== false, onchange: on => overlayApi({ hide_off_track: on }) }),
+          setRow('Lock position', { hint: 'Clicks go through to the game.',
+            info: 'When locked the overlay can\'t be dragged or right-clicked. Move overlay unlocks it until you press Done moving.',
+            checked: o.lock, onchange: on => overlayApi({ lock: on, preview: false }) })),
+        h('section', { class: 'card' },
+          cardTitle('Good to know'),
+          h('ul', { class: 'rs-list' },
+            ['Set LMU\'s display mode to Borderless or Windowed: Windows can\'t draw anything over a game in exclusive Fullscreen.',
+             'The overlay never takes the focus away from LMU, so your keys and wheel buttons keep working.',
+             'After a save, restore or rejected press it lights up briefly (cyan, violet, red).',
+             'It also works when the app is minimized to the system tray.'].map(t => h('li', null, h('span', { class: 'rs-ic' }, ic('check')), h('div', null, h('span', null, t)))))))));
 }
 
 /* ------------------------------------------------------------------ confirm dialog */
@@ -1384,8 +1943,7 @@ function browse({ mode, title, start = '', filename = '' }) {
 /* ------------------------------------------------------------------ hover explanations */
 const tipEl = h('div', { id: 'tip', class: 'tip' });
 document.body.append(tipEl);
-document.addEventListener('mouseover', e => {
-  const el = e.target.closest && e.target.closest('[data-tip]');
+function showTip(el) {
   if (!el) { tipEl.classList.remove('on'); return; }
   tipEl.replaceChildren(h('b', null, el.dataset.tipTitle || ''), h('span', null, el.dataset.tip));
   tipEl.classList.add('on');
@@ -1395,7 +1953,10 @@ document.addEventListener('mouseover', e => {
   tipEl.style.left = x + 'px';
   const hgt = tipEl.offsetHeight;
   tipEl.style.top = (r.bottom + 8 + hgt > window.innerHeight ? Math.max(8, r.top - hgt - 8) : r.bottom + 8) + 'px';
-});
+}
+document.addEventListener('mouseover', e => showTip(e.target.closest && e.target.closest('[data-tip]')));
+document.addEventListener('focusin', e => showTip(e.target.closest && e.target.closest('[data-tip]')));   // v0.20.0: info buttons by keyboard
+document.addEventListener('focusout', () => tipEl.classList.remove('on'));
 document.addEventListener('scroll', () => tipEl.classList.remove('on'), true);
 
 /* ------------------------------------------------------------------ init */
@@ -1449,7 +2010,8 @@ function wire() {
   setInterval(() => api('ping').catch(() => {}), 5000);
   setInterval(() => { if (!document.hidden) resetRefresh(); }, 500);
   loggerRefresh();
-  setInterval(() => { if (!document.hidden && (UI.tab === 'reset-logger' || Date.now() - LGT.at > 5000)) loggerRefresh(); }, 1000);
+  setInterval(() => { if (!document.hidden && (loggerVisible() || Date.now() - LGT.at > 5000)) loggerRefresh(); }, 1000);
+  setInterval(() => { if (!document.hidden && UI.tab === 'reset-bop') bopLoad(false); }, 3000);
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) api('ping').catch(() => {}); });
   // tell the app that the page was closed (only used when it runs in a normal browser tab)

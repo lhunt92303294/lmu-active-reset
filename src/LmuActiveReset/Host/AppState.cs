@@ -15,6 +15,11 @@ public sealed class AppState
     private string _theme;
     private string _accent;
     private bool _updateCheck;
+    // v0.20.0: the background behind the pages (Settings -> Appearance)
+    private string _background;
+    private string _waveColor;
+    private double _bgDim;
+    private bool _bgMotionWithLmu;
     private readonly Updater _updates;
     private readonly System.Threading.Timer _updateTimer;
 
@@ -22,6 +27,14 @@ public sealed class AppState
     public static readonly string[] Accents = ["cyan", "red", "orange", "green", "pink"];
 
     private static string Accent(string? s) => Accents.Contains(s) ? s! : "cyan";
+
+    /// <summary>v0.20.0: the backgrounds (the web page draws them); "none" is the plain look.</summary>
+    public static readonly string[] Backgrounds = ["none", "carbon", "aluminium", "asphalt", "wood", "space", "waves", "stars", "aurora", "racingline", "rain"];
+
+    private static string Background(string? s) => Backgrounds.Contains(s) ? s! : "none";
+
+    private static string Colour(string? s, string dflt) =>
+        s == "rainbow" || (s != null && System.Text.RegularExpressions.Regex.IsMatch(s, "^#[0-9a-fA-F]{6}$")) ? s!.ToLowerInvariant() : dflt;
 
     private static string ConfigPath => Path.Combine(AppInfo.ConfigDir, "config.json");
 
@@ -34,6 +47,10 @@ public sealed class AppState
         _accent = Accent(J.Str(J.Get(_cfg, "accent"), "cyan"));
         StatusOverlay.SetAccent(_accent);
         _updateCheck = J.Get(_cfg, "update_check") is not { } u || J.Bool(u);
+        _background = Background(J.Str(J.Get(_cfg, "background"), "none"));
+        _waveColor = Colour(J.Str(J.Get(_cfg, "wave_color")), "rainbow");
+        _bgDim = J.Get(_cfg, "bg_dim") is JsonValue d && d.TryGetValue(out double dv) && double.IsFinite(dv) ? Math.Clamp(dv, 0, 0.85) : 0.35;
+        _bgMotionWithLmu = J.Get(_cfg, "bg_motion_with_lmu") is { } mw && J.Bool(mw);
         // shortly after the start, then every half hour (the updater itself asks GitHub at most every six hours)
         _updateTimer = new System.Threading.Timer(_ => { if (_updateCheck) _updates.CheckSoon(false); }, null, 4000, 30 * 60 * 1000);
     }
@@ -44,7 +61,11 @@ public sealed class AppState
             return new Dictionary<string, object?>
             {
                 ["app"] = AppInfo.Name, ["short_name"] = AppInfo.ShortName, ["version"] = AppInfo.Version, ["author"] = AppInfo.Author,
-                ["settings"] = new Dictionary<string, object?> { ["theme"] = _theme, ["accent"] = _accent, ["update_check"] = _updateCheck },
+                ["settings"] = new Dictionary<string, object?>
+                {
+                    ["theme"] = _theme, ["accent"] = _accent, ["update_check"] = _updateCheck,
+                    ["background"] = _background, ["wave_color"] = _waveColor, ["bg_dim"] = _bgDim, ["bg_motion_with_lmu"] = _bgMotionWithLmu,
+                },
                 ["update"] = _updates.View(),
             };
     }
@@ -57,6 +78,10 @@ public sealed class AppState
             {
                 if (k == "theme") _theme = J.Str(node) == "light" ? "light" : "dark";
                 if (k == "accent") _accent = Accent(J.Str(node));
+                if (k == "background") _background = Background(J.Str(node));
+                if (k == "wave_color") _waveColor = Colour(J.Str(node), _waveColor);
+                if (k == "bg_dim") _bgDim = Math.Clamp(J.Num(node), 0, 0.85);
+                if (k == "bg_motion_with_lmu") _bgMotionWithLmu = J.Bool(node);
                 if (k == "update_check")
                 {
                     _updateCheck = J.Bool(node);
@@ -66,6 +91,10 @@ public sealed class AppState
             _cfg["update_check"] = _updateCheck;
             _cfg["theme"] = _theme;
             _cfg["accent"] = _accent;
+            _cfg["background"] = _background;
+            _cfg["wave_color"] = _waveColor;
+            _cfg["bg_dim"] = _bgDim;
+            _cfg["bg_motion_with_lmu"] = _bgMotionWithLmu;
             StatusOverlay.SetAccent(_accent);
             J.SaveFile(ConfigPath, _cfg);
         }

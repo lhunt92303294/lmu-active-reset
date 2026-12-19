@@ -2011,6 +2011,9 @@ public sealed class ResetController : IDisposable
                 {
                     ["ok"] = problem == null, ["problem"] = problem, ["revision"] = ResetRuntime.ModuleRevision,
                     ["build"] = ResetRuntime.SelectedPack?.Name ?? ResetRuntime.SupportedBuild, ["source"] = "Sector 1.0.0 by illandiii (MIT licence), energy-restore build",
+                    // v0.20.0: the LMU version the exact restore knows the installed game as (without the exe's hash) and Steam's build number
+                    ["lmu_version"] = ResetRuntime.SelectedPack is { } pk ? System.Text.RegularExpressions.Regex.Replace(pk.Name, @"\s*\(build [^)]*\)", "").Trim() : null,
+                    ["steam_build"] = GameProcesses.SteamBuild(_settings.LmuFolder),
                 },
             };
         }

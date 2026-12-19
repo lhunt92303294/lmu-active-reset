@@ -72,7 +72,8 @@ public sealed class TelemetryLogger : IDisposable
                 {
                     ["id"] = g.ToString(), ["base"] = LogChannels.IsBase(g), ["about"] = LogChannels.Describe(g),
                     ["channels"] = LogChannels.All.Count(c => c.Group == g),
-                    ["max_rate"] = LogChannels.All.Where(c => c.Group == g && c.Kind != ChannelKind.Beacon).Select(c => c.Rate(s.DataRate)).DefaultIfEmpty(0).Max(),
+                    ["max_rate"] = LogChannels.All.Where(c => c.Group == g && c.Kind != ChannelKind.Beacon).Select(s.RateOf).DefaultIfEmpty(0).Max(),
+                    ["custom"] = LogChannels.All.Count(c => c.Group == g && s.ChannelRates.ContainsKey(c.Name)),
                 }).ToList(),
             };
         }
@@ -94,6 +95,33 @@ public sealed class TelemetryLogger : IDisposable
             s.Save();
             if (was != s.Enabled) Switched(s.Enabled, fromKey: false);
         }
+    }
+
+    /// <summary>v0.20.0: every channel with the rate it is logged at, for the Advanced page (asked for when it opens).</summary>
+    public Dictionary<string, object?> Channels()
+    {
+        LoggerSettings s;
+        lock (_lock) s = _settings.Clone();
+        double bytes = 0;
+        var list = new List<Dictionary<string, object?>>();
+        foreach (var c in LogChannels.All)
+        {
+            if (c.Kind == ChannelKind.Beacon) continue;
+            int rate = s.RateOf(c), p = s.Precision(c.Group);
+            if (rate > 0) bytes += rate * (c.Kind == ChannelKind.Int || p == 1 ? 2 : 4);
+            list.Add(new Dictionary<string, object?>
+            {
+                ["name"] = c.Name, ["unit"] = c.Unit, ["group"] = c.Group.ToString(), ["base"] = LogChannels.IsBase(c.Group),
+                ["normal"] = c.RateNormal, ["full"] = c.RateFull, ["auto"] = p > 0 ? c.Rate(s.DataRate) : 0, ["rate"] = rate,
+                ["custom"] = s.ChannelRates.TryGetValue(c.Name, out int r) ? r : null,
+                ["fixed"] = LoggerSettings.FixedRate(c), ["ffb"] = c.Kind == ChannelKind.Ffb, ["group_on"] = p > 0,
+            });
+        }
+        return new Dictionary<string, object?>
+        {
+            ["channels"] = list, ["rates"] = LoggerSettings.Rates, ["ffb_rates"] = LoggerSettings.FfbRates,
+            ["data_rate"] = s.DataRate, ["mb_per_hour"] = Math.Round(bytes * 3600 / 1048576.0, 1),
+        };
     }
 
     /// <summary>v0.19.7: the folder the logs are written to (for the file chooser's shortcut).</summary>

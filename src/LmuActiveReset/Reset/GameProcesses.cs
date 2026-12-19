@@ -81,6 +81,33 @@ public static class GameProcesses
 
     private const string SteamAppId = "2399420";      // Le Mans Ultimate on Steam
 
+    private static (string? Folder, DateTime At, string? Build) _steamBuild;
+    private static readonly object SteamBuildLock = new();
+
+    /// <summary>v0.20.0: Steam's build number of the installed LMU (from its appmanifest next to the steamapps\common
+    /// folder), read again at most every 30 seconds; null when it can't be found.</summary>
+    public static string? SteamBuild(string? folder)
+    {
+        lock (SteamBuildLock)
+            if (_steamBuild.Folder == folder && DateTime.UtcNow - _steamBuild.At < TimeSpan.FromSeconds(30)) return _steamBuild.Build;
+        string? build = null;
+        try
+        {
+            if (!string.IsNullOrEmpty(folder))
+            {
+                string manifest = Path.GetFullPath(Path.Combine(folder, "..", "..", $"appmanifest_{SteamAppId}.acf"));
+                if (File.Exists(manifest))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(manifest), "\"buildid\"\\s+\"(\\d+)\"");
+                    if (m.Success) build = m.Groups[1].Value;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        lock (SteamBuildLock) _steamBuild = (folder, DateTime.UtcNow, build);
+        return build;
+    }
+
     /// <summary>Steam runs and has a user logged in (Steam's own registry values). A game started before that is
     /// restarted by Steam the normal way - with Easy Anti-Cheat.</summary>
     public static bool SteamReady()

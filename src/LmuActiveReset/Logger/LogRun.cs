@@ -90,8 +90,9 @@ internal sealed class LogRun : IDisposable
         foreach (var c in LogChannels.All)
         {
             int p = s.Precision(c.Group);
-            if (p <= 0) continue;
-            var o = new Out { C = c, Rate = c.Rate(s.DataRate), Precision = p, Late = EndOfSecond(c) };
+            int rate = s.RateOf(c);                       // v0.20.0: a channel can have its own rate, or be off
+            if (p <= 0 || rate <= 0) continue;
+            var o = new Out { C = c, Rate = rate, Precision = p, Late = EndOfSecond(c) };
             if (c.Kind == ChannelKind.Ffb) _ffb = o;
             if (c.Kind != ChannelKind.Beacon) _outs.Add(o);
         }

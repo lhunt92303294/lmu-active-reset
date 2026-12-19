@@ -1,4 +1,4 @@
-# LMU Active Reset v0.19.15 – Tutorial
+# LMU Active Reset v0.20.0 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -220,8 +220,8 @@ drive now. It needs the same car and track; when Sector refuses it (another tyre
 compound or engine configuration, for example), the checkpoint is restored as a position restore, with the speed,
 gear and car values it was kept with.
 
-The list shows the checkpoints for the track you are on first; checkpoints made with another car, or on another track,
-can't be used there (the pose and the speed belong to that car). **After an LMU update the saved checkpoints are
+The **Track** list at the top of the saved checkpoints shows each track with how many checkpoints it has; it starts on
+the track you are on. Checkpoints made with another car, or on another track, can't be used there (the pose and the speed belong to that car). **After an LMU update the saved checkpoints are
 deleted:** their tyre pressures, rims, fuel and other car values can't come back on another LMU version, so the app
 removes every saved checkpoint that wasn't kept on the LMU version you start (the activity list says how many). Keep
 new ones after each update. **Open folder** shows the files: one
@@ -275,14 +275,14 @@ once, so this should not happen again. Use one reset tool at a time.
 
 ### Telemetry: MoTeC laps
 
-The **Telemetry** page (left side) has two tools. Both write a new file and never change the original. Pick a file with
+The **Telemetry** page (left side) has two tabs: **Logger** (below) and **MoTeC tools**. The MoTeC tools are two tools. Both write a new file and never change the original. Pick a file with
 the buttons, or drag MoTeC logs (`.ld`) and LMU recordings (`.duckdb`) onto the app window - several at once is fine.
 The results (laps with LMU's lap number, where they start in the log, and their times) stay on the page, with
 **Show in folder**.
 
 The file chooser opens in the folder of your newest log (or recording), so the one to fix is usually at the top. Its
 shortcuts on the left go straight to **Last used** (the folder you fixed or converted from last), **DAMPlugin logs**
-(the folder in DAMPlugin.ini, inside the LMU folder), **App logger** (the Logger page's folder), **LMU recordings** and
+(the folder in DAMPlugin.ini, inside the LMU folder), **App logger** (the logger's folder), **LMU recordings** and
 the **LMU folder**.
 
 - **Fix a MoTeC log…** - a MoTeC logger marks the laps late or not at all after a restore, so full laps show cut in MoTeC.
@@ -299,7 +299,7 @@ the **LMU folder**.
 
 ### Telemetry logger
 
-The **Logger** page (left side) logs every run in LMU as a MoTeC log (`.ld` with its `.ldx`), with the same channel
+The **Logger** tab of the **Telemetry** page logs every run in LMU as a MoTeC log (`.ld` with its `.ldx`), with the same channel
 names, short names and units as the team's previous logger, so MoTeC workbooks keep working. Switch **Log telemetry**
 on, or press **Ctrl+M** while LMU is running (the key can be changed). A run starts when you get in the car and is
 written when you leave it (back to the monitor or the garage), in `Documents\MoTeC\Logs` by default.
@@ -314,6 +314,9 @@ written when you leave it (back to the monitor or the garage), in `Documents\MoT
 - **Channels:** the base groups are always logged, the extra groups can be switched off. *Normal* stores 16-bit values
   (small files), *Precise* 32-bit floating point, *High range* 32-bit values scaled to each channel's range. The
   session clock channels always keep their milliseconds.
+- **Advanced…** (in Channels) sets the rate of each channel: *Data rate* (it follows the Data rate setting), *Off* for
+  extra channels, or 1 to 100 Hz (force feedback up to 400 Hz). The page shows about how many MB an hour of driving
+  takes; a change is used from the next run on. **Reset all to data rate** undoes them.
 - **Keep a log when:** every time you get in the car, or only when the car moved, left the pits, started or completed a
   timed lap.
 - Files: a subfolder per car class and per track, and a file name made of `<date> <time> <track> <session>
@@ -321,6 +324,30 @@ written when you leave it (back to the monitor or the garage), in `Documents\MoT
 - The hybrid channels (battery, motor) are left out for cars without a hybrid motor.
 - Size: at Full with every group on, about 50 MB per 10 minutes of driving. The run is kept in a temp file while you
   drive and written when it ends.
+
+### Balance of Performance (BoP)
+
+The **BoP** page shows LMU's Balance of Performance for every track, for Hypercar and LMGT3: minimum weight, power at
+both power stages and where they change, deploy speed, stint energy and docking time (Hypercar), and the rear wing and
+ride height limits (LMGT3). Changes from the previous BoP are marked in red (slower) and green (faster), as in LMU's own
+document. Click a column to sort by it.
+
+While you drive, the page follows LMU: it opens on your track and class and marks your car (with a summary of its
+numbers at the top). Pick any other track or class to look around; **Back to my track** follows the game again.
+
+The numbers come from LMU's official BoP document. They come with the app and are kept up to date from the app's GitHub
+page (checked when you open the page, at most every 6 hours, or with **Check for a newer BoP**), so a new BoP doesn't
+need an app update. Without internet the page shows the newest BoP it has.
+
+### Backgrounds
+
+**Settings → Background** puts a background behind the pages and, blurred, behind the menu: carbon fibre, brushed
+aluminium, asphalt, dark wood or space, or one that moves - RGB wave (rainbow or a colour of your choice, like a gaming
+keyboard), drifting stars, aurora, racing line or rain on glass. **Dim the background** keeps text easy to read.
+
+Moving backgrounds stand still while LMU is running, so they take nothing from the game (switch on **Keep it moving
+while LMU is running** to change that). They also stand still while the window is hidden and when Windows is set to
+show fewer animations.
 
 ---
 

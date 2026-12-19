@@ -11,6 +11,7 @@ public sealed class Api
     private readonly ResetController _reset;
     private readonly Updater _updates;
     private readonly Logger.TelemetryLogger _logger;
+    private readonly BopService _bop = new();      // v0.20.0: the BoP page
 
     public Api(AppState state, ResetController reset, Updater updates, Logger.TelemetryLogger logger)
     {
@@ -76,6 +77,8 @@ public sealed class Api
             case "logger/state": return _logger.View();
             case "logger/settings": _logger.Update(b); return _logger.View();
             case "logger/folder": _logger.OpenFolder(); return Empty();
+            case "logger/channels": return _logger.Channels();     // v0.20.0: the rate of every channel (Advanced)
+            case "bop": return _bop.View(J.Bool(J.Get(b, "check")));   // v0.20.0: Balance of Performance
             // ---------------------------------------------------------------- Active Reset
             case "reset/state": return _reset.View();
             case "reset/enable": _reset.SetEnabled(J.Bool(J.Get(b, "on"))); return _reset.View();

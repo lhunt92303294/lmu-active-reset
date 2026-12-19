@@ -2,6 +2,27 @@
 
 Newest first.
 
+## v0.20.0
+
+- **New look.** Every page is reworked: a short title, the most important card at the top, and settings as rows with
+  a switch on the right and a short explanation (with an **i** button for the details on the Restore page).
+  - **Overview:** the five setup steps are a bar at the top, with the next step (or the status) and its button below
+    it, then Save and Restore. Checkpoint, attempt timer and activity sit side by side.
+  - **Saved:** a **Track** list (with the number of checkpoints of each track) replaces the list of other tracks.
+  - **Setup:** shows the reset module version, the LMU version and Steam's build number.
+  - **Updates:** one line per version (click it for the changes), so many more fit on the page.
+  - **Settings:** the start animation switch is back next to the theme and accent colour.
+- **Telemetry and Logger are one page**, with a **Logger** and a **MoTeC tools** tab. The logger's state is shown next
+  to Telemetry in the menu.
+- **Channel rates (Logger → Channels → Advanced…):** set the rate of each channel yourself (or switch extra channels
+  off), with an estimate of the file size per hour.
+- **New BoP page:** LMU's Balance of Performance for every track - Hypercar and LMGT3 - with the changes from the
+  previous BoP marked. It follows the track and car you drive in LMU. The numbers are updated from GitHub when a new BoP
+  comes out, without an app update, and also work offline.
+- **Backgrounds (Settings → Background):** carbon fibre, brushed aluminium, asphalt, dark wood, space, and moving ones -
+  RGB wave (rainbow or your colour), drifting stars, aurora, racing line and rain on glass - also behind the menu,
+  blurred. Moving backgrounds stand still while LMU is running unless you allow it.
+
 ## v0.19.15
 
 - **Lighter on LMU and the PC.** No change to how resets, restores or logs work.

@@ -15,6 +15,7 @@
 <div id="splash" aria-hidden="true"><img src="/logo.png" class="sp-logo" alt=""></div>
 
 <div id="app">
+  <div id="bg" aria-hidden="true"><canvas id="bgCanvas"></canvas></div>
 
   <!-- ===================================================== navigation rail -->
   <nav class="rail" aria-label="Main">
@@ -32,8 +33,8 @@
       <button class="tab" data-tab="reset-saved" data-icon="flag" role="tab">Saved</button>
       <button class="tab" data-tab="reset-setup" data-icon="folder" role="tab">Setup</button>
       <button class="tab" data-tab="reset-overlay" data-icon="pip" role="tab">Overlay</button>
-      <button class="tab" data-tab="reset-telemetry" data-icon="chart" role="tab">Telemetry</button>
-      <button class="tab" data-tab="reset-logger" data-icon="rec" role="tab">Logger <span class="rs-pill idle" id="loggerBadge">Off</span></button>
+      <button class="tab" data-tab="reset-telemetry" data-icon="chart" role="tab">Telemetry <span class="rs-pill idle" id="loggerBadge">Off</span></button>
+      <button class="tab" data-tab="reset-bop" data-icon="scale" role="tab">BoP</button>
       <button class="tab tab-minor" data-tab="reset-log" data-icon="clock" role="tab">Practice log</button>
     </div>
 
@@ -62,7 +63,7 @@
       <section class="pane" id="pane-reset-setup"></section>
       <section class="pane" id="pane-reset-overlay"></section>
       <section class="pane" id="pane-reset-telemetry"></section>
-      <section class="pane" id="pane-reset-logger"></section>
+      <section class="pane" id="pane-reset-bop"></section>
       <section class="pane" id="pane-reset-updates"></section>
       <section class="pane" id="pane-reset-settings"></section>
     </div>

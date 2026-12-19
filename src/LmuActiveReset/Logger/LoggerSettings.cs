@@ -21,6 +21,11 @@ public sealed class LoggerSettings
     public bool Sounds = true;
     public int DataRate = 5;                 // 1 Minimum .. 5 Full (every channel at full rate)
     public Dictionary<Group, int> Groups = DefaultGroups();   // base: 1 Normal, 2 Precise, 3 High range; extras also 0 = off
+    public Dictionary<string, int> ChannelRates = new(StringComparer.Ordinal);   // v0.20.0: Hz per channel name (0 = off), else the data rate
+
+    /// <summary>v0.20.0: the rates a channel can be given (force feedback also 200 and 400 Hz).</summary>
+    public static readonly int[] Rates = [1, 2, 5, 10, 20, 50, 100];
+    public static readonly int[] FfbRates = [1, 2, 5, 10, 20, 50, 100, 200, 400];
 
     public static string FilePath => Path.Combine(AppInfo.ConfigDir, "logger.json");
 
@@ -37,10 +42,25 @@ public sealed class LoggerSettings
         return LogChannels.IsBase(g) ? Math.Clamp(p, 1, 3) : Math.Clamp(p, 0, 3);
     }
 
+    /// <summary>v0.20.0: a channel whose rate can't be set (the beacon, and channels written once a second or at one fixed rate).</summary>
+    internal static bool FixedRate(LogChannel c) => c.Kind == ChannelKind.Beacon || c.RateNormal == c.RateFull;
+
+    /// <summary>v0.20.0: the rate a channel is logged at (0 = not logged): its own rate when one is set, else the data rate's.
+    /// Base channels can't be switched off; a channel of a switched-off group is not logged.</summary>
+    internal int RateOf(LogChannel c)
+    {
+        if (Precision(c.Group) <= 0) return 0;
+        int auto = c.Rate(DataRate);
+        if (FixedRate(c) || !ChannelRates.TryGetValue(c.Name, out int r)) return auto;
+        if (r <= 0) return LogChannels.IsBase(c.Group) ? auto : 0;
+        return (c.Kind == ChannelKind.Ffb ? FfbRates : Rates).Contains(r) ? r : auto;
+    }
+
     public LoggerSettings Clone()
     {
         var c = (LoggerSettings)MemberwiseClone();
         c.Groups = new Dictionary<Group, int>(Groups);
+        c.ChannelRates = new Dictionary<string, int>(ChannelRates, StringComparer.Ordinal);
         return c;
     }
 
@@ -73,6 +93,18 @@ public sealed class LoggerSettings
             foreach (var (name, v) in g)
                 if (Enum.TryParse<Group>(name, out var grp) && v != null)
                     Groups[grp] = LogChannels.IsBase(grp) ? Math.Clamp((int)J.Num(v), 1, 3) : Math.Clamp((int)J.Num(v), 0, 3);
+        // v0.20.0: channel rates - a number sets it, null (or -1) goes back to the data rate; "channel_rates_reset" clears all
+        if (o["channel_rates_reset"] is { } cr && J.Bool(cr)) ChannelRates.Clear();
+        if (o["channel_rates"] is JsonObject rates)
+            foreach (var (name, v) in rates)
+            {
+                var ch = LogChannels.All.FirstOrDefault(c => c.Name == name);
+                if (ch == null || FixedRate(ch)) continue;
+                int hz = v == null ? -1 : (int)J.Num(v);
+                bool ok = hz == 0 ? !LogChannels.IsBase(ch.Group) : (ch.Kind == ChannelKind.Ffb ? FfbRates : Rates).Contains(hz);
+                if (hz < 0 || !ok) ChannelRates.Remove(name);
+                else ChannelRates[name] = hz;
+            }
     }
 
     public static bool ValidKey(string k) => k.Length == 1 && char.IsAsciiLetterOrDigit(k[0]);
@@ -83,6 +115,7 @@ public sealed class LoggerSettings
         ["folder"] = Folder, ["class_subfolder"] = ClassSubfolder, ["track_subfolder"] = TrackSubfolder, ["filename"] = FileNameFormat,
         ["sounds"] = Sounds, ["data_rate"] = DataRate,
         ["groups"] = new JsonObject(Groups.OrderBy(p => p.Key).Select(p => KeyValuePair.Create(p.Key.ToString(), (JsonNode?)p.Value))),
+        ["channel_rates"] = new JsonObject(ChannelRates.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
     };
 
     public void Save() => ResetSettings.WriteAtomic(FilePath, ToJson().ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
