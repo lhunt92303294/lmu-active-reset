@@ -820,7 +820,7 @@ public sealed class ResetController : IDisposable
     {
         bool fallback;
         lock (_lock) { fallback = _pitFallback; _pitFallback = false; }
-        if (_basic.CommitCandidate(PitPairing + TimeSpan.FromSeconds(5)))
+        if (_basic.CommitCandidate(PitPairing + TimeSpan.FromSeconds(5), refused: fallback))
         {
             int pid;
             lock (_lock) pid = _enginePid;

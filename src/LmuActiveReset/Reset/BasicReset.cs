@@ -38,7 +38,7 @@ public sealed class BasicReset
     private string? _rollingIssue;          // why this checkpoint can only be restored standing (null = rolling possible)
     // "through the pits" (v0.9.5): with the full reset, a copy of each checkpoint is taken here at the same moment and
     // kept as a candidate until the full reset confirms its save; after a pit visit (car rebuilt) Basic reset restores it
-    private (Checkpoint Cp, string? Issue, CarStateSnapshot? Car, DateTime At)? _candidate;
+    private (Checkpoint Cp, string? Issue, CarStateSnapshot? Car, DateTime At, LapMark? Lap, LapHistoryMark? History)? _candidate;
 
     // build check (read-only attach + address discovery), once per LMU process
     private int _probedPid;
@@ -354,18 +354,29 @@ public sealed class BasicReset
     }
 
     /// <summary>The full reset confirmed its save: the copy taken at the same moment becomes the checkpoint.</summary>
-    public bool CommitCandidate(TimeSpan maxAge)
+    public bool CommitCandidate(TimeSpan maxAge, bool refused = false)
     {
+        LapMark? lap;
+        CarStateService? service;
         lock (_lock)
         {
+            service = _car;
             if (_candidate is not { } c || DateTime.UtcNow - c.At > maxAge) { _candidate = null; return false; }
+            lap = c.Lap;
             _checkpoint = c.Cp;
             _savedName = null;
             _rollingIssue = c.Issue;
             _carSnapshot = c.Car;
+            // v0.19.14: the lap and the lap history of the press (when read) - also for a copy kept after a refused save
+            // (after a refused save nothing else marked this checkpoint: the press's values, even when not readable)
+            if (c.Lap != null || refused) _lapMark = c.Lap;
+            if (c.History != null || refused) _historyMark = c.History;
             _candidate = null;
-            return true;
         }
+        if (refused)
+            service?.LapNote(lap == null ? "lap at the save (kept for the position restore): not readable (no lap count fix for this checkpoint)"
+                                         : $"lap at the save (kept for the position restore): lap {lap.LapNumber}");
+        return true;
     }
 
     public void DiscardCandidate() { lock (_lock) _candidate = null; }
@@ -566,9 +577,20 @@ public sealed class BasicReset
             catch (Exception e) when (e is not OperationCanceledException) { carText = "Car state not saved (" + Clean(e.Message) + ")."; }
         }
         else if (CarStateEnabled) carText = "Car state: still connecting.";
+        // v0.19.14: the copy for the position restore keeps the game's lap and LMU's fuel / VE lap history of this press,
+        // so a copy the full reset refused (kept for the position restore only) gets its own, not the last checkpoint's
+        LapMark? candidateLap = null;
+        LapHistoryMark? candidateHistory = null;
+        if (candidate)
+        {
+            CarStateService? lapService;
+            lock (_lock) lapService = _car;
+            candidateLap = lapService?.ReadLapMark();
+            candidateHistory = lapService?.ReadLapHistory();
+        }
         lock (_lock)
         {
-            if (candidate) _candidate = (cp, issue, car, DateTime.UtcNow);
+            if (candidate) _candidate = (cp, issue, car, DateTime.UtcNow, candidateLap, candidateHistory);
             else
             {
                 _checkpoint = cp;

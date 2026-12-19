@@ -63,11 +63,10 @@ def rejection_reason(report):
         # Active Reset (v0.19.13): the basic check names what it refused
         if cause == 93008 and check in (931, 932, 933):
             reason = ("Save rejected: the car has damage or a mechanical failure that the exact restore can't save "
-                      "(LMU marks the car as failed). Repair the car in the pits (or restart the session), then save again. "
-                      "The position restore still works.")
+                      "(LMU marks the car as failed). Repair the car in the pits (or restart the session), then save again.")
             if check == 932:
                 reason = ("Save rejected: the car's suspension geometry is out (damage). Repair the car in the pits "
-                          "(or restart the session), then save again. The position restore still works.")
+                          "(or restart the session), then save again.")
         elif cause == 93008 and check in (934, 935, 936):
             reason = ("Save rejected: LMU's car data could not be read consistently this time. "
                       "Drive on for a moment and save again.")

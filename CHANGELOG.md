@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.19.14
+
+- **A checkpoint kept after a refused save now has its own lap.** When the exact restore refused a save (for example
+  93008) and the press was kept for the position restore, that checkpoint used the lap count and the fuel / VE lap history
+  of the checkpoint before it - so a restore could put LMU's lap counter back to that older lap and bring back an older
+  laps-left estimate. The copy now keeps the lap and the lap history of its own press (also used for normal saves, read
+  at the moment of the press instead of a moment later).
+- **93008 messages:** the new damage messages no longer promise that the position restore still works (that depends on
+  whether an earlier checkpoint exists). The tutorial's section on save codes explains the check numbers.
+
 ## v0.19.13
 
 - **Code 93008 now says why.** When the exact restore refused a save with 93008 and no check number, the message said
