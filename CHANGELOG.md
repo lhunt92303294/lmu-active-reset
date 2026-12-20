@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.20.3
+
+- **Restore after the pits could go back to an older checkpoint:** if the app missed pairing a save with its copy for
+  after the pits, Restore after a pit visit took you back to the save before it. Now:
+  - The app pairs each save with the exact copy that save wrote (it waits briefly for it).
+  - If it still missed a save, the restore after the pits uses the exact copy of your last save, the same checkpoint
+    an on-track restore goes to.
+  - If that can't be restored exactly, Restore is refused with a message instead of going to an older checkpoint.
+  - Every pairing step is written to the Copy log.
+
 ## v0.20.2
 
 - **Fuel / VE laps-left estimate after a restore:** when the car crossed the line right after a restore, LMU could count

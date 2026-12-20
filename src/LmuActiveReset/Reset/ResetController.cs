@@ -68,6 +68,7 @@ public sealed class ResetController : IDisposable
     private int _pitSaveId, _pitConfirmedId = -1;
     private bool _pitInFlight;
     private DateTime _pitSaveAt = DateTime.MinValue;
+    private long _seqKnown = -1;             // v0.20.3: the newest carry sequence the app paired (a new save's copy is newer)
     private bool _pitFlagOn;
     private string? _pitLastNote;
     private static readonly TimeSpan PitPairing = TimeSpan.FromSeconds(5);
@@ -324,7 +325,7 @@ public sealed class ResetController : IDisposable
             var carry = SectorCarry.Read(_enginePid);
             sb.AppendLine("Damage check: " + (_damage.Current ?? "nothing blocks the restore"));
             sb.AppendLine($"Exact restore after the pits: {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { } sp ? $"Active Reset build ({sp.Id})" : "Sector's original")}   "
-                          + $"carried: {(carry == null ? "no section" : $"#{carry.Sequence}{(carry.Ready ? "" : " not ready")}, paired #{_carrySeq}, adoptions {carry.Adoptions}, last {SectorCarry.Describe(carry.Result, carry.Detail)}")}   last restore: {_carryLast ?? "-"}");
+                          + $"carried: {(carry == null ? "no section" : $"#{carry.Sequence}{(carry.Ready ? "" : " not ready")}, paired #{_carrySeq}{(MissedSave() is long ms ? $" (last save #{ms} not paired)" : "")}, adoptions {carry.Adoptions}, last {SectorCarry.Describe(carry.Result, carry.Detail)}")}   last restore: {_carryLast ?? "-"}");
             if (SectorCarry.ReadDiag(_enginePid) is { } dg && carry is { Result: > 0 })
             {
                 static string F(double[] a, string fmt) => string.Join(" / ", a.Select(x => x.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture)));
@@ -528,6 +529,7 @@ public sealed class ResetController : IDisposable
         {
             changed = _engine != engine || _enginePid != pid;
             if (!changed) return;
+            if (_enginePid != pid) _seqKnown = -1;          // the carry section belongs to one LMU process
             _engine = engine;
             _enginePid = pid;
             _state["engine"] = engine;
@@ -774,11 +776,23 @@ public sealed class ResetController : IDisposable
     private void StartPitCopy()
     {
         int id, pid;
+        string? skipped = null;
         lock (_lock)
         {
-            if (_engine != "sector" || _pitBusy || _pitInFlight) return;
+            if (_engine != "sector") return;
             pid = _enginePid;
-            if (!_basic.ReadyFor(pid)) return;
+            if (_pitBusy) skipped = "a restore was running";
+            else if (_pitInFlight) skipped = "the copy of the previous press was still being taken";
+            else if (!_basic.ReadyFor(pid)) skipped = "the position restore was not ready for this LMU yet";
+        }
+        if (skipped != null)
+        {
+            AppInfo.Log("Through the pits: no copy taken at this save press - " + skipped + ".");
+            return;
+        }
+        lock (_lock)
+        {
+            if (_pitBusy || _pitInFlight) return;
             id = ++_pitSaveId;
             _pitInFlight = true;
             _pitSaveAt = DateTime.UtcNow;
@@ -814,7 +828,12 @@ public sealed class ResetController : IDisposable
             inFlight = _pitInFlight;
             _pitConfirmedId = recent ? _pitSaveId : -1;
         }
-        if (!recent) { PitLost(null); return; }          // saved without a copy (e.g. before the build check finished)
+        if (!recent)                                       // saved without a copy (e.g. before the build check finished)
+        {
+            AppInfo.Log("Through the pits: Sector saved, but no copy was taken at that press - the copy of the earlier checkpoint was dropped.");
+            PitLost(null);
+            return;
+        }
         if (!inFlight) PitCommit();                       // otherwise the copy is committed when it is ready
     }
 
@@ -825,13 +844,30 @@ public sealed class ResetController : IDisposable
         if (_basic.CommitCandidate(PitPairing + TimeSpan.FromSeconds(5), refused: fallback))
         {
             int pid;
-            lock (_lock) pid = _enginePid;
-            var carry = fallback ? null : SectorCarry.Read(pid);
+            long before;
+            lock (_lock) { pid = _enginePid; before = _seqKnown; }
+            // v0.20.3: pair with the exact copy written by this save - newer than any copy paired before (wait briefly)
+            SectorCarry.State? carry = null;
+            if (!fallback)
+            {
+                var until = DateTime.UtcNow.AddMilliseconds(1000);
+                while (true)
+                {
+                    carry = SectorCarry.Read(pid);
+                    if (carry == null || (carry.Ready && carry.Sequence > before) || DateTime.UtcNow >= until) break;
+                    Thread.Sleep(50);
+                }
+            }
+            long seq = carry is { Ready: true } && carry.Sequence > before ? carry.Sequence : -1;
             lock (_lock)
             {
                 _pitCopy = true; _pitLastNote = null; _state["pit_restores"] = 0; _savedInUse = false; _savedExact = false; _keptExactSeq = -1; _pitFallbackActive = fallback;
-                _carrySeq = carry is { Ready: true } ? carry.Sequence : -1;
+                _carrySeq = seq;
+                if (seq > 0) _seqKnown = seq;
             }
+            AppInfo.Log(fallback ? "Through the pits: Sector refused the save - the copy is kept for the position restore only."
+                        : seq > 0 ? $"Through the pits: copy kept for this save (exact copy #{seq})."
+                        : $"Through the pits: copy kept for this save, without an exact copy (section {(carry == null ? "none" : $"#{carry.Sequence}{(carry.Ready ? "" : " not ready")}")}, last paired #{before}).");
             if (fallback)
             {
                 const string text = "Saved for the position restore only - the exact restore refused this car state.";
@@ -840,7 +876,26 @@ public sealed class ResetController : IDisposable
                 Flash("save");
             }
         }
-        else PitLost(fallback ? "the exact restore refused the save and the position copy could not be kept" : null);
+        else
+        {
+            if (!fallback) AppInfo.Log("Through the pits: Sector saved, but the copy taken at that press was too old or already used - the copy of the earlier checkpoint was dropped.");
+            PitLost(fallback ? "the exact restore refused the save and the position copy could not be kept" : null);
+        }
+    }
+
+    /// <summary>v0.20.3: Sector saved after the checkpoint the app's copy belongs to, without the app pairing that save
+    /// (the carry section moved on past the paired copy). Then the copy is older than Sector's checkpoint. Null = not so.</summary>
+    private long? MissedSave()
+    {
+        int pid;
+        long seq;
+        lock (_lock)
+        {
+            if (!_pitCopy || _savedInUse || _pitFallbackActive || _carrySeq <= 0) return null;
+            pid = _enginePid;
+            seq = _carrySeq;
+        }
+        return SectorCarry.Read(pid) is { Ready: true } st && st.Sequence > seq ? st.Sequence : null;
     }
 
     /// <summary>The full reset's checkpoint has no matching copy: drop the old copy (it belongs to an earlier checkpoint).</summary>
@@ -888,6 +943,13 @@ public sealed class ResetController : IDisposable
             return null;
         }
         var st = SectorCarry.Read(pid);
+        // v0.20.3: the section holds a newer save than the paired one: Sector saved without the app pairing it. That newest
+        // exact copy is Sector's own checkpoint (the one an on-track restore goes to), so it is the one to restore.
+        if (!saved && seq > 0 && st is { Ready: true } && st.Sequence > seq)
+        {
+            AppInfo.Log($"Exact restore after the pits: the app had not paired your last save (paired {seq}, section {st.Sequence}) - restoring that last save, Sector's own checkpoint.");
+            seq = st.Sequence;
+        }
         if (seq <= 0 || st == null || !st.Ready || st.Sequence != seq)
         {
             AppInfo.Log($"Exact restore after the pits: no carried checkpoint for this one (paired {seq}, section {(st == null ? "none" : $"{st.Sequence}{(st.Ready ? "" : " not ready")}")}).");
@@ -968,6 +1030,12 @@ public sealed class ResetController : IDisposable
             if (_damage.Check(exact: true) is { } damaged) return Rejected(damaged, sound);
             await WaitForCountdown();
             if (await CarryRestore(sound) is { } exact) return exact;
+            // v0.20.3: never put the car back at an older checkpoint than your last save
+            if (MissedSave() is long missed)
+            {
+                AppInfo.Log($"Restore after the pits: refused - the copy for the position restore belongs to an older save than your last one (paired {_carrySeq}, last save {missed}).");
+                return Rejected("Restore refused: the copy for after the pits is from an older checkpoint than your last save, and your last save could not be restored exactly. Save again on track.", sound);
+            }
             if (_damage.Check(exact: false) is { } damagedNow) return Rejected(damagedNow, sound);
             Publish(new JsonObject { ["readiness"] = ReleasedHint("Restoring your checkpoint from before the pits") });
             Process? child;
@@ -1259,7 +1327,7 @@ public sealed class ResetController : IDisposable
             else
                 exactNote = " Position restore: " + loadWhy + ".";
         }
-        lock (_lock) { _pitCopy = true; _savedInUse = true; _savedExact = seq > 0; _keptExactSeq = -1; _state["pit_restores"] = 0; _carrySeq = seq; }
+        lock (_lock) { _pitCopy = true; _savedInUse = true; _savedExact = seq > 0; _keptExactSeq = -1; _state["pit_restores"] = 0; _carrySeq = seq; if (seq > _seqKnown) _seqKnown = seq; }
         _damage.ResetBaseline();
         Note(r.Message + exactNote, "save");
         return await PitRestore();
@@ -1474,7 +1542,19 @@ public sealed class ResetController : IDisposable
             Note(_settings.ExactAfterPits && _carrySeq > 0
                 ? "LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - exact if the car allows it, otherwise as a position restore."
                 : "LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - as a position restore.", "waiting");
+        // v0.20.3: a save the app did not pair - say so at once (the restore after the pits uses that save's exact copy, or refuses)
+        bool pairing;
+        lock (_lock) pairing = _pitInFlight || DateTime.UtcNow - _pitSaveAt < PitPairing + TimeSpan.FromSeconds(5);
+        if (!pairing && MissedSave() is long missed)
+        {
+            bool first;
+            lock (_lock) { first = missed != _missedNoted; _missedNoted = missed; }
+            if (first)
+                AppInfo.Log($"Through the pits: Sector saved without the app pairing that save (paired {_carrySeq}, section {missed}; last report {ev ?? "-"}, fresh {fresh}, checkpoint {cp}).");
+        }
     }
+
+    private long _missedNoted = -1;
 
     private static Dictionary<string, object?> Fail(string msg) => new() { ["ok"] = false, ["error"] = msg };
 
