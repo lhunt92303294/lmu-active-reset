@@ -41,6 +41,9 @@ public sealed class ResetController : IDisposable
 
     // Basic reset (Inactive Reset's engine) on LMU builds that Sector's module does not support
     private readonly BasicReset _basic = new();
+    private readonly LayoutProbe _layouts = new();          // v0.20.4 (test): layouts of one venue (read-only)
+    private SetupCheck? _setupCheck;                           // v0.20.4 (test): setup values after the pits (read-only)
+    private SetupCheck Setup => _setupCheck ??= new SetupCheck(n => _basic.ReadPhysicsBlock(n));
     // v0.16.0: no restore of a car that lost a wheel or part, or with damage the restore can't undo
     private readonly DamageGuard _damage = new(() => BasicReset.SharedMemoryLayout,
                                                () => ResetRuntime.SelectedPack is not { } p || p.Bodywork);
@@ -970,6 +973,8 @@ public sealed class ResetController : IDisposable
             AppInfo.Log("Exact restore after the pits: the listener was not ready or the carried checkpoint changed.");
             return null;
         }
+        try { Setup.BeforeCarried(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check: " + e.Message); }
         string flag = Path.Combine(session, "ar-carry-restore");
         int restoresBefore;
         lock (_lock) restoresBefore = _state["restore_count"] is JsonValue rb && rb.TryGetValue(out int nb) ? nb : 0;
@@ -1003,6 +1008,12 @@ public sealed class ResetController : IDisposable
         AppInfo.Log($"Exact restore after the pits: {(ok ? "done" : "refused")} - {why}" + (ok ? "" : $" ({r.GetValueOrDefault("error")})"));
         lock (_lock) { _state["readiness"] = null; _carryLast = (ok ? "done: " : "refused: ") + why; }
         if (!ok) return null;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(1200);
+            try { Setup.AfterCarried(); }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check: " + e.Message); }
+        });
         int count;
         lock (_lock) count = (_state["pit_restores"] is JsonValue pr && pr.TryGetValue(out int n) ? n : 0) + 1;
         string text = (saved ? $"Back at “{_basic.SavedName}” - exact restore" : "Back at your checkpoint from before the pits - exact restore")
@@ -1104,11 +1115,21 @@ public sealed class ResetController : IDisposable
             bool running;
             lock (_lock) running = _gameRunning && !_gameEac && _engine != null;
             bool control = running && await DrivingOnTrack(unknown: false);
+            bool sector, busy;
             lock (_lock)
             {
                 if (!control) _controlSince = null;
                 else _controlSince ??= DateTime.UtcNow;
+                sector = _engine == "sector";
+                busy = _pitBusy;
             }
+            // v0.20.4 (test, read-only): the setup check's readings and the layout probe
+            try
+            {
+                Setup.Tick(control && sector && !busy);
+                _layouts.Tick(control);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check / layout probe: " + e.Message); }
             await Task.Delay(running ? 250 : 1000);
         }
     }
@@ -1506,6 +1527,13 @@ public sealed class ResetController : IDisposable
             _basic.LapEvent("save (exact restore)");
             _basic.MarkLap();
             PitSectorSaved();
+            int savePid;
+            lock (_lock) savePid = _enginePid;
+            _ = Task.Run(async () =>
+            {
+                try { Setup.Saved(); await _layouts.Saved(savePid); }
+                catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check / layout probe: " + e.Message); }
+            });
         }
         else if (fresh && ev == "restore")
         {

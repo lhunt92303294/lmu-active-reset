@@ -809,6 +809,20 @@ public sealed partial class CarStateService : IDisposable
         return (vehicle, physics);
     }
 
+    /// <summary>Active Reset v0.20.4: a raw read-only copy of the player car's physics object (for the setup check).</summary>
+    public (ulong Physics, byte[] Data)? ReadPhysicsBlock(int length)
+    {
+        lock (_lock)
+        {
+            try
+            {
+                var (_, physics) = Car();
+                return (physics, _session.Memory.ReadBytes(physics, length));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { return null; }
+        }
+    }
+
     private CarStateLearner LearnerFor(string vehicle)
     {
         if (_learner == null || _learner.Vehicle != vehicle)

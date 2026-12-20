@@ -62,6 +62,18 @@ public static class SupportLog
             sb.AppendLine(Tail(PitProbe.LogFile, 300) ?? "(empty)");
             sb.AppendLine();
         }
+        if (File.Exists(SetupCheck.LogFile))
+        {
+            sb.AppendLine("=== setup-check.log (last 200 lines: setup values after the exact restore after the pits - kept or set back) ===");
+            sb.AppendLine(Tail(SetupCheck.LogFile, 200) ?? "(empty)");
+            sb.AppendLine();
+        }
+        if (File.Exists(LayoutProbe.LogFile))
+        {
+            sb.AppendLine("=== layout-probe.log (last 300 lines: track layouts, shared paths and the car at each save) ===");
+            sb.AppendLine(Tail(LayoutProbe.LogFile, 300) ?? "(empty)");
+            sb.AppendLine();
+        }
         if (File.Exists(BasicReset.LapProbeFile))
         {
             sb.AppendLine("=== lap-probe.log (last 400 lines: LMU's lap bookkeeping around saves, restores and laps) ===");

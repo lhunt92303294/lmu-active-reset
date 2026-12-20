@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.20.4
+
+- **Setup check (test):** after an exact restore after the pits, the Copy log lists which setup values kept your new
+  setup and which went back to the checkpoint's. To test, change one setting per pit stop (for example diff preload,
+  then coast, then brake bias, then tyre pressures), restore, and send the Copy log. Drive at least 10 seconds at speed
+  before each save so the check can tell setup values from car state.
+- **Track layouts (test, round 1):** the Copy log now shows LMU's track layouts, which layouts share the same path
+  (for example Paul Ricard's), and the car's position at each save. Nothing about the restores changes yet.
+
 ## v0.20.3
 
 - **Restore after the pits could go back to an older checkpoint:** if the app missed pairing a save with its copy for

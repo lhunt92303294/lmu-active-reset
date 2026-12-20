@@ -300,3 +300,7 @@ Active Reset patch 39 (v0.20.2) - fuel / VE lap history repaired after a restore
     3 minutes) and takes a "lap" that used next to nothing out of both live trackers (LapHistory.Clean). When the 3-lap
     ring is then empty, the older laps of the second ring stand in for the average. Only on LMU builds whose tracker
     layout is known.
+
+Active Reset patch 40 (v0.20.4) - raw read of the car's physics object
+  CarStateService.ReadPhysicsBlock: a read-only copy of the start of the player car's physics object, for the app's
+    setup check (which setup values the exact restore after the pits sets back). Nothing is written.

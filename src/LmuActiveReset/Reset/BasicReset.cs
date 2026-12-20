@@ -79,6 +79,14 @@ public sealed class BasicReset
         if (now) Log(); else Task.Run(Log);
     }
 
+    /// <summary>v0.20.4: a raw read-only copy of the car's physics object (setup check), null when not readable now.</summary>
+    public (ulong Physics, byte[] Data)? ReadPhysicsBlock(int length)
+    {
+        CarStateService? service;
+        lock (_lock) service = _car;
+        return service?.ReadPhysicsBlock(length);
+    }
+
     /// <summary>Car state values that did not match at a save (CarStateService.CarLogFile), for the Copy log.</summary>
     public static string CarLogFile => Path.Combine(CarDirectory, "car-state.log");
 
