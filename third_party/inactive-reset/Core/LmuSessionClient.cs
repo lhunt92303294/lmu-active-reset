@@ -318,8 +318,11 @@ public sealed class LmuSessionClient
         throw new GateException("LMU is still returning to the menu. Wait for it to finish, then refresh setup.");
     }
 
+    /// <param name="applyPreset">Active Reset patch 42: false = LMU's setup is used as it is (its preset is not applied
+    /// again first). Applying LMU's preset names the car without a team livery's paint.</param>
+    /// <param name="onSave">Active Reset patch 42: receives the session LMU generated, before it is loaded (for the log).</param>
     public async Task StartAsync(Action<string> progress, CancellationToken cancellation = default,
-        JsonObject? expectedSetup = null)
+        JsonObject? expectedSetup = null, bool applyPreset = true, Action<JsonObject>? onSave = null)
     {
         await RequireMenuAsync(cancellation);
         var setup = await SetupAsync(cancellation);
@@ -333,14 +336,18 @@ public sealed class LmuSessionClient
         var preset = await PresetAsync(cancellation);
         var launchPreset = LaunchPreset(preset, setup);
         progress("Preparing your session…");
-        await PostAsync("/rest/garage/refreshsetups", null, cancellation);
-        await PostAsync("/rest/sessions/SessionPresets/applyPreset", launchPreset, cancellation);
-        var accepted = await SetupAsync(cancellation);
-        if (!SameSessionValues(setup, accepted))
-            throw new GateException("Applying LMU's preset changed the session setup. Refresh from LMU and review it before starting.");
+        if (applyPreset)
+        {
+            await PostAsync("/rest/garage/refreshsetups", null, cancellation);
+            await PostAsync("/rest/sessions/SessionPresets/applyPreset", launchPreset, cancellation);
+            var accepted = await SetupAsync(cancellation);
+            if (!SameSessionValues(setup, accepted))
+                throw new GateException("Applying LMU's preset changed the session setup. Refresh from LMU and review it before starting.");
+        }
         var save = Object(await PostAsync("/rest/sessions/SaveLoad/generateSaveFileFromSessionPreset", launchPreset, cancellation));
         if (save["SessionPreset"] is not JsonObject generated || !SameSetup(generated, launchPreset))
             throw new GateException("LMU's generated session does not match the accepted setup. Nothing was loaded.");
+        onSave?.Invoke(save);
         await RequireMenuAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
         // After LMU accepts loadGame, cancellation stops monitoring; it cannot undo a game load.

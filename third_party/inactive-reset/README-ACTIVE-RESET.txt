@@ -311,3 +311,8 @@ Active Reset patch 41 (v0.21.0) - custom livery cars can be chosen
     car selection picks by that name.
   (v0.21.2) That car list is read straight from LMU's local menu interface (read-only), because it is not one of the
     menu calls LmuApiRoutes resolves.
+
+Active Reset patch 42 (v0.21.4) - start without applying LMU's preset again
+  LmuSessionClient.StartAsync: applyPreset = false skips refreshing setups and applying LMU's preset before the session
+    is generated and loaded (the app uses it when LMU's car has a team livery: the preset names the car without its
+    paint). onSave receives the generated session before it is loaded, for the app's log.

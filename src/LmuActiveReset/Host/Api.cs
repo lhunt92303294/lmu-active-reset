@@ -89,6 +89,7 @@ public sealed class Api
             case "launch/preset/delete": return _launch.DeletePreset(Req(b, "name"));
             case "launch/preset/folder": _launch.OpenPresetFolder(); return Empty();
             case "launch/livery/name": return _launch.NameLivery(Req(b, "livery_id"), J.Str(J.Get(b, "name")));
+            case "launch/livery/forget": return _launch.ForgetLivery(Req(b, "livery_id"));
             // ---------------------------------------------------------------- Active Reset
             case "reset/state": return _reset.View();
             case "reset/enable": _reset.SetEnabled(J.Bool(J.Get(b, "on"))); return _reset.View();

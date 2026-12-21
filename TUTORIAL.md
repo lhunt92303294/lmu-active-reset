@@ -1,4 +1,4 @@
-# LMU Active Reset v0.21.3 – Tutorial
+# LMU Active Reset v0.21.4 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -358,7 +358,12 @@ show fewer animations.
 
 The **Launch** page sets up an offline session and starts it, so LMU loads straight into the session.
 
-- **Tabs:** Track & car, Sessions, Weather, Opponents & rules, Assists. Each tab shows a short summary of what's set.
+- **Tabs:** Track & car, Sessions, Weather, Opponents & rules, Advanced. Each tab shows a short summary of what's set.
+  Assists aren't on the page: set them in LMU.
+- **Default track state:** the first time the page reads LMU's menu after LMU starts (or when you start a session from
+  the app without a preset), every session is set to a saturated track (Starting grip *Preset: Saturated*) that stays
+  as it is (RealRoad time scale *Static*). Change it afterwards as you like.
+- **Temperatures** can be typed (press Enter) or changed with the arrows.
 - **Changing the setup:** LMU must be in its main menu. The ‹ › arrows work like LMU's own menu: every change is made in
   LMU and read back, so the page always shows what LMU really has.
 - **Track names:** where LMU names a layout after its event ("6 Hours of Portimao"), the app shows the circuit with
@@ -368,7 +373,8 @@ The **Launch** page sets up an offline session and starts it, so LMU loads strai
     example "WEC 2025" or "ELMS 2026").
   - *Team liveries* come from your team in LMU's online service, which the app doesn't use. Pick one in LMU's own car
     picker (race weekend or online) and go back to LMU's main menu: the app shows it first in that car's list, and
-    *Name it* gives it a name. Picking a car in the app replaces it.
+    *Name it* gives it a name. The app remembers every team livery you pick; the one on LMU's car is marked "On LMU's
+    car now". To drive another one, pick it in LMU (× removes one from the list). Picking a car in the app replaces it.
   - *Custom Team #397 · plain* is the car team liveries go on, without a team livery. It's listed last.
 - **Start session:** if LMU isn't running, the app opens it first (without Easy Anti-Cheat), waits for its main menu and
   then starts. Progress is shown in the bar at the bottom.

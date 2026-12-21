@@ -2,6 +2,20 @@
 
 Newest first.
 
+## v0.21.4
+
+- **Launch: team livery distorted after starting from the app (test).** When LMU's car has a team livery, Start now
+  uses LMU's setup as it is instead of applying LMU's session preset again first, which names the car without its
+  paint. The Copy log records what LMU put in the session for the car.
+- **Launch: Advanced tab instead of Assists.** It has LMU's Advanced options: time scale, flag rules, track limits
+  rules, mechanical failures, AI aggression and track limits points allowed. Assists are left to LMU and are no longer
+  part of presets.
+- **Launch: named team liveries stayed in the list only while picked.** The app now remembers every team livery you
+  pick in LMU, with its name; the one on LMU's car is marked. × removes one from the list.
+- **Launch: default track state.** Once per LMU start, every session gets a saturated track (Starting grip
+  "Preset: Saturated") that stays as it is (RealRoad time scale "Static"), instead of LMU's 15x.
+- **Launch: temperatures can be typed.**
+
 ## v0.21.3
 
 - **Launch: your team livery still didn't show, so it couldn't be named.** LMU's menu storage keeps its entries in a
