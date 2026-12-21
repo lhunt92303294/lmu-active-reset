@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.22.5
+
+- **Launch: starts the session in LMU's own order (team livery test).** Start now does what LMU's own Start button does:
+  refresh the car setups, send the car with its team livery paint, apply the session settings (with your track state,
+  weather and race length) to LMU's menu, then make and load the session. Before, the app sent the car last and didn't
+  apply the settings to LMU's menu as part of the start.
+
 ## v0.22.4
 
 - **Launch: LMU stayed on its start screen ("Press any button to start").** When Start has just opened LMU, the app now

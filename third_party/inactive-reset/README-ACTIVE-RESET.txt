@@ -334,3 +334,9 @@ Active Reset patch 45 (v0.22.1) - LMU's main menu with the last session still lo
     reads LMU's setup back afterwards.
 
 Active Reset patch 44 addendum (v0.22.4): Differences is public, for the app to compare a preset it applied with LMU's read-back.
+
+Active Reset patch 46 (v0.22.5) - LMU's own start order
+  LmuSessionClient.StartAsync: editPreset also works with applyPreset = true (the edited preset is applied to LMU's
+    menu; the menu-unchanged check is skipped then), and beforeApply runs between refreshsetups and applyPreset - where
+    LMU's own singleplayer start sends the car with its team livery paint (SetCurrentVehicle). Order: refreshsetups,
+    beforeApply, applyPreset, generateSaveFileFromSessionPreset, loadGame.

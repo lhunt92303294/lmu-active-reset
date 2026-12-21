@@ -333,7 +333,7 @@ public sealed class LmuSessionClient
     /// <param name="onSave">Active Reset patch 42: receives the session LMU generated, before it is loaded (for the log).</param>
     public async Task StartAsync(Action<string> progress, CancellationToken cancellation = default,
         JsonObject? expectedSetup = null, bool applyPreset = true, Action<JsonObject>? onSave = null,
-        Func<JsonObject, JsonObject>? editPreset = null, Action<string>? onDifference = null)
+        Func<JsonObject, JsonObject>? editPreset = null, Action<string>? onDifference = null, Func<Task>? beforeApply = null)
     {
         await RequireMenuAsync(cancellation);
         var setup = await SetupAsync(cancellation);
@@ -346,20 +346,18 @@ public sealed class LmuSessionClient
             throw new GateException("Choose a car and track that you own before starting.");
         var preset = await PresetAsync(cancellation);
         var launchPreset = LaunchPreset(preset, setup);
-        // Active Reset patch 44: the caller's own values written into LMU's preset (not applied to the menu: the save is
-        // generated from it directly)
-        if (editPreset is not null)
-        {
-            if (applyPreset) throw new ArgumentException("An edited preset is not applied to LMU's menu.", nameof(applyPreset));
-            launchPreset = editPreset(launchPreset);
-        }
+        // Active Reset patch 44: the caller's own values written into LMU's preset (patch 46: also applied to LMU's menu)
+        if (editPreset is not null) launchPreset = editPreset(launchPreset);
         progress("Preparing your session…");
         if (applyPreset)
         {
             await PostAsync("/rest/garage/refreshsetups", null, cancellation);
+            // patch 46: LMU's own start sends the car (with a team livery's paint) here, between these two calls
+            if (beforeApply is not null) await beforeApply();
             await PostAsync("/rest/sessions/SessionPresets/applyPreset", launchPreset, cancellation);
             var accepted = await SetupAsync(cancellation);
-            if (!SameSessionValues(setup, accepted))
+            // with the caller's own values the menu changes on purpose (track state, weather)
+            if (editPreset is null && !SameSessionValues(setup, accepted))
                 throw new GateException("Applying LMU's preset changed the session setup. Refresh from LMU and review it before starting.");
         }
         var save = Object(await PostAsync("/rest/sessions/SaveLoad/generateSaveFileFromSessionPreset", launchPreset, cancellation));

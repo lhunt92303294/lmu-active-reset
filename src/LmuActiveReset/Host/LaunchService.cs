@@ -602,7 +602,13 @@ public sealed class LaunchService
                 var menu = _reset.LaunchMenu();
                 var paint = await ApplyDraft(menu, draft);
                 var written = new List<string>();
-                await menu.StartAsync(Progress, applyPreset: false, onSave: save =>
+                // v0.22.5: LMU's own start order: refresh setups, the car with its team livery paint, the session preset
+                // (with the app's track state, weather...) applied to LMU's menu, then the session generated and loaded
+                string? startCar = draft["team_livery"] is JsonValue tl && tl.TryGetValue(out string? tlId) && tlId != null
+                    ? J.LoadFile(KnownFile)[tlId]?["vehicle"]?.GetValue<string>() : null;
+                Func<Task>? sendPaint = paint != null && startCar != null
+                    ? async () => { await SendCar(menu, startCar!, paint, draft["team_livery"]!.GetValue<string>()); } : null;
+                await menu.StartAsync(Progress, applyPreset: true, beforeApply: sendPaint, onSave: save =>
                     {
                         LogSave(save, paint != null);
                         if (fresh) _ = Task.Run(PassStartScreen);      // from when LMU loads the session
@@ -666,15 +672,6 @@ public sealed class LaunchService
         setup = await menu.SetupAsync();
         if ((track != null && Sel("trackInfo", "id") != track) || (car != null && !string.Equals(Sel("selectedCar", "id"), car, StringComparison.OrdinalIgnoreCase)))
             throw new GateException("LMU kept its last session's track or car. Leave that session in LMU's main menu, then press Start again.");
-        // v0.22.4: the track state, time scale, race length and weather also into LMU's menu (LMU's session preset,
-        // applied and read back), so the session LMU generates has them
-        Progress("Setting the track state and weather in LMU…");
-        var edited = EditPreset((JsonObject)(await menu.RequestPresetAsync()).DeepClone(), d, new List<string>(), paint, PlainCustom(d, paint));
-        await menu.ApplyPresetAsync(edited);
-        var diff = LmuSessionClient.Differences(edited, await menu.RequestPresetAsync(), "").Where(x => !x.StartsWith("Grid", StringComparison.Ordinal)).Take(20).ToList();
-        AppInfo.Log("Launch: LMU's menu took the track state and weather" + (diff.Count == 0 ? "." : ", with these differences: " + string.Join("; ", diff)));
-        // the car once more, last: LMU's car picker sends it right before its own start (team livery paint)
-        if (paint != null && car != null) await SendCar(menu, car, paint, livId);
         return paint;
     }
 
