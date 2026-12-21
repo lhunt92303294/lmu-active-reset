@@ -289,12 +289,41 @@ public sealed class BasicReset
     public LmuSessionClient MenuClient() => Menu();
 
     private LmuSessionClient? _launchMenu;
+    private bool _launchStandard, _launchChecked;
     /// <summary>v0.22.1: the Launch page's own client, which also works in LMU's main menu while its last session is
-    /// still loaded there (patch 45).</summary>
+    /// still loaded there (patch 45). v0.22.2: like the reset's client, it uses LMU's standard local routes when LMU's
+    /// menu files can't be read for them.</summary>
     public LmuSessionClient LaunchClient()
     {
         Menu();
-        lock (_lock) return _launchMenu ??= new LmuSessionClient(dataDirectory: Data) { AllowLoadedSession = true };
+        LmuSessionClient client;
+        lock (_lock)
+        {
+            if (_launchMenu == null || (_standardRoutes && !_launchStandard))
+            {
+                _launchStandard = _launchChecked = _standardRoutes;
+                _launchMenu = _launchStandard ? new LmuSessionClient(http: StandardHttp) { AllowLoadedSession = true }
+                                              : new LmuSessionClient(dataDirectory: Data) { AllowLoadedSession = true };
+            }
+            if (_launchChecked) return _launchMenu;
+            client = _launchMenu;
+        }
+        try
+        {
+            client.NavigationAsync().GetAwaiter().GetResult();
+            lock (_lock) _launchChecked = true;
+        }
+        catch (GateException e) when (e.Message.StartsWith("LMU API discovery", StringComparison.Ordinal))
+        {
+            AppInfo.Log("Launch: " + e.Message + " Using LMU's standard local routes.");
+            lock (_lock)
+            {
+                _launchStandard = _launchChecked = true;
+                return _launchMenu = new LmuSessionClient(http: StandardHttp) { AllowLoadedSession = true };
+            }
+        }
+        catch (GateException) { }        // LMU isn't answering yet: checked again next time
+        return client;
     }
 
     private LmuSessionClient Menu()

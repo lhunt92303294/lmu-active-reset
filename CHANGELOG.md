@@ -2,6 +2,16 @@
 
 Newest first.
 
+## v0.22.2
+
+- **Launch: Start stopped with "LMU API discovery: the main menu bundle is missing…".** The Launch page now uses LMU's
+  standard local routes when LMU's menu files can't be read for them, like the reset already does. This also made LMU
+  start and then do nothing.
+- **Launch: weather that changes during the session.** Switch on *Changes during the session* to set the start, 25%,
+  50%, 75% and finish apart. *Copy from LMU* takes over changing weather too.
+- **Launch: values copied from LMU could be lost** when the launch setup was first made from LMU's menu (sessions,
+  settings, race length). Fixed.
+
 ## v0.22.1
 
 - **Launch: "LMU is in a session" while in LMU's main menu.** After you leave a session to LMU's main menu, LMU keeps

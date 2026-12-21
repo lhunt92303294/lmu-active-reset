@@ -2330,9 +2330,23 @@ function renderLaunch() {
             'How fast the track rubbers in and changes. Static: the grip stays as it starts.'));
       })));
 
-  // ---------- weather (one weather per session, the same in every part of it)
+  // ---------- weather: one for the whole session, or one per part of it (LMU's weather slots: start ... finish)
   const W = d.weather[LCH.wx] || null;
-  const wxSet = patch => lchEdit(x => { x.weather[LCH.wx] = Object.assign({ sky: 0, rain: 0, temp: 22 }, x.weather[LCH.wx] || {}, patch); });
+  const SLOTS = ['Start', '25%', '50%', '75%', 'Finish'];
+  const wxSet = patch => lchEdit(x => {
+    const cur = Object.assign({ sky: 0, rain: 0, temp: 22 }, x.weather[LCH.wx] || {});
+    // a quick weather or a change of the whole session: every slot
+    if (cur.slots) cur.slots = cur.slots.map(sl => Object.assign({}, sl, patch));
+    x.weather[LCH.wx] = Object.assign(cur, patch);
+  });
+  const slotSet = (i, patch) => lchEdit(x => {
+    const cur = x.weather[LCH.wx];
+    cur.slots = cur.slots.map((sl, j) => j === i ? Object.assign({}, sl, patch) : sl);
+    if (i === 0) Object.assign(cur, patch);
+  });
+  const perSlot = !!(W && W.slots);
+  const skyList = LCH_SKY.map((l, i) => [i, lchLearned('WNV_SKY', i) || l]);
+  const rainList = Array.from({ length: 11 }, (_, i) => [i * 10, i * 10 + '%']);
   const wxCard = h('section', { class: 'card' },
     cardTitle('Weather', h('div', { class: 'seg small', role: 'tablist' },
       LCH_SESS.map(([k, l]) => h('button', { class: LCH.wx === k ? 'on' : '', role: 'tab', 'aria-selected': String(LCH.wx === k), onclick: () => { LCH.wx = k; renderLaunch(); } }, l)))),
@@ -2340,14 +2354,26 @@ function renderLaunch() {
       h('span', { class: 'muted small' }, 'Quick:'),
       [['Sunny', { sky: 0, rain: 0 }], ['Cloudy', { sky: 4, rain: 0 }], ['Rain', { sky: 8, rain: 100 }]].map(([l, p]) =>
         h('button', { class: 'btn small ghost', disabled: lock, onclick: () => wxSet(p) }, l)),
-      h('button', { class: 'btn small ghost', disabled: lock || !W, title: 'Use the weather LMU has set for this session', onclick: () => lchEdit(x => { delete x.weather[LCH.wx]; }) }, 'As in LMU')),
-    W ? h('div', { class: 'lch-wx1' },
-      h('div', { class: 'lch-sky', 'data-sky': String(W.sky || 0) }),
-      lchRow('Sky', lchPick(LCH_SKY.map((l, i) => [i, lchLearned('WNV_SKY', i) || l]), W.sky, v => wxSet({ sky: v }), {})),
-      lchRow('Rain chance', lchPick(Array.from({ length: 11 }, (_, i) => [i * 10, i * 10 + '%']), W.rain, v => wxSet({ rain: v }), {})),
-      lchRow('Temperature', lchNumIn(W.temp, { step: 1, min: -20, max: 60, def: 22, unit: '°C', label: 'Temperature in °C', set: v => wxSet({ temp: v }) })),
-      h('p', { class: 'muted small' }, 'The same all through the session.'))
-      : h('p', { class: 'muted' }, 'As LMU has it set. Pick a quick weather above to set your own.'));
+      h('button', { class: 'btn small ghost', disabled: lock || !W, title: 'Use the weather LMU has set for this session', onclick: () => lchEdit(x => { delete x.weather[LCH.wx]; }) }, 'As in LMU'),
+      W ? h('span', { class: 'lch-wx-mode' }, swEl(perSlot, on => lchEdit(x => {
+          const cur = x.weather[LCH.wx];
+          if (on) cur.slots = SLOTS.map(() => ({ sky: cur.sky || 0, rain: cur.rain || 0, temp: cur.temp == null ? 22 : cur.temp }));
+          else delete cur.slots;
+        }), 'Changes during the session', lock), h('span', { class: 'small' }, 'Changes during the session')) : null),
+    !W ? h('p', { class: 'muted' }, 'As LMU has it set. Pick a quick weather above to set your own.')
+      : perSlot ? h('div', { class: 'lch-wx' },
+        W.slots.map((sl, i) => h('div', { class: 'lch-slot' },
+          h('span', { class: 'lch-slot-t' }, SLOTS[i] || 'Slot ' + (i + 1)),
+          h('div', { class: 'lch-sky', 'data-sky': String(sl.sky || 0) }),
+          h('small', { class: 'muted' }, 'Sky'), lchPick(skyList, sl.sky, v => slotSet(i, { sky: v })),
+          h('small', { class: 'muted' }, 'Rain chance'), lchPick(rainList, sl.rain, v => slotSet(i, { rain: v })),
+          h('small', { class: 'muted' }, 'Temperature'), lchNumIn(sl.temp, { step: 1, min: -20, max: 60, def: 22, unit: '°C', label: SLOTS[i] + ' temperature in °C', set: v => slotSet(i, { temp: v }) }))))
+      : h('div', { class: 'lch-wx1' },
+        h('div', { class: 'lch-sky', 'data-sky': String(W.sky || 0) }),
+        lchRow('Sky', lchPick(skyList, W.sky, v => wxSet({ sky: v }))),
+        lchRow('Rain chance', lchPick(rainList, W.rain, v => wxSet({ rain: v }))),
+        lchRow('Temperature', lchNumIn(W.temp, { step: 1, min: -20, max: 60, def: 22, unit: '°C', label: 'Temperature in °C', set: v => wxSet({ temp: v }) })),
+        h('p', { class: 'muted small' }, 'The same all through the session. Switch on "Changes during the session" to set the start, 25%, 50%, 75% and finish apart.')));
 
   // ---------- opponents & rules
   const rawClasses = [...new Set(cars.map(c => c.cls_raw === 'Hypercar' ? 'Hyper' : c.cls_raw).filter(Boolean))].sort();
@@ -2383,7 +2409,7 @@ function renderLaunch() {
   const S = d.settings || {};
   const tabs = [['car', 'Track & car', (curTrack ? curTrack.layout : 'LMU\'s track') + ' · ' + (curCar ? curCar.model : 'LMU\'s car')],
     ['sessions', 'Sessions', onSess.join(', ') || 'none on'],
-    ['weather', 'Weather', LCH_SESS.some(([k]) => d.weather[k]) ? 'set' : 'as in LMU'],
+    ['weather', 'Weather', LCH_SESS.some(([k]) => d.weather[k]) ? (LCH_SESS.some(([k]) => d.weather[k] && d.weather[k].slots) ? 'set · changing' : 'set') : 'as in LMU'],
     ['rules', 'Opponents & rules', chosen.length ? chosen.map(c => c === 'Hyper' ? 'Hypercar' : c).join(', ') : 'no opponents'],
     ['advanced', 'Advanced', lchLabel('SESSSET_flag_rules', S.SESSSET_flag_rules) + ' · ' + lchLabel('SESSSET_Mech_Failures', S.SESSSET_Mech_Failures) + ' failures']];
   if (!tabs.some(t => t[0] === LCH.tab)) LCH.tab = 'car';

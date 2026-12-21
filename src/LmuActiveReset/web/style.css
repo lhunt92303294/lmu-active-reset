@@ -1008,3 +1008,4 @@ body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparen
 .lch-liv.team.nopick { opacity: .72; cursor: default; }
 .lch-step span.muted { color: var(--muted); font-style: italic; }
 .lch-num input::placeholder { color: var(--muted); }
+.lch-wx-mode { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); }

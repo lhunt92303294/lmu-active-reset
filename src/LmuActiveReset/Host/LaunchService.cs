@@ -424,13 +424,17 @@ public sealed class LaunchService
 
     private static JsonNode? At(JsonNode? n, string key) => n is JsonObject o ? o[key] : null;
 
+    /// <summary>A number from JSON, whether read from a file or made by the app (an int value doesn't read as a double).</summary>
+    private static double? Dbl(JsonNode? n) =>
+        n is JsonValue v && (v.TryGetValue(out double x) || double.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x)) &&
+        double.IsFinite(x) ? x : null;
+
     /// <summary>Only the known fields, each checked (the draft also comes from preset files shared by others).</summary>
     private static JsonObject Sanitize(JsonObject src)
     {
         static string? Id(JsonNode? n, int max, bool alnum = false) =>
             n is JsonValue v && v.TryGetValue(out string? s) && s is { Length: > 0 } && s.Length <= max && (!alnum || s.All(char.IsAsciiLetterOrDigit)) ? s : null;
-        static double? Num(JsonNode? n, double min, double max) =>
-            n is JsonValue v && v.TryGetValue(out double x) && double.IsFinite(x) ? Math.Clamp(x, min, max) : null;
+        static double? Num(JsonNode? n, double min, double max) => Dbl(n) is double x ? Math.Clamp(x, min, max) : null;
         var d = new JsonObject { ["format"] = 2 };
         d["track"] = Id(src["track"], 200);
         d["car"] = Id(src["car"], 200);
@@ -462,6 +466,19 @@ public sealed class LaunchService
                 if (Num(w["sky"], 0, 10) is double sky) o["sky"] = (int)Math.Round(sky);
                 if (Num(w["rain"], 0, 100) is double rain) o["rain"] = (int)Math.Round(rain);
                 if (Num(w["temp"], -20, 60) is double temp) o["temp"] = (int)Math.Round(temp);
+                // v0.22.2: one weather per part of the session (LMU's weather slots: start ... finish)
+                if (w["slots"] is JsonArray slots && slots.Count > 0)
+                {
+                    var list = new JsonArray();
+                    foreach (var slot in slots.Take(8))
+                        list.Add(new JsonObject
+                        {
+                            ["sky"] = (int)Math.Round(Num(At(slot, "sky"), 0, 10) ?? Num(o["sky"], 0, 10) ?? 0),
+                            ["rain"] = (int)Math.Round(Num(At(slot, "rain"), 0, 100) ?? Num(o["rain"], 0, 100) ?? 0),
+                            ["temp"] = (int)Math.Round(Num(At(slot, "temp"), -20, 60) ?? Num(o["temp"], -20, 60) ?? 22),
+                        });
+                    o["slots"] = list;
+                }
                 if (o.Count > 0) weather[s] = o;
             }
         }
@@ -505,7 +522,13 @@ public sealed class LaunchService
                 grip[s] = At(block?["Road"], "RealRoad")?.DeepClone();
                 scale[s] = rc?[sname]?.DeepClone();
                 if (block?["Weather"] is JsonArray slots && slots.FirstOrDefault() is JsonObject first)
-                    weather[s] = new JsonObject { ["sky"] = first["Sky"]?.DeepClone(), ["rain"] = first["RainChance"]?.DeepClone(), ["temp"] = first["Temperature"]?.DeepClone() };
+                {
+                    var w = new JsonObject { ["sky"] = first["Sky"]?.DeepClone(), ["rain"] = first["RainChance"]?.DeepClone(), ["temp"] = first["Temperature"]?.DeepClone() };
+                    // weather that changes during the session: every slot
+                    var all = slots.OfType<JsonObject>().Select(x => new JsonObject { ["sky"] = x["Sky"]?.DeepClone(), ["rain"] = x["RainChance"]?.DeepClone(), ["temp"] = x["Temperature"]?.DeepClone() }).ToList();
+                    if (all.Any(x => x.ToJsonString() != all[0].ToJsonString())) w["slots"] = new JsonArray(all.Select(x => (JsonNode)x).ToArray());
+                    weather[s] = w;
+                }
             }
             d["grip"] = grip; d["scale"] = scale; d["weather"] = weather;
         }
@@ -605,7 +628,7 @@ public sealed class LaunchService
         if (d["race_minutes"] is JsonValue rm && setup["settings"]?["SESSSET_race_time"] != null) wanted["SESSSET_race_time"] = rm;
         foreach (var (key, v) in wanted)
         {
-            if (v is not JsonValue target || !target.TryGetValue(out double want)) continue;
+            if (Dbl(v) is not double want) continue;
             if (setup["settings"]?[key]?["currentValue"] is not JsonValue cur || !cur.TryGetValue(out double have)) { missing.Add(key); continue; }
             if (Math.Abs(have - want) < 1e-6) continue;
             if (Numeric.Contains(key) || Clock.Contains(key))
@@ -667,12 +690,17 @@ public sealed class LaunchService
             {
                 if (block?["Weather"] is JsonArray slots && slots.Count > 0)
                 {
+                    var own = w["slots"] as JsonArray;     // per slot (the last one repeats if LMU has more), else one for all
+                    int i = 0;
                     foreach (var slot in slots.OfType<JsonObject>())
                     {
-                        if (w["sky"] is JsonValue sky) slot["Sky"] = sky.GetValue<int>();
-                        if (w["rain"] is JsonValue rain) slot["RainChance"] = rain.GetValue<int>();
-                        if (w["temp"] is JsonValue temp) slot["Temperature"] = temp.GetValue<int>();
+                        var v = own != null && own.Count > 0 ? own[Math.Min(i, own.Count - 1)] as JsonObject ?? w : w;
+                        if (v["sky"] is JsonValue sky) slot["Sky"] = sky.GetValue<int>();
+                        if (v["rain"] is JsonValue rain) slot["RainChance"] = rain.GetValue<int>();
+                        if (v["temp"] is JsonValue temp) slot["Temperature"] = temp.GetValue<int>();
+                        i++;
                     }
+                    if (own != null && own.Count != slots.Count) missing.Add($"{wname}: LMU has {slots.Count} weather slots, the setup {own.Count}");
                     weatherSet = true;
                     written.Add(wname + " weather " + w.ToJsonString());
                 }

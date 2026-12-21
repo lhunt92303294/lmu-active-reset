@@ -1,4 +1,4 @@
-# LMU Active Reset v0.22.1 – Tutorial
+# LMU Active Reset v0.22.2 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -368,8 +368,9 @@ everything up with LMU closed: the page edits the app's own launch setup, and no
 - **"As in LMU":** a value you haven't set is left as LMU has it. The ‹ › arrows set it.
 - **Option names:** the page has its own list of LMU's options. LMU only tells the name of the value that's set, so the
   page shows LMU's own words for every value it has seen in LMU's menu.
-- **Weather:** one weather per session (sky, rain chance, temperature), the same all through the session. *Sunny*,
-  *Cloudy* and *Rain* set it at once; *As in LMU* leaves the session's weather to LMU. Temperatures can be typed.
+- **Weather:** per session: sky, rain chance and temperature, the same all through the session, or switch on *Changes
+  during the session* to set the start, 25%, 50%, 75% and finish apart (LMU's weather slots). *Sunny*, *Cloudy* and
+  *Rain* set the whole session at once; *As in LMU* leaves the session's weather to LMU. Temperatures can be typed.
 - **Race length:** set in minutes on the Sessions tab.
 - **Track names:** where LMU names a layout after its event ("6 Hours of Portimao"), the app shows the circuit with
   LMU's series instead ("Algarve International Circuit · WEC"); hover it to see the event name.
