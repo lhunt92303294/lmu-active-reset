@@ -50,7 +50,7 @@ public sealed class LaunchService
     public LaunchService(ResetController reset) => _reset = reset;
 
     private const int CatalogFormat = 3;
-    private const int IntroSeconds = 25;
+    private const int IntroSeconds = 10;
     private static string CatalogFile => Path.Combine(AppInfo.ConfigDir, "launch-catalog.json");
     private static string NamesFile => Path.Combine(AppInfo.ConfigDir, "team-liveries.json");
     // v0.21.4: every team livery seen in LMU's storage (livery id -> car, number; v0.22.0: its paint when learned)
@@ -591,19 +591,22 @@ public sealed class LaunchService
                 await Task.Delay(1500);        // LMU's menu answers before it has finished setting itself up
                 if (fresh)
                 {
-                    // v0.22.3: a session loaded during LMU's intro screens loads behind them (the screen stays on the intro),
-                    // and the team livery paint may not be ready yet
+                    // v0.22.4: LMU's menu answers while its intro still plays; give it a moment to settle (the start screen
+                    // is passed with a key press once the session has loaded, below)
                     for (int left = IntroSeconds; left > 0; left--)
                     {
-                        Progress($"Waiting for LMU's intro screens to finish… {left} s");
+                        Progress($"LMU is starting… {left} s");
                         await Task.Delay(1000);
                     }
-                    AppInfo.Log($"Launch: LMU was just started: waited {IntroSeconds} s for its intro screens.");
                 }
                 var menu = _reset.LaunchMenu();
                 var paint = await ApplyDraft(menu, draft);
                 var written = new List<string>();
-                await menu.StartAsync(Progress, applyPreset: false, onSave: save => LogSave(save, paint != null),
+                await menu.StartAsync(Progress, applyPreset: false, onSave: save =>
+                    {
+                        LogSave(save, paint != null);
+                        if (fresh) _ = Task.Run(PassStartScreen);      // from when LMU loads the session
+                    },
                     editPreset: p => EditPreset(p, draft, written, paint, PlainCustom(draft, paint)),
                     onDifference: diff => AppInfo.Log("Launch: LMU adjusted these values in the session: " + diff));
                 lock (_lock) { _busy = null; _progress = "Session loaded. Switch to LMU and press Drive."; }
@@ -663,9 +666,31 @@ public sealed class LaunchService
         setup = await menu.SetupAsync();
         if ((track != null && Sel("trackInfo", "id") != track) || (car != null && !string.Equals(Sel("selectedCar", "id"), car, StringComparison.OrdinalIgnoreCase)))
             throw new GateException("LMU kept its last session's track or car. Leave that session in LMU's main menu, then press Start again.");
+        // v0.22.4: the track state, time scale, race length and weather also into LMU's menu (LMU's session preset,
+        // applied and read back), so the session LMU generates has them
+        Progress("Setting the track state and weather in LMU…");
+        var edited = EditPreset((JsonObject)(await menu.RequestPresetAsync()).DeepClone(), d, new List<string>(), paint, PlainCustom(d, paint));
+        await menu.ApplyPresetAsync(edited);
+        var diff = LmuSessionClient.Differences(edited, await menu.RequestPresetAsync(), "").Where(x => !x.StartsWith("Grid", StringComparison.Ordinal)).Take(20).ToList();
+        AppInfo.Log("Launch: LMU's menu took the track state and weather" + (diff.Count == 0 ? "." : ", with these differences: " + string.Join("; ", diff)));
         // the car once more, last: LMU's car picker sends it right before its own start (team livery paint)
         if (paint != null && car != null) await SendCar(menu, car, paint, livId);
         return paint;
+    }
+
+    /// <summary>v0.22.4: LMU's start screen ("Press any button to start") stays in front of a session loaded while LMU was
+    /// starting, until a key is pressed. Shift is pressed in LMU's window every 2 s for a minute (Shift does nothing in
+    /// LMU's menus).</summary>
+    private static async Task PassStartScreen()
+    {
+        int pressed = 0;
+        for (int i = 0; i < 30; i++)
+        {
+            try { if (LmuInput.PressShift()) pressed++; }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            await Task.Delay(2000);
+        }
+        AppInfo.Log($"Launch: LMU's start screen: Shift pressed {pressed} times in LMU's window.");
     }
 
     /// <summary>A Custom Team car chosen without a team livery.</summary>

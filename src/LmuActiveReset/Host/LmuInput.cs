@@ -1,0 +1,39 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace LmuActiveReset.Host;
+
+/// <summary>v0.22.4: LMU's start screen ("Press any button to start") waits for a key. The Launch page presses Shift for
+/// it (a key without a function in LMU's menus): posted to LMU's window, and typed when LMU's window is in front.</summary>
+internal static class LmuInput
+{
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    private const uint WmKeyDown = 0x0100, WmKeyUp = 0x0101, KeyEventfKeyUp = 0x0002;
+    private const byte VkShift = 0x10, ScanShift = 0x2A;
+
+    /// <summary>Presses Shift in LMU's window. False when LMU's window was not found.</summary>
+    public static bool PressShift()
+    {
+        IntPtr window = IntPtr.Zero;
+        foreach (var p in Process.GetProcessesByName("Le Mans Ultimate"))
+        {
+            try { if (window == IntPtr.Zero && p.MainWindowHandle != IntPtr.Zero) window = p.MainWindowHandle; }
+            catch (InvalidOperationException) { }
+            finally { p.Dispose(); }
+        }
+        if (window == IntPtr.Zero) return false;
+        PostMessage(window, WmKeyDown, VkShift, (IntPtr)0x002A0001);
+        Thread.Sleep(40);
+        PostMessage(window, WmKeyUp, VkShift, unchecked((IntPtr)0xC02A0001));
+        if (GetForegroundWindow() == window)
+        {
+            keybd_event(VkShift, ScanShift, 0, UIntPtr.Zero);
+            Thread.Sleep(40);
+            keybd_event(VkShift, ScanShift, KeyEventfKeyUp, UIntPtr.Zero);
+        }
+        return true;
+    }
+}

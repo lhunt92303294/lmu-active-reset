@@ -399,7 +399,7 @@ public sealed class LmuSessionClient
     }
 
     /// <summary>Patch 44: the paths where two presets differ (sent value -> LMU's value).</summary>
-    internal static IEnumerable<string> Differences(JsonNode? sent, JsonNode? got, string path)
+    public static IEnumerable<string> Differences(JsonNode? sent, JsonNode? got, string path)
     {
         if (sent is JsonObject a && got is JsonObject b)
         {

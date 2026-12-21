@@ -332,3 +332,5 @@ Active Reset patch 45 (v0.22.1) - LMU's main menu with the last session still lo
   LmuSessionClient.AllowLoadedSession (default false): when true, the main-menu check also accepts LMU's main menu while
     its last session is still loaded (game state other than GSTATE_SETUP). The app's launcher sets it for its start and
     reads LMU's setup back afterwards.
+
+Active Reset patch 44 addendum (v0.22.4): Differences is public, for the app to compare a preset it applied with LMU's read-back.

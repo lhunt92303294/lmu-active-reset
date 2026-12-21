@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.22.4
+
+- **Launch: LMU stayed on its start screen ("Press any button to start").** When Start has just opened LMU, the app now
+  presses Shift in LMU's window once the session loads (a key without a function in LMU's menus), so the start
+  screen gives way to the session. The 25-second wait is down to 10 seconds.
+- **Launch: LMU sometimes started the session with its own track state and weather.** The track state, RealRoad time
+  scale, race length and weather are now also put into LMU's menu before the start (and read back; differences are in
+  the Copy log), so the session LMU makes has them.
+
 ## v0.22.3
 
 - **Launch: the session loaded behind LMU's intro screens.** When Start has just opened LMU, LMU's menu answers while
