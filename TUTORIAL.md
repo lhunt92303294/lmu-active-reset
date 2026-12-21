@@ -1,4 +1,4 @@
-# LMU Active Reset v0.22.6 – Tutorial
+# LMU Active Reset v0.22.7 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -377,15 +377,16 @@ everything up with LMU closed: the page edits the app's own launch setup, and no
 - **Car and livery:** pick the class, then the car, then the livery. LMU's series (with the year) is shown under each livery.
   - Chips above the liveries filter them: *Custom* (your team liveries and the Custom Team cars) or LMU's series (for
     example "WEC 2025" or "ELMS 2026").
-  - *Team liveries* come from your team in LMU's online service, which the app doesn't use. Pick one **once** in LMU's own
-    car picker while the app runs and go back to LMU's main menu: the app learns its paint from LMU and lists it in that
-    car's list. From then on you can select it on the page like any other livery, also with LMU closed. *Name it* gives
-    it a name; × removes one from the list. A team livery marked "Pick once in LMU" isn't known yet.
+  - *Team liveries* come from your teams in LMU's online service, which the app doesn't use. With the app running,
+    click through your team liveries in LMU's own car picker: each one you click is added to that car's list, with its
+    number and team name, and stays selectable on the page, also with LMU closed. *Name it* gives it a name; × removes
+    one from the list.
   - *Custom Team #397 · plain* is the car team liveries go on, without a team livery. It's listed last.
-- **Start session:** if LMU isn't running, the app opens it (without Easy Anti-Cheat) and waits for its main menu. Then
-  it puts your setup into LMU (track, car and livery, sessions, settings, opponents), writes the track state, RealRoad
-  time scale, race length and weather into LMU's session and loads it. If LMU is in a session, Start waits until you're
-  back in LMU's main menu. Progress is shown in the bar at the bottom.
+- **Start session:** if LMU isn't running, the app opens it (without Easy Anti-Cheat). LMU's intro (logos, video,
+  "Press any button") always takes about 23 seconds; the app sees the moment LMU's menu screen starts, presses Shift
+  when "Press any button" comes up and loads the session right after, on any PC. Otherwise it waits for LMU's main
+  menu. Then it puts your setup into LMU the way LMU's own Start button does and loads the session. If LMU is in a
+  session, Start waits until you're back in LMU's main menu. Progress is shown in the bar at the bottom.
 - **Presets:** *Save as preset* stores the launch setup as a file in `Documents\LMU Active Reset\Launch presets`.
   Choose a preset and press *Load* to put it into the launch setup. To share one, send the file; to use a teammate's,
   put the file in that folder (*Preset folder*). Presets saved by v0.21 still load (without their weather).

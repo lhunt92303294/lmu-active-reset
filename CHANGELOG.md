@@ -2,6 +2,18 @@
 
 Newest first.
 
+## v0.22.7
+
+- **Launch: team liveries no longer distorted.** The app now sends a team livery's own id as its paint, as LMU's own
+  Start button does. Before, it could send the paint of another team livery (for example the Cadillac one on the
+  Alpine).
+- **Launch: all your team liveries.** Every team livery you click in LMU's car picker while the app runs is added to
+  that car's list and stays selectable, also with LMU closed. Each shows its team name and number; the team name is
+  only taken from LMU for that exact livery, so with several teams no name lands on the wrong livery.
+- **Launch: faster start with LMU closed.** The app sees when LMU's menu screen starts, presses Shift when "Press any
+  button" comes up (LMU's intro always takes about 23 seconds) and loads the session right after - about 26 seconds
+  after LMU's menu screen starts, on any PC, instead of a fixed 45-second wait.
+
 ## v0.22.6
 
 - **Launch: the session loaded behind LMU's main menu.** LMU's screens only follow a session started while they show

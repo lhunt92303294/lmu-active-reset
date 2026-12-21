@@ -2284,7 +2284,7 @@ function renderLaunch() {
             const on = d.team_livery === t.livery_id, naming = LCH.naming === t.livery_id;
             const tcar = cars.find(c => c.id.toLowerCase() === t.vehicle.toLowerCase());
             return h('div', { class: 'lch-liv team' + (on ? ' on' : '') + (t.pickable ? ' pick' : ' nopick'), role: t.pickable ? 'button' : null, tabindex: t.pickable && !lock ? 0 : null,
-                title: t.pickable ? 'Your team livery #' + (t.number || '?') + (tcar && tcar.series ? ' · ' + tcar.series : '') : 'Pick this livery once in LMU\'s own car picker (with the app running): then the app knows its paint and can select it',
+                title: (t.team ? t.team + ' · ' : 'Team livery · ') + '#' + (t.number || '?') + (tcar && tcar.series ? ' · ' + tcar.series : ''),
                 onclick: e => { if (!t.pickable || lock || naming || e.target.closest('.lch-link,.lch-x,input,.btn')) return; lchEdit(x => { x.team_livery = t.livery_id; x.car = t.vehicle; }); },
                 onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) e.currentTarget.click(); } },
               h('div', { class: 'lch-thumb team' }, ic('flag')),
@@ -2294,7 +2294,7 @@ function renderLaunch() {
                       onkeydown: e => { if (e.key === 'Enter') e.target.nextSibling.click(); if (e.key === 'Escape') { LCH.naming = null; renderLaunch(); } } }),
                     h('button', { class: 'btn small', onclick: () => { const n = $('#lchLiveryName').value; LCH.naming = null; launchCall('launch/livery/name', { livery_id: t.livery_id, name: n }); } }, 'Save'))
                   : h('b', null, h('span', { class: 'nm' }, t.name || 'Team livery #' + (t.number || '?'))),
-                h('span', null, t.pickable ? (on ? 'Selected · ' : 'Team livery · ') : 'Pick once in LMU · ',
+                h('span', null, (t.team || 'Team livery') + ' · #' + (t.number || '?') + ' · ',
                   h('span', { class: 'lch-link', onclick: () => { LCH.naming = naming ? null : t.livery_id; renderLaunch(); setTimeout(() => { const i = $('#lchLiveryName'); if (i) { i.focus(); i.select(); } }, 0); } },
                     naming ? 'Cancel' : t.name ? 'Rename' : 'Name it'))),
               t.current === false && !on ? h('button', { class: 'lch-x', type: 'button', title: 'Remove this livery from the list', 'aria-label': 'Remove',
@@ -2307,7 +2307,7 @@ function renderLaunch() {
               h('b', null, h('span', { class: 'nm' }, c.custom ? 'Custom Team #397 · plain' : '#' + c.number + (c.livery ? ' · ' + c.livery : ''))),
               h('span', null, (c.series ? c.series + ' · ' : '') + (c.custom ? 'team liveries go on this car in LMU' : c.team))))))),
       ),
-    h('p', { class: 'muted small lch-foot' }, 'Team liveries come from your team in LMU\'s online service, which the app doesn\'t use. Pick one once in LMU\'s own car picker while the app runs: the app then knows its paint, so you can select it here (and name it) from then on.'));
+    h('p', { class: 'muted small lch-foot' }, 'Team liveries come from your teams in LMU\'s online service, which the app doesn\'t use. With the app running, click through your team liveries in LMU\'s own car picker: each one you click is added here, with its car, number and team, and stays selectable (also with LMU closed). Name it once to recognise it.'));
 
   // ---------- sessions
   const amounts = d.amounts || {};

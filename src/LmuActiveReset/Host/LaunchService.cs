@@ -44,13 +44,13 @@ public sealed class LaunchService
     private readonly Dictionary<string, string> _teamSeen = new();   // team livery: last seen choice per source in LMU's storage
     private string? _plainPick, _teamError, _teamLogged;           // a car the app put in LMU since its last pick there, last read error, last logged choices
     private DateTime _paintTry = DateTime.MinValue;
-    private string? _paintLogged, _appLivery, _readError, _navLogged;     // the team livery the app last put on LMU's car (with _plainPick)
+    private string? _appLivery, _readError, _navLogged;     // the team livery the app last put on LMU's car (with _plainPick)
     private JsonObject? _labels;                // LMU's labels seen per setting value; "__keys": the settings LMU's menu has
 
     public LaunchService(ResetController reset) => _reset = reset;
 
     private const int CatalogFormat = 3;
-    private const int IntroSeconds = 45;
+    private const double IntroKeySeconds = 19, IntroLoadSeconds = 26;   // after LMU's menu screen starts (its intro: 5 + 5 + 12.75 s)
     private static string CatalogFile => Path.Combine(AppInfo.ConfigDir, "launch-catalog.json");
     private static string NamesFile => Path.Combine(AppInfo.ConfigDir, "team-liveries.json");
     // v0.21.4: every team livery seen in LMU's storage (livery id -> car, number; v0.22.0: its paint when learned)
@@ -158,7 +158,7 @@ public sealed class LaunchService
             if (_labels["__keys"]?.ToJsonString() != keys.ToJsonString()) { _labels["__keys"] = keys; changed = true; }
             if (changed) J.SaveFile(LabelsFile, _labels);
         }
-        LearnPaint(menu, setup);
+        LearnTeam(menu);
         if (!File.Exists(DraftFile))
         {
             // the first time LMU's menu is seen: start from LMU's setup, with the default track state
@@ -168,44 +168,49 @@ public sealed class LaunchService
         }
     }
 
-    /// <summary>When LMU's stored team livery is on LMU's selected car, LMU's session preset holds its paint
-    /// (Player.CUSTOMLIVERY: paint id, team name, number). It is remembered when its number matches LMU's stored choice.</summary>
-    private void LearnPaint(LmuSessionClient menu, JsonObject setup)
+    /// <summary>v0.22.7: a team livery's paint is its livery id, as LMU's own start sends it (LMU stores the id of each pick).
+    /// The team name that goes with it is taken from LMU's session preset only when the preset shows that same livery
+    /// (Player.CUSTOMLIVERY.paintBlobID = the livery id): with several teams, a name never lands on another team's livery.</summary>
+    private void LearnTeam(LmuSessionClient menu)
     {
-        string? carId = setup["selection"]?["selectedCar"]?["id"] is JsonValue cv && cv.TryGetValue(out string? c) ? c : null;
-        var pick = TeamLiveryOn(carId);
-        if (pick == null) return;
-        string livery = S(pick, "livery_id"), number = S(pick, "number");
-        if (Paint(livery) != null || number.Length == 0) return;
         lock (_lock) { if (DateTime.UtcNow - _paintTry < TimeSpan.FromSeconds(20)) return; _paintTry = DateTime.UtcNow; }
+        var known = J.LoadFile(KnownFile);
+        if (known.Count == 0) return;
         var preset = menu.RequestPresetAsync().GetAwaiter().GetResult();
         var cl = At(At(preset, "Player"), "CUSTOMLIVERY") as JsonObject;
-        string paint = cl == null ? "" : S(cl, "paintBlobID"), team = cl == null ? "" : S(cl, "teamName"), num = cl == null ? "" : S(cl, "vehicleNumber");
-        string note;
-        if (paint.Length is > 0 and <= 64 && paint.All(char.IsAsciiLetterOrDigit) && num == number && team.Length <= 80)
-        {
-            var known = J.LoadFile(KnownFile);
-            if (known[livery] is not JsonObject k) known[livery] = k = new JsonObject { ["vehicle"] = carId, ["number"] = number };
-            k["paint"] = new JsonObject { ["paintBlobID"] = paint, ["teamName"] = team, ["vehicleNumber"] = num };
-            J.SaveFile(KnownFile, known);
-            note = $"Launch: team livery {livery} (#{number}, {team}) can now be selected from the app.";
-            // the launch setup has this car without a team livery (it was made before the paint was known): use this one
-            var d = LoadDraft();
-            if (d["team_livery"] == null && d["car"] is JsonValue dc && string.Equals(dc.GetValue<string>(), carId, StringComparison.OrdinalIgnoreCase))
-            {
-                d["team_livery"] = livery;
-                SaveDraft(d);
-                note += " The launch setup now uses it.";
-            }
-        }
-        else note = $"Launch: LMU's preset has no paint matching the team livery on the car yet (#{number}; preset: {(paint.Length > 0 ? "#" + num : "none")}).";
-        lock (_lock) { if (_paintLogged == note) return; _paintLogged = note; }
-        AppInfo.Log(note);
+        string paint = cl == null ? "" : S(cl, "paintBlobID"), team = cl == null ? "" : S(cl, "teamName").Trim();
+        if (paint.Length == 0 || team.Length is 0 or > 80 || known[paint] is not JsonObject k || S(k, "team") == team) return;
+        k["team"] = team;
+        J.SaveFile(KnownFile, known);
+        AppInfo.Log($"Launch: team livery {paint} (#{S(k, "number")}) is from team {team}.");
     }
 
-    /// <summary>The learned paint of a team livery (paintBlobID, teamName, vehicleNumber), or null.</summary>
-    private static JsonObject? Paint(string livery) =>
-        J.LoadFile(KnownFile)[livery]?["paint"] is JsonObject p && S(p, "paintBlobID").Length > 0 ? p : null;
+    /// <summary>The paint LMU's car picker sends for a team livery (paintBlobID = the livery id, team name, number), or null
+    /// for a livery the app doesn't know.</summary>
+    private static JsonObject? PaintFor(string livery)
+    {
+        var known = J.LoadFile(KnownFile);
+        if (known[livery] is not JsonObject k || S(k, "vehicle").Length == 0) return null;
+        return new JsonObject { ["paintBlobID"] = livery, ["teamName"] = TeamOf(known, livery), ["vehicleNumber"] = S(k, "number") };
+    }
+
+    /// <summary>The team name of a livery: learned for it, else (v0.22 files) the one learned with its own paint, else the
+    /// team name most often learned (the team you drive for most), else empty.</summary>
+    private static string TeamOf(JsonObject known, string livery)
+    {
+        if (known[livery] is JsonObject k)
+        {
+            if (S(k, "team").Length > 0) return S(k, "team");
+            if (k["paint"] is JsonObject old && S(old, "paintBlobID") == livery && S(old, "teamName").Length > 0) return S(old, "teamName");
+        }
+        return known.Select(p => p.Value is JsonObject o ? S(o, "team") : "").Where(t => t.Length > 0)
+                    .GroupBy(t => t).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault() ?? "";
+    }
+
+    /// <summary>The team name learned for this livery itself (null when not known).</summary>
+    private static string? OwnTeam(JsonObject known, string livery) =>
+        known[livery] is JsonObject k ? (S(k, "team").Length > 0 ? S(k, "team")
+            : k["paint"] is JsonObject old && S(old, "paintBlobID") == livery && S(old, "teamName").Length > 0 ? S(old, "teamName") : null) : null;
 
     private void ReadCatalog()
     {
@@ -337,7 +342,8 @@ public sealed class LaunchService
                     ["replaced"] = _plainPick != null && string.Equals(_plainPick, vehicle, StringComparison.OrdinalIgnoreCase),
                 });
                 Remember(livery, vehicle, number);
-                ((JsonObject)list[^1]!)["pickable"] = Paint(livery) != null;
+                ((JsonObject)list[^1]!)["pickable"] = true;
+                ((JsonObject)list[^1]!)["team"] = OwnTeam(J.LoadFile(KnownFile), livery);
             }
             // the team liveries seen before (not LMU's current choice): still listed, to be picked in LMU's car picker
             foreach (var (livery, info) in J.LoadFile(KnownFile))
@@ -349,7 +355,7 @@ public sealed class LaunchService
                 {
                     ["source"] = "seen", ["vehicle"] = vehicle, ["livery_id"] = livery, ["number"] = S(k, "number"), ["current"] = false,
                     ["model"] = car == null ? null : S(car, "model"), ["name"] = names[livery]?.DeepClone(), ["replaced"] = false,
-                    ["pickable"] = k["paint"] is JsonObject,
+                    ["pickable"] = vehicle.Length > 0, ["team"] = OwnTeam(J.LoadFile(KnownFile), livery),
                 });
             }
             string summary = seenNow.Count == 0 ? "none" : string.Join(", ", seenNow);
@@ -366,7 +372,9 @@ public sealed class LaunchService
     {
         var known = J.LoadFile(KnownFile);
         if (known[livery] is JsonObject k && S(k, "vehicle") == vehicle && S(k, "number") == number) return;
-        known[livery] = new JsonObject { ["vehicle"] = vehicle, ["number"] = number, ["seen"] = DateTime.UtcNow.ToString("O") };
+        var entry = new JsonObject { ["vehicle"] = vehicle, ["number"] = number, ["seen"] = DateTime.UtcNow.ToString("O") };
+        if (OwnTeam(known, livery) is string team) entry["team"] = team;   // same livery: same team
+        known[livery] = entry;
         J.SaveFile(KnownFile, known);
     }
 
@@ -505,7 +513,7 @@ public sealed class LaunchService
         var sel = setup["selection"] as JsonObject;
         string? car = sel?["selectedCar"]?["id"] is JsonValue cv && cv.TryGetValue(out string? c) ? c : null;
         var team = TeamLiveryOn(car);
-        string? livery = team != null && Paint(S(team, "livery_id")) != null ? S(team, "livery_id") : null;
+        string? livery = team != null ? S(team, "livery_id") : null;
         lock (_lock)
             if (team == null && _appLivery != null && string.Equals(_plainPick, car, StringComparison.OrdinalIgnoreCase)) livery = _appLivery;   // the app's start put it there
         var d = new JsonObject
@@ -572,40 +580,64 @@ public sealed class LaunchService
         {
             try
             {
-                bool fresh = !_reset.LmuRunning;       // LMU is just starting: its menu answers while its intro still plays
-                if (fresh)
+                // v0.22.7: LMU's intro (logos, partners, boot video, then "Press any button") runs on fixed timers in LMU's
+                // menu screen from the moment that screen starts, about 23 s; a session loaded before LMU's screen reaches
+                // its main menu stays hidden behind it. The screen's start is seen live: it loads its files from LMU's menu
+                // interface on this PC, so LMU's own connections to port 6397 appear. From there: Shift (no function in
+                // LMU's menus) from 19 s, the session loaded at 26 s - on any PC, however long LMU takes to get there.
+                bool launched = !_reset.LmuRunning;
+                if (launched)
                 {
                     // the app's own start (without Easy Anti-Cheat, which the reset needs) - not Steam's
                     Progress("Starting Le Mans Ultimate…");
                     _reset.LaunchGame();
                 }
+                int firstSeen = launched ? 0 : LmuInput.MenuScreenConnections();
+                DateTime? signal = null, menuAt = null;
                 var until = DateTime.UtcNow.AddMinutes(6);
-                for (string st; (st = State()) != "menu";)
+                while (true)
                 {
-                    if (st == "starting") fresh = true;
-                    if (DateTime.UtcNow > until) throw new GateException("LMU did not reach its main menu within 6 minutes.");
-                    Progress(st is "session" or "loading" ? "LMU is in a session: go back to its main menu…" : st == "other" ? "Waiting for LMU's single-player menu…"
-                        : _reset.LmuRunning ? "Waiting for LMU's main menu…" : "Waiting for LMU to start…");
-                    await Task.Delay(2000);
+                    if (signal == null && firstSeen == 0 && LmuInput.MenuScreenConnections() > 0) signal = DateTime.UtcNow;
+                    string st = State();
+                    if (st == "menu")
+                    {
+                        menuAt ??= DateTime.UtcNow;
+                        // the screen's connections come within a second of LMU's menu answering
+                        if (signal != null || firstSeen != 0 || DateTime.UtcNow - menuAt.Value > TimeSpan.FromSeconds(5)) break;
+                    }
+                    else
+                    {
+                        if (st == "starting" && firstSeen < 0) firstSeen = LmuInput.MenuScreenConnections();
+                        if (DateTime.UtcNow > until) throw new GateException("LMU did not reach its main menu within 6 minutes.");
+                        Progress(st is "session" or "loading" ? "LMU is in a session: go back to its main menu…" : st == "other" ? "Waiting for LMU's single-player menu…"
+                            : _reset.LmuRunning ? "Waiting for LMU's main menu…" : "Waiting for LMU to start…");
+                    }
+                    await Task.Delay(250);
                 }
-                await Task.Delay(1500);        // LMU's menu answers before it has finished setting itself up
+                // LMU started by the app, or started less than 75 s ago (for example with Open LMU just before)
+                var started = LmuInput.LmuStartedUtc();
+                bool fresh = launched || (started != null && DateTime.UtcNow - started.Value < TimeSpan.FromSeconds(75));
                 if (fresh)
                 {
-                    // v0.22.6: LMU's menu answers while its intro still plays. A session loaded behind the intro (or behind
-                    // the start screen, "Press any button to start") stays hidden: LMU's screens only follow a session
-                    // started while they show the main menu. So the intro is passed first: Shift (no function in LMU's
-                    // menus) is pressed every 2 s while the intro video plays to its end
+                    string how;
+                    DateTime from;
+                    if (signal != null) { from = signal.Value; how = "LMU's menu screen started"; }
+                    else if (launched && menuAt != null) { from = menuAt.Value.AddSeconds(0.4); how = "LMU's menu answered (screen start not seen)"; }
+                    else { from = (started ?? DateTime.UtcNow).AddSeconds(12); how = "LMU was started shortly before (estimated)"; }
+                    var loadAt = from.AddSeconds(IntroLoadSeconds);
                     int pressed = 0;
-                    for (int left = IntroSeconds; left > 0; left--)
+                    while (DateTime.UtcNow < loadAt)
                     {
-                        Progress($"Getting past LMU's intro… {left} s");
-                        if (left % 2 == 0)
+                        double left = (loadAt - DateTime.UtcNow).TotalSeconds;
+                        Progress($"Getting past LMU's intro… {Math.Ceiling(left):0} s");
+                        if ((DateTime.UtcNow - from).TotalSeconds >= IntroKeySeconds)
                             try { if (LmuInput.PressShift()) pressed++; }
                             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-                        await Task.Delay(1000);
+                        await Task.Delay(300);
                     }
-                    AppInfo.Log($"Launch: LMU was just started: Shift pressed {pressed} times in LMU's window during its intro ({IntroSeconds} s).");
+                    AppInfo.Log($"Launch: LMU's intro: timed from \"{how}\"{(menuAt != null && signal != null ? $" ({(signal.Value - menuAt.Value).TotalSeconds:0.0} s after its menu answered)" : "")}; Shift pressed {pressed} times from {IntroKeySeconds} s, loading at {IntroLoadSeconds} s.");
                 }
+                else await Task.Delay(1500);        // LMU's menu answers before it has finished setting itself up
                 var menu = _reset.LaunchMenu();
                 var paint = await ApplyDraft(menu, draft);
                 var written = new List<string>();
@@ -618,20 +650,9 @@ public sealed class LaunchService
                 await menu.StartAsync(Progress, applyPreset: true, beforeApply: sendPaint, onSave: save =>
                     {
                         LogSave(save, paint != null);
-                        if (fresh) _ = Task.Run(PassStartScreen);      // from when LMU loads the session
                     },
                     editPreset: p => EditPreset(p, draft, written, paint, PlainCustom(draft, paint)),
                     onDifference: diff => AppInfo.Log("Launch: LMU adjusted these values in the session: " + diff));
-                if (fresh)
-                {
-                    // and, should LMU's screens still show the main menu: LMU's own call that shows the session's monitor
-                    try
-                    {
-                        using var r = await Http.PostAsync("navigation/action/NAV_TO_EVENT_MONITOR", null);
-                        AppInfo.Log($"Launch: asked LMU to show the session (NAV_TO_EVENT_MONITOR: {(int)r.StatusCode}).");
-                    }
-                    catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { AppInfo.Log("Launch: NAV_TO_EVENT_MONITOR: " + e.Message); }
-                }
                 lock (_lock) { _busy = null; _progress = "Session loaded. Switch to LMU and press Drive."; }
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -658,7 +679,7 @@ public sealed class LaunchService
         string? car = d["car"]?.GetValue<string>();
         if (d["team_livery"] is JsonValue lv && lv.TryGetValue(out string? livery) && livery != null)
         {
-            paint = Paint(livery) ?? throw new GateException("Pick this team livery once in LMU's car picker, so the app knows its paint.");
+            paint = PaintFor(livery) ?? throw new GateException("This team livery is not known to the app any more. Pick it in LMU's car picker once, with the app running.");
             car = J.LoadFile(KnownFile)[livery]?["vehicle"] is JsonValue kv && kv.TryGetValue(out string? v) ? v : car;
         }
         string? livId = paint != null ? d["team_livery"]!.GetValue<string>() : null;
@@ -690,21 +711,6 @@ public sealed class LaunchService
         if ((track != null && Sel("trackInfo", "id") != track) || (car != null && !string.Equals(Sel("selectedCar", "id"), car, StringComparison.OrdinalIgnoreCase)))
             throw new GateException("LMU kept its last session's track or car. Leave that session in LMU's main menu, then press Start again.");
         return paint;
-    }
-
-    /// <summary>v0.22.4: LMU's start screen ("Press any button to start") stays in front of a session loaded while LMU was
-    /// starting, until a key is pressed. Shift is pressed in LMU's window every 2 s for a minute (Shift does nothing in
-    /// LMU's menus).</summary>
-    private static async Task PassStartScreen()
-    {
-        int pressed = 0;
-        for (int i = 0; i < 30; i++)
-        {
-            try { if (LmuInput.PressShift()) pressed++; }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-            await Task.Delay(2000);
-        }
-        AppInfo.Log($"Launch: LMU's start screen: Shift pressed {pressed} times in LMU's window.");
     }
 
     /// <summary>A Custom Team car chosen without a team livery.</summary>
