@@ -41,7 +41,8 @@ public sealed class ResetController : IDisposable
 
     // Basic reset (Inactive Reset's engine) on LMU builds that Sector's module does not support
     private readonly BasicReset _basic = new();
-    private readonly LayoutProbe _layouts = new();          // v0.20.4 (test): layouts of one venue (read-only)
+    private readonly LayoutProbe _layouts = new();
+    private readonly LaunchProbe _launchProbe = new();     // v0.20.5 (test): what LMU's menu offers a launcher (read-only)          // v0.20.4 (test): layouts of one venue (read-only)
     private SetupCheck? _setupCheck;                           // v0.20.4 (test): setup values after the pits (read-only)
     private SetupCheck Setup => _setupCheck ??= new SetupCheck(n => _basic.ReadPhysicsBlock(n));
     // v0.16.0: no restore of a car that lost a wheel or part, or with damage the restore can't undo
@@ -1128,6 +1129,7 @@ public sealed class ResetController : IDisposable
             {
                 Setup.Tick(control && sector && !busy);
                 _layouts.Tick(control);
+                _launchProbe.Tick(running);
             }
             catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check / layout probe: " + e.Message); }
             await Task.Delay(running ? 250 : 1000);

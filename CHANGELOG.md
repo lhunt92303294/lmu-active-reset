@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.20.5
+
+- **Launcher check (test, read-only):** once per LMU run, while LMU is in its main menu, the app reads what LMU's menu
+  offers (cars and liveries, tracks, session, difficulty, advanced and assist settings, weather) and adds a summary to
+  the Copy log. Nothing in LMU is changed. This prepares the upcoming Launch page.
+
 ## v0.20.4
 
 - **Setup check (test):** after an exact restore after the pits, the Copy log lists which setup values kept your new

@@ -68,6 +68,12 @@ public static class SupportLog
             sb.AppendLine(Tail(SetupCheck.LogFile, 200) ?? "(empty)");
             sb.AppendLine();
         }
+        if (File.Exists(LaunchProbe.LogFile))
+        {
+            sb.AppendLine("=== launcher-probe.log (what LMU's menu offers: cars, liveries, settings, weather) ===");
+            sb.AppendLine(Tail(LaunchProbe.LogFile, 1500) ?? "(empty)");
+            sb.AppendLine();
+        }
         if (File.Exists(LayoutProbe.LogFile))
         {
             sb.AppendLine("=== layout-probe.log (last 300 lines: track layouts, shared paths and the car at each save) ===");
