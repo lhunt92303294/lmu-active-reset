@@ -50,7 +50,7 @@ public sealed class LaunchService
     public LaunchService(ResetController reset) => _reset = reset;
 
     private const int CatalogFormat = 3;
-    private const int IntroSeconds = 10;
+    private const int IntroSeconds = 45;
     private static string CatalogFile => Path.Combine(AppInfo.ConfigDir, "launch-catalog.json");
     private static string NamesFile => Path.Combine(AppInfo.ConfigDir, "team-liveries.json");
     // v0.21.4: every team livery seen in LMU's storage (livery id -> car, number; v0.22.0: its paint when learned)
@@ -591,13 +591,20 @@ public sealed class LaunchService
                 await Task.Delay(1500);        // LMU's menu answers before it has finished setting itself up
                 if (fresh)
                 {
-                    // v0.22.4: LMU's menu answers while its intro still plays; give it a moment to settle (the start screen
-                    // is passed with a key press once the session has loaded, below)
+                    // v0.22.6: LMU's menu answers while its intro still plays. A session loaded behind the intro (or behind
+                    // the start screen, "Press any button to start") stays hidden: LMU's screens only follow a session
+                    // started while they show the main menu. So the intro is passed first: Shift (no function in LMU's
+                    // menus) is pressed every 2 s while the intro video plays to its end
+                    int pressed = 0;
                     for (int left = IntroSeconds; left > 0; left--)
                     {
-                        Progress($"LMU is starting… {left} s");
+                        Progress($"Getting past LMU's intro… {left} s");
+                        if (left % 2 == 0)
+                            try { if (LmuInput.PressShift()) pressed++; }
+                            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
                         await Task.Delay(1000);
                     }
+                    AppInfo.Log($"Launch: LMU was just started: Shift pressed {pressed} times in LMU's window during its intro ({IntroSeconds} s).");
                 }
                 var menu = _reset.LaunchMenu();
                 var paint = await ApplyDraft(menu, draft);
@@ -615,6 +622,16 @@ public sealed class LaunchService
                     },
                     editPreset: p => EditPreset(p, draft, written, paint, PlainCustom(draft, paint)),
                     onDifference: diff => AppInfo.Log("Launch: LMU adjusted these values in the session: " + diff));
+                if (fresh)
+                {
+                    // and, should LMU's screens still show the main menu: LMU's own call that shows the session's monitor
+                    try
+                    {
+                        using var r = await Http.PostAsync("navigation/action/NAV_TO_EVENT_MONITOR", null);
+                        AppInfo.Log($"Launch: asked LMU to show the session (NAV_TO_EVENT_MONITOR: {(int)r.StatusCode}).");
+                    }
+                    catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { AppInfo.Log("Launch: NAV_TO_EVENT_MONITOR: " + e.Message); }
+                }
                 lock (_lock) { _busy = null; _progress = "Session loaded. Switch to LMU and press Drive."; }
             }
             catch (Exception e) when (e is not OutOfMemoryException)

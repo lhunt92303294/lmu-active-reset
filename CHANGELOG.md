@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.22.6
+
+- **Launch: the session loaded behind LMU's main menu.** LMU's screens only follow a session started while they show
+  the main menu. When Start has just opened LMU, the app now gets past LMU's intro first (pressing Shift during its
+  intro, 45 seconds) and loads the session after that. Should LMU's screens still show the main menu, the app asks LMU
+  to show the session's monitor once it has loaded.
+
 ## v0.22.5
 
 - **Launch: starts the session in LMU's own order (team livery test).** Start now does what LMU's own Start button does:
