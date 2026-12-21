@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.21.0
+
+- **New Launch page (test):** set up an offline session in LMU from the app and start it; LMU loads straight into the
+  session. If LMU isn't running, Start opens it first (without Easy Anti-Cheat).
+  - Tabs for Track & car, Sessions, Weather, Opponents & rules and Assists, with a summary on each tab.
+  - Car → livery picking, with the year as a tag. Custom livery cars ("Custom Team #397") can be picked.
+  - Team liveries chosen in LMU's own car picker are recognised and can be given a name.
+  - Every change is made through LMU's menu on this PC and read back. Nothing is sent online.
+  - Presets: save LMU's setup as a file, start a preset in one click, share preset files with the team.
+  - Not yet: the race length (set it in LMU).
+
 ## v0.20.6
 
 - **Launcher check:** it gave up when LMU was still starting. It now tries again every 30 seconds until LMU's main

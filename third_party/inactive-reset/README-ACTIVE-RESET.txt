@@ -304,3 +304,8 @@ Active Reset patch 39 (v0.20.2) - fuel / VE lap history repaired after a restore
 Active Reset patch 40 (v0.20.4) - raw read of the car's physics object
   CarStateService.ReadPhysicsBlock: a read-only copy of the start of the player car's physics object, for the app's
     setup check (which setup values the exact restore after the pits sets back). Nothing is written.
+
+Active Reset patch 41 (v0.21.0) - custom livery cars can be chosen
+  LmuSessionClient.ChangeAsync "car": a car that is not in LMU's main car list (getAllVehicles) is accepted when LMU's car
+    list (rest/race/car) has an owned entry whose car file name is that id - the "Custom Team #397" cars, which LMU's own
+    car selection picks by that name.

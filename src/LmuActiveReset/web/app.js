@@ -232,6 +232,7 @@ function setTab(t) {
 function renderPane(t) {
   if (t === 'reset-telemetry') { renderTelemetryPage(); return; }   // needs nothing from the reset state
   if (t === 'reset-bop') { renderBop(); bopLoad(false); return; }
+  if (t === 'reset-launch') { renderLaunch(); if (!LCH.data) launchLoad(false); return; }
   if (t === 'reset-updates') { renderUpdates(); return; }
   if (t === 'reset-settings') { if (!RS) resetRefresh(); renderSettingsGeneral(); return; }
   if (t.startsWith('reset-') && !RS) { resetRefresh(); return; }
@@ -2042,6 +2043,291 @@ function wire() {
   };
 }
 
+/* ============================================================ v0.21.0: Launch - set up a session and start LMU
+   Everything comes from LMU's own menu on this PC (cars, liveries, tracks, settings, weather). LMU's menu only tells the
+   label of each setting's current value, so the controls are ‹ › arrows like LMU's own menu: every click is made in LMU
+   and read back. Team liveries are chosen in LMU's car picker; the app recognises the selected one and lets you name it. */
+const LCH = { data: null, loading: false, error: null, cls: null, model: null, wx: 'PRACTICE', tab: 'car', pending: false, preset: '', naming: false, saving: false };
+const LCH_CLASS_ORDER = ['Hypercar', 'LMP2', 'LMP3', 'GT3', 'GTE', 'Innovative'];
+const LCH_SESS = [['PRACTICE', 'Practice'], ['QUALIFY', 'Qualifying'], ['RACE', 'Race']];
+const LCH_KEYS = {
+  PRACTICE: { length: 'SESSSET_Practice_Length', start: 'SESSSET_practice1_starting_time', priv: 'SESSSET_private_prac', grip: 'SESSSET_pract1_realroad_init', wet: 'SESSSET_pract1_realroad_wet', scale: 'SESSSET_realroad_timescale_practice' },
+  QUALIFY: { length: 'SESSSET_Qualify_Length', start: 'SESSSET_qualify_starting_time', priv: 'SESSSET_private_qual', grip: 'SESSSET_qual1_realroad_init', wet: 'SESSSET_qual1_realroad_wet', scale: 'SESSSET_realroad_timescale_qualify' },
+  RACE: { start: 'SESSSET_race_starting_time', formation: 'SESSSET_formation', grid: 'SESSSET_Grid_Position', grip: 'SESSSET_race_realroad_init', wet: 'SESSSET_race_realroad_wet', scale: 'SESSSET_realroad_timescale_race' },
+};
+// numbers LMU takes directly: [step, unit]
+const LCH_NUM = { SESSSET_Practice_Length: [15, 'min'], SESSSET_Qualify_Length: [5, 'min'], SESSSET_AI_Strength: [1, '%'], SESSSET_Damage_Multi: [10, '%'],
+  SESSSET_Num_Opponents: [1, ''], SESSSET_cuts_allowed: [1, ''], SESSSET_tires_available_in_garage: [1, ''] };
+const LCH_CLOCK = new Set(['SESSSET_practice1_starting_time', 'SESSSET_qualify_starting_time', 'SESSSET_race_starting_time']);
+
+async function launchLoad(refresh) {
+  if (LCH.loading || LCH.pending) return;
+  LCH.loading = true;
+  try { LCH.data = await api('launch', { refresh: !!refresh }); LCH.error = null; }
+  catch (e) { LCH.error = e.message; }
+  LCH.loading = false;
+  if (UI.tab === 'reset-launch') renderLaunch();
+}
+async function launchCall(path, body) {
+  if (LCH.pending) return;
+  LCH.pending = true; renderLaunch();
+  try { LCH.data = await api(path, body); if (LCH.data && LCH.data.error) toast(LCH.data.error, 'error'); }
+  catch (e) { toast(e.message, 'error'); }
+  LCH.pending = false; renderLaunch();
+}
+const lchChange = change => launchCall('launch/change', { change });
+
+const lchMin = m => m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min';
+function lchLabel(key, s) {
+  if (!s) return '–';
+  const v = s.currentValue;
+  if (LCH_NUM[key]) { const u = LCH_NUM[key][1]; return u === 'min' ? lchMin(v) : (s.stringValue || (v + (u ? u : ''))); }
+  return s.stringValue || String(v);
+}
+// ‹ value › like LMU's own menu
+function lchStep(key, o = {}) {
+  const D = LCH.data, st = D.setup && D.setup.settings ? D.setup.settings[key] : null;
+  const dis = !D.editable || LCH.pending || !st || o.disabled;
+  const go = dir => {
+    if (LCH_NUM[key]) lchChange({ action: 'sessionValue', key, value: Math.max(0, st.currentValue + dir * LCH_NUM[key][0]) });
+    else if (LCH_CLOCK.has(key)) { const b = st.currentValue < 0 ? 720 : st.currentValue; lchChange({ action: 'sessionValue', key, value: Math.min(1439, Math.max(0, b + dir * 30)) }); }
+    else lchChange({ action: 'setting', key, steps: dir });
+  };
+  return h('div', { class: 'lch-step' + (dis ? ' off' : '') },
+    h('button', { type: 'button', disabled: dis, 'aria-label': 'Less', onclick: () => go(-1) }, '‹'),
+    h('span', null, st ? lchLabel(key, st) : '–'),
+    h('button', { type: 'button', disabled: dis, 'aria-label': 'More', onclick: () => go(1) }, '›'));
+}
+const lchRow = (label, control, info) => h('div', { class: 'lch-row' }, h('span', null, label, infoBtn(label, info)), control);
+const lchOn = key => { const s = LCH.data.setup && LCH.data.setup.settings[key]; return !!(s && s.currentValue); };
+function lchToggle(key, label) {
+  const D = LCH.data, s = D.setup && D.setup.settings[key];
+  return swEl(!!(s && s.currentValue), v => lchChange({ action: 'setting', key, steps: v ? 1 : -1 }), label, !D.editable || LCH.pending || !s);
+}
+
+function lchCarSummary(car, team) {
+  if (!car) return 'No car chosen';
+  if (team && team.vehicle === car.id) return car.model + ' · ' + (team.name || 'team livery') + ' · ' + car.season;
+  return car.model + ' · ' + (car.custom ? 'your custom livery' : '#' + car.number + ' ' + car.team) + (car.livery ? ' · ' + car.livery : '') + (car.season ? ' · ' + car.season : '');
+}
+
+function renderLaunch() {
+  const pane = $('#pane-reset-launch');
+  if (!pane) return;
+  const ae = document.activeElement;
+  if (ae && pane.contains(ae) && (ae.tagName === 'SELECT' || ae.type === 'text')) return;   // don't redraw under an open control
+  const keep = pane.scrollTop;
+  const D = LCH.data;
+  const presetBar = D ? h('div', { class: 'lch-presets' },
+    h('select', { 'aria-label': 'Preset', onchange: e => { LCH.preset = e.target.value; e.target.blur(); renderLaunch(); } },
+      h('option', { value: '', selected: !LCH.preset }, 'No preset (LMU\'s setup)'),
+      (D.presets || []).map(p => h('option', { value: p.name, selected: p.name === LCH.preset }, p.name))),
+    LCH.saving ? h('span', { class: 'lch-inline' },
+      h('input', { type: 'text', id: 'lchPresetName', placeholder: 'Preset name', maxlength: 80 }),
+      h('button', { class: 'btn small', onclick: () => { const n = ($('#lchPresetName').value || '').trim(); if (!n) return; LCH.saving = false; LCH.preset = n;
+        launchCall('launch/preset/save', { name: n, summary: lchSummaryText() }); } }, 'Save'),
+      h('button', { class: 'btn small ghost', onclick: () => { LCH.saving = false; renderLaunch(); } }, 'Cancel'))
+      : h('button', { class: 'btn small', disabled: !D.editable, title: D.editable ? 'Save LMU\'s current setup as a preset' : 'Open LMU\'s main menu to save its setup',
+          onclick: () => { LCH.saving = true; renderLaunch(); setTimeout(() => { const i = $('#lchPresetName'); if (i) i.focus(); }, 0); } }, ic('download'), 'Save as preset'),
+    LCH.preset ? h('button', { class: 'btn small ghost', title: 'Delete this preset', onclick: () => { const n = LCH.preset; LCH.preset = ''; launchCall('launch/preset/delete', { name: n }); } }, ic('x')) : null,
+    h('button', { class: 'btn small ghost', title: 'Presets are files: share them with your team, or put a teammate\'s preset file in this folder', onclick: () => api('launch/preset/folder') }, ic('folder'), 'Preset folder')) : null;
+  const head = pageHead('Launch', 'Set up the session in LMU from here, then start: LMU loads straight into it. If LMU isn\'t running, Start opens it first (without Easy Anti-Cheat).', presetBar);
+  if (!D) { put(pane, head, h('div', { class: 'empty' }, h('b', null, LCH.error ? 'The Launch page could not be loaded' : 'Reading LMU…'), LCH.error ? h('span', null, LCH.error) : null)); return; }
+  const setup = D.setup, sel = setup ? setup.selection : null;
+  const lmu = D.lmu.state;
+  const note = !setup ? h('div', { class: 'lch-note' },
+    lmu === 'closed' ? 'LMU isn\'t running. Start a preset, or open LMU to change the setup here.'
+      : lmu === 'session' || lmu === 'loading' ? 'LMU is in a session. Go back to LMU\'s main menu to change the setup.'
+      : lmu === 'other' ? 'LMU is in another mode. Go to its main menu for a single-player session.'
+      : 'LMU is starting…',
+    lmu === 'closed' ? h('button', { class: 'btn small', onclick: () => api('reset/launch').then(() => toast('Opening LMU…')).catch(e => toast(e.message, 'error')) }, ic('play'), 'Open LMU') : null) : null;
+
+  // ---------- track
+  const tracks = D.tracks || [];
+  const curTrack = sel && sel.trackInfo ? tracks.find(t => t.id === sel.trackInfo.id) : null;
+  const venues = [...new Set(tracks.map(t => t.venue))].sort();
+  const venue = LCH.venue || (curTrack ? curTrack.venue : venues[0]);
+  const layouts = tracks.filter(t => t.venue === venue);
+  const trackCard = h('section', { class: 'card' },
+    cardTitle('Track', curTrack ? h('span', { class: 'muted small' }, curTrack.venue + ' · ' + curTrack.layout) : null),
+    h('div', { class: 'lch-track' },
+      h('select', { class: 'lch-sel', 'aria-label': 'Track', disabled: !D.editable || LCH.pending, onchange: e => { LCH.venue = e.target.value; e.target.blur(); renderLaunch(); } },
+        venues.map(v => h('option', { value: v, selected: v === venue }, v))),
+      h('div', { class: 'lch-chips', role: 'radiogroup', 'aria-label': 'Layout' },
+        layouts.map(t => h('button', { class: 'lch-chip' + (curTrack && t.id === curTrack.id ? ' on' : ''), role: 'radio', 'aria-checked': String(!!curTrack && t.id === curTrack.id),
+          disabled: !D.editable || LCH.pending, onclick: () => lchChange({ action: 'track', id: t.id }) }, t.layout, t.length_km ? h('small', null, t.length_km + ' km') : null)))));
+
+  // ---------- car > livery
+  const cars = D.cars || [];
+  const curCar = sel && sel.selectedCar ? cars.find(c => c.id === sel.selectedCar.id) || null : null;
+  const team = D.team_livery;
+  const classes = LCH_CLASS_ORDER.filter(c => cars.some(x => x.cls === c)).concat([...new Set(cars.map(x => x.cls))].filter(c => c && !LCH_CLASS_ORDER.includes(c)));
+  if (!LCH.cls || !classes.includes(LCH.cls)) LCH.cls = (curCar && curCar.cls) || classes[0];
+  const inClass = cars.filter(c => c.cls === LCH.cls);
+  const models = [...new Set(inClass.map(c => c.model))].sort();
+  if (!LCH.model || !models.includes(LCH.model)) LCH.model = curCar && curCar.cls === LCH.cls ? curCar.model : models[0];
+  const liveries = inClass.filter(c => c.model === LCH.model)
+    .sort((a, b) => (b.custom - a.custom) || (b.season - a.season) || ((+a.number || 0) - (+b.number || 0)) || (a.livery || '').localeCompare(b.livery || ''));
+  const teamHere = team && team.model === LCH.model ? team : null;
+  const teamOn = !!(teamHere && curCar && curCar.id === teamHere.vehicle);
+  const canPick = D.editable && !LCH.pending;
+  const thumb = c => h('div', { class: 'lch-thumb', style: { '--hue': String(([...c.model].reduce((a, ch) => a + ch.charCodeAt(0), 0) * 37) % 360) } }, h('b', null, c.number || '–'));
+  const carCard = h('section', { class: 'card' },
+    cardTitle('Car', h('span', { class: 'muted small' }, lchCarSummary(curCar, team))),
+    h('div', { class: 'seg lch-class', role: 'radiogroup', 'aria-label': 'Class' },
+      classes.map(c => h('button', { class: c === LCH.cls ? 'on' : '', role: 'radio', 'aria-checked': String(c === LCH.cls),
+        onclick: () => { LCH.cls = c; LCH.model = null; renderLaunch(); } }, c))),
+    h('div', { class: 'lch-car' },
+      h('div', { class: 'lch-models', role: 'listbox', 'aria-label': 'Car' },
+        models.map(m => {
+          const n = inClass.filter(c => c.model === m).length;
+          return h('button', { class: 'lch-model' + (m === LCH.model ? ' on' : ''), role: 'option', 'aria-selected': String(m === LCH.model),
+            onclick: () => { LCH.model = m; renderLaunch(); } }, h('span', null, m), h('small', null, n + (n === 1 ? ' livery' : ' liveries')));
+        })),
+      h('div', { class: 'lch-liveries' },
+        h('div', { class: 'lch-liv-head' }, h('b', null, LCH.model || ''), h('span', { class: 'muted small' }, canPick ? 'Pick a livery' : 'Open LMU\'s main menu to change the car')),
+        h('div', { class: 'lch-liv-grid' },
+          teamHere ? h('div', { class: 'lch-liv team' + (teamOn ? ' on' : ''), title: 'Your team livery chosen in LMU\'s car picker' },
+            h('div', { class: 'lch-thumb team' }, ic('flag')),
+            h('div', { class: 'lch-liv-text' },
+              LCH.naming ? h('span', { class: 'lch-inline' },
+                  h('input', { type: 'text', id: 'lchLiveryName', value: teamHere.name || '', placeholder: 'Name this livery', maxlength: 60 }),
+                  h('button', { class: 'btn small', onclick: () => { LCH.naming = false; launchCall('launch/livery/name', { livery_id: teamHere.livery_id, name: $('#lchLiveryName').value }); } }, 'Save'))
+                : h('b', null, teamHere.name || 'Team livery (no name yet)'),
+              h('span', null, teamOn ? 'Selected in LMU · ' : 'Chosen last in LMU\'s car picker · ',
+                h('span', { class: 'lch-link', onclick: () => { LCH.naming = !LCH.naming; renderLaunch(); setTimeout(() => { const i = $('#lchLiveryName'); if (i) i.focus(); }, 0); } }, teamHere.name ? 'Rename' : 'Name it')))) : null,
+          liveries.map(c => h('button', { class: 'lch-liv' + (curCar && c.id === curCar.id && !teamOn ? ' on' : ''), disabled: !canPick, title: c.desc,
+              onclick: () => lchChange({ action: 'car', id: c.id }) },
+            thumb(c),
+            h('div', { class: 'lch-liv-text' },
+              h('b', null, c.custom ? 'Your custom livery' : '#' + c.number + (c.livery ? ' · ' + c.livery : ''), c.season ? h('i', { class: 'lch-season' }, c.season) : null),
+              h('span', null, c.custom ? 'From UserData\\Liveries' : c.team)))))),
+      ),
+    h('p', { class: 'muted small lch-foot' }, 'Team liveries come from your team in LMU\'s online service. Pick one in LMU\'s own car picker; the app then shows it here and you can give it a name. Choosing another livery here replaces it.'));
+
+  // ---------- sessions
+  const amounts = setup ? setup.amounts : {};
+  const sessCard = h('section', { class: 'card' },
+    cardTitle('Sessions'),
+    h('div', { class: 'lch-sessions' },
+      LCH_SESS.map(([k, label]) => {
+        const K = LCH_KEYS[k], on = !!(amounts && amounts[k]);
+        const dis = !on;
+        return h('div', { class: 'lch-sess' + (on ? '' : ' off') },
+          h('div', { class: 'lch-sess-head' }, h('b', null, label),
+            swEl(on, v => lchChange({ action: 'amount', session: k, amount: v ? 1 : 0 }), label, !D.editable || LCH.pending)),
+          K.length ? lchRow('Length', lchStep(K.length, { disabled: dis })) : lchRow('Length', h('span', { class: 'muted small' }, 'Set in LMU')),
+          lchRow('Start time', lchStep(K.start, { disabled: dis })),
+          K.priv ? lchRow('Private', lchToggle(K.priv, 'Private ' + label), 'Only you on track in this session.') : null,
+          K.formation ? lchRow('Start', lchStep(K.formation, { disabled: dis })) : null,
+          K.grid ? lchRow('Grid position', lchStep(K.grid, { disabled: dis })) : null,
+          lchRow('Starting grip', lchStep(K.grip, { disabled: dis })),
+          lchRow('RealRoad wet', lchStep(K.wet, { disabled: dis })),
+          lchRow('RealRoad time scale', lchStep(K.scale, { disabled: dis })));
+      })));
+
+  // ---------- weather
+  const W = setup && setup.weather ? setup.weather[LCH.wx] : null;
+  const nodeOrder = n => n === 'START' ? -1 : n === 'FINISH' ? 1000 : (+(n.match(/\d+/) || [500])[0]);
+  const nodes = W ? Object.keys(W).sort((a, b) => nodeOrder(a) - nodeOrder(b)) : [];
+  const nodeLabel = n => n === 'START' ? 'Start' : n === 'FINISH' ? 'Finish' : (n.match(/\d+/) ? n.match(/\d+/)[0] + '%' : n);
+  const wxStep = (node, key) => {
+    const s = W[node][key], dis = !D.editable || LCH.pending || !s;
+    return h('div', { class: 'lch-step' + (dis ? ' off' : '') },
+      h('button', { type: 'button', disabled: dis, onclick: () => lchChange({ action: 'weather', session: LCH.wx, node, key, steps: -1 }) }, '‹'),
+      h('span', null, s ? (s.stringValue || String(s.currentValue)) : '–'),
+      h('button', { type: 'button', disabled: dis, onclick: () => lchChange({ action: 'weather', session: LCH.wx, node, key, steps: 1 }) }, '›'));
+  };
+  const wxCard = h('section', { class: 'card' },
+    cardTitle('Weather', h('div', { class: 'seg small', role: 'tablist' },
+      LCH_SESS.map(([k, l]) => h('button', { class: LCH.wx === k ? 'on' : '', role: 'tab', 'aria-selected': String(LCH.wx === k), onclick: () => { LCH.wx = k; renderLaunch(); } }, l)))),
+    h('div', { class: 'lch-wx-presets' },
+      h('span', { class: 'muted small' }, 'Set all at once:'),
+      [['DEFAULT', 'Track default'], ['SUNNY', 'Sunny'], ['CLOUDY', 'Cloudy'], ['RAINY', 'Rain']].map(([k, l]) =>
+        h('button', { class: 'btn small ghost', disabled: !D.editable || LCH.pending, onclick: () => lchChange({ action: 'weatherPreset', session: LCH.wx, preset: k }) }, l))),
+    W ? h('div', { class: 'lch-wx', style: { gridTemplateColumns: 'repeat(' + Math.max(1, nodes.length) + ', minmax(0, 1fr))' } },
+      nodes.map(n => h('div', { class: 'lch-slot' },
+        h('span', { class: 'lch-slot-t' }, nodeLabel(n)),
+        h('div', { class: 'lch-sky', 'data-sky': String(W[n].WNV_SKY ? W[n].WNV_SKY.currentValue : 0) }),
+        h('small', { class: 'muted' }, 'Sky'), wxStep(n, 'WNV_SKY'),
+        h('small', { class: 'muted' }, 'Rain chance'), wxStep(n, 'WNV_RAIN_CHANCE'),
+        h('small', { class: 'muted' }, 'Temperature'), wxStep(n, 'WNV_TEMPERATURE'))))
+      : h('p', { class: 'muted' }, 'The weather shows here when LMU is in its main menu.'));
+
+  // ---------- opponents & rules
+  const rawClasses = [...new Set(cars.map(c => c.cls_raw === 'Hypercar' ? 'Hyper' : c.cls_raw).filter(Boolean))].sort();
+  const chosen = sel && Array.isArray(sel.classesSelection) ? sel.classesSelection : [];
+  const pickClass = c => { const next = chosen.includes(c) ? chosen.filter(x => x !== c) : chosen.concat([c]); lchChange({ action: 'grid', classes: next, fullGrid: !!(sel && sel.fullGrid) }); };
+  const oppCard = h('section', { class: 'card' },
+    cardTitle('Opponents'),
+    h('div', { class: 'lch-chips' },
+      rawClasses.map(c => h('button', { class: 'lch-chip' + (chosen.includes(c) ? ' on' : ''), disabled: !D.editable || LCH.pending, onclick: () => pickClass(c) }, c === 'Hyper' ? 'Hypercar' : c.replace('_', ' ')))),
+    lchRow('Fill the grid', swEl(!!(sel && sel.fullGrid), v => lchChange({ action: 'grid', classes: chosen, fullGrid: v }), 'Fill the grid', !D.editable || LCH.pending || !chosen.length),
+      'A full season grid of the chosen classes; off = one car per model.'),
+    lchRow('Number of opponents', lchStep('SESSSET_Num_Opponents')),
+    lchRow('Opponent difficulty', lchStep('SESSSET_AI_Strength')),
+    lchRow('AI aggression', lchStep('SESSSET_AI_Aggression')));
+  const rulesCard = h('section', { class: 'card' },
+    cardTitle('Car & rules'),
+    lchRow('Damage', lchStep('SESSSET_Damage_Multi')),
+    lchRow('Tyre wear', lchStep('SESSSET_Tire_Wear')),
+    lchRow('Tyre warmers', lchToggle('SESSSET_tire_warmers', 'Tyre warmers')),
+    lchRow('Available tyres', lchStep('SESSSET_tires_available_in_garage')),
+    lchRow('Fuel usage', lchStep('SESSSET_Fuel_Usage')),
+    lchRow('Mechanical failures', lchStep('SESSSET_Mech_Failures')),
+    lchRow('Flag rules', lchStep('SESSSET_flag_rules')),
+    lchRow('Track limits rules', lchStep('SESSSET_cut_rules')),
+    lchRow('Track limits points', lchStep('SESSSET_cuts_allowed')),
+    lchRow('Time scale', lchStep('SESSSET_race_timescale')));
+  const assists = setup && setup.assists ? setup.assists : {};
+  const assistName = k => k.replace(/^DRIVEAIDS_/, '').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+  const assistCard = h('section', { class: 'card' },
+    cardTitle('Assists'),
+    Object.keys(assists).length ? Object.keys(assists).sort().map(k => {
+      const a = assists[k], dis = !D.editable || LCH.pending;
+      const step = a.stepValue || 1, set = v => lchChange({ action: 'assist', key: k, value: Math.min(a.maxValue, Math.max(a.minValue, v)) });
+      return lchRow(assistName(k), h('div', { class: 'lch-step' + (dis ? ' off' : '') },
+        h('button', { type: 'button', disabled: dis || a.currentValue <= a.minValue, onclick: () => set(a.currentValue - step) }, '‹'),
+        h('span', null, a.stringValue || String(a.currentValue)),
+        h('button', { type: 'button', disabled: dis || a.currentValue >= a.maxValue, onclick: () => set(a.currentValue + step) }, '›')));
+    }) : h('p', { class: 'muted' }, 'The assists show here when LMU is in its main menu.'));
+
+  // ---------- tabs and start bar
+  const onSess = setup ? LCH_SESS.filter(([k]) => amounts[k]).map(([, l]) => l) : [];
+  const tabs = [['car', 'Track & car', (curTrack ? curTrack.layout : '–') + ' · ' + (curCar ? curCar.model : '–')],
+    ['sessions', 'Sessions', setup ? (onSess.join(', ') || 'none on') : '–'],
+    ['weather', 'Weather', setup ? 'per session' : '–'],
+    ['rules', 'Opponents & rules', setup ? (chosen.length ? chosen.map(c => c === 'Hyper' ? 'Hypercar' : c).join(', ') : 'no opponents') : '–'],
+    ['assists', 'Assists', setup ? (Object.values(assists).every(a => !a.currentValue) ? 'all off' : 'some on') : '–']];
+  if (!tabs.some(t => t[0] === LCH.tab)) LCH.tab = 'car';
+  const body = { car: [trackCard, carCard], sessions: [sessCard], weather: [wxCard],
+    rules: [h('div', { class: 'grid2' }, oppCard, rulesCard)], assists: [h('div', { class: 'grid2' }, assistCard)] }[LCH.tab];
+  const status = D.busy || D.progress || (lmu === 'closed' ? 'LMU will be started' : lmu === 'menu' ? 'LMU is in its menu' : lmu === 'session' || lmu === 'loading' ? 'LMU is in a session' : 'LMU is starting');
+  const canStart = !D.busy && !LCH.pending && (LCH.preset || (setup && onSess.length) || lmu === 'closed') && lmu !== 'session' && lmu !== 'loading';
+  const bar = h('div', { class: 'lch-bar' },
+    h('div', { class: 'lch-bar-text' },
+      h('b', null, LCH.preset ? 'Preset: ' + LCH.preset : curTrack ? curTrack.venue + ' · ' + curTrack.layout : 'LMU\'s current setup'),
+      h('span', null, LCH.preset ? ((D.presets || []).find(p => p.name === LCH.preset) || {}).summary || '' : lchCarSummary(curCar, team)),
+      D.error ? h('span', { class: 'bad' }, D.error) : h('span', { class: 'muted' }, LCH.preset ? 'The preset is put into LMU, then the session starts' : onSess.join(' · '))),
+    h('span', { class: 'lch-lmu ' + (D.busy ? 'busy' : lmu) }, status),
+    h('button', { class: 'btn primary lch-start', disabled: !canStart, onclick: () => launchCall('launch/start', { preset: LCH.preset }) }, ic('play'), D.busy ? 'Starting…' : 'Start session'));
+  put(pane, head,
+    h('div', { class: 'lch-tabs', role: 'tablist', 'aria-label': 'Launch sections' },
+      tabs.map(([k, l, sub]) => h('button', { class: 'lch-tab' + (LCH.tab === k ? ' on' : ''), role: 'tab', 'aria-selected': String(LCH.tab === k),
+        onclick: () => { LCH.tab = k; pane.scrollTop = 0; renderLaunch(); } }, h('b', null, l), h('span', null, sub)))),
+    note,
+    h('div', { class: 'stack lch' + (LCH.pending ? ' pending' : '') }, body),
+    bar);
+  pane.scrollTop = keep;
+}
+function lchSummaryText() {
+  const D = LCH.data, sel = D && D.setup ? D.setup.selection : null;
+  const t = sel && sel.trackInfo ? (D.tracks || []).find(x => x.id === sel.trackInfo.id) : null;
+  const c = sel && sel.selectedCar ? (D.cars || []).find(x => x.id === sel.selectedCar.id) : null;
+  const s = D && D.setup ? LCH_SESS.filter(([k]) => D.setup.amounts[k]).map(([, l]) => l).join(', ') : '';
+  return [t ? t.venue + ' ' + t.layout : '', lchCarSummary(c, D.team_livery), s].filter(Boolean).join(' · ');
+}
+
 (async function init() {
   wire();
   try {
@@ -2056,6 +2342,7 @@ function wire() {
   loggerRefresh();
   setInterval(() => { if (!document.hidden && (loggerVisible() || Date.now() - LGT.at > 5000)) loggerRefresh(); }, 1000);
   setInterval(() => { if (!document.hidden && UI.tab === 'reset-bop') bopLoad(false); }, 3000);
+  setInterval(() => { if (!document.hidden && UI.tab === 'reset-launch') launchLoad(false); }, 3000);   // v0.21.0: follow LMU's menu
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) api('ping').catch(() => {}); });
   // tell the app that the page was closed (only used when it runs in a normal browser tab)

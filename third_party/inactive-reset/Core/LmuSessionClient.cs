@@ -245,7 +245,14 @@ public sealed class LmuSessionClient
                 var id = Text(body, "id");
                 var cars = Array(await RequestAsync(HttpMethod.Get, "/rest/sessions/getAllVehicles", cancellation: cancellation));
                 if (!cars.Any(c => c?["id"]?.GetValue<string>() == id && c["isOwned"]?.GetValue<bool>() == true))
-                    throw new GateException("Choose an installed car that you own.");
+                {
+                    // Active Reset patch 41: the custom livery cars ("Custom Team #397") are only in LMU's car list
+                    // (rest/race/car); LMU's own car selection uses their car file name as the id
+                    var all = Array(await RequestAsync(HttpMethod.Get, "/rest/race/car", cancellation: cancellation));
+                    if (!all.Any(c => c?["owned"]?.GetValue<bool>() == true && c["vehFile"]?.GetValue<string>() is { Length: > 0 } f &&
+                                      string.Equals(Path.GetFileNameWithoutExtension(f), id, StringComparison.OrdinalIgnoreCase)))
+                        throw new GateException("Choose an installed car that you own.");
+                }
                 await PostAsync("/rest/garage/SetCurrentVehicle", new JsonObject { ["id"] = id }, cancellation);
                 break;
             }

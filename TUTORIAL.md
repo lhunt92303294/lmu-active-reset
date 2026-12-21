@@ -1,4 +1,4 @@
-# LMU Active Reset v0.20.6 – Tutorial
+# LMU Active Reset v0.21.0 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -353,6 +353,25 @@ while LMU is running** to change that). They also stand still while the window i
 show fewer animations.
 
 ---
+
+## Launch
+
+The **Launch** page sets up an offline session and starts it, so LMU loads straight into the session.
+
+- **Tabs:** Track & car, Sessions, Weather, Opponents & rules, Assists. Each tab shows a short summary of what's set.
+- **Changing the setup:** LMU must be in its main menu. The ‹ › arrows work like LMU's own menu: every change is made in
+  LMU and read back, so the page always shows what LMU really has.
+- **Car and livery:** pick the class, then the car, then the livery. The year is a small tag on each livery.
+  - *Your custom livery* is the "Custom Team #397" car with the livery files from `UserData\Liveries`.
+  - *Team liveries* come from your team in LMU's online service, which the app doesn't use. Pick one in LMU's own car
+    picker: the app then shows it at the top of the list and you can give it a name ("Name it"). Choosing another
+    livery in the app replaces it.
+- **Start session:** if LMU isn't running, the app opens it first (without Easy Anti-Cheat), waits for its main menu and
+  then starts. Progress is shown in the bar at the bottom.
+- **Presets:** *Save as preset* stores LMU's current setup as a file in `Documents\LMU Active Reset\Launch presets`.
+  Choose a preset and press Start: it's put into LMU, then the session starts. To share one, send the file; to use a
+  teammate's, put the file in that folder (*Preset folder*).
+- The race length is still set in LMU's own menu for now.
 
 ## If something goes wrong
 

@@ -52,6 +52,9 @@ public sealed class ResetController : IDisposable
 
     /// <summary>Read-only scan of an LMU build Basic reset could not recognise (for Copy log), or null.</summary>
     public string? BasicBuildScan => _basic.BuildScanText;
+    /// <summary>v0.21.0: for the Launch page - LMU's menu interface and whether LMU runs.</summary>
+    public InactiveReset.Core.LmuSessionClient LaunchMenu() => _basic.MenuClient();
+    public bool LmuRunning { get { lock (_lock) return _gameRunning; } }
     public string? LmuFolder => _settings.LmuFolder;
     private string? _engine;                 // "sector", "basic" or null (no LMU yet)
     private int _enginePid;

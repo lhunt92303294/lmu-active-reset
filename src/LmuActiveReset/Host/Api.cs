@@ -12,11 +12,13 @@ public sealed class Api
     private readonly Updater _updates;
     private readonly Logger.TelemetryLogger _logger;
     private readonly BopService _bop = new();      // v0.20.0: the BoP page
+    private readonly LaunchService _launch;        // v0.21.0: the Launch page
 
     public Api(AppState state, ResetController reset, Updater updates, Logger.TelemetryLogger logger)
     {
         _st = state;
         _reset = reset;
+        _launch = new LaunchService(reset);
         _updates = updates;
         _logger = logger;
     }
@@ -79,6 +81,14 @@ public sealed class Api
             case "logger/folder": _logger.OpenFolder(); return Empty();
             case "logger/channels": return _logger.Channels();     // v0.20.0: the rate of every channel (Advanced)
             case "bop": return _bop.View(J.Bool(J.Get(b, "check")));   // v0.20.0: Balance of Performance
+            // ---------------------------------------------------------------- v0.21.0: Launch
+            case "launch": return _launch.View(J.Bool(J.Get(b, "refresh")));
+            case "launch/change": return _launch.Change(J.Obj(J.Get(b, "change")) ?? throw new KeyNotFoundException("change"));
+            case "launch/start": return _launch.Start(J.Has(b, "preset") && J.Str(J.Get(b, "preset")).Length > 0 ? J.Str(J.Get(b, "preset")) : null);
+            case "launch/preset/save": return _launch.SavePreset(Req(b, "name"), J.Str(J.Get(b, "summary")));
+            case "launch/preset/delete": return _launch.DeletePreset(Req(b, "name"));
+            case "launch/preset/folder": _launch.OpenPresetFolder(); return Empty();
+            case "launch/livery/name": return _launch.NameLivery(Req(b, "livery_id"), J.Str(J.Get(b, "name")));
             // ---------------------------------------------------------------- Active Reset
             case "reset/state": return _reset.View();
             case "reset/enable": _reset.SetEnabled(J.Bool(J.Get(b, "on"))); return _reset.View();

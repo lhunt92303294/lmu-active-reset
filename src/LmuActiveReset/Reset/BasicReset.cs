@@ -285,6 +285,9 @@ public sealed class BasicReset
     public string? BuildScanText { get { lock (_lock) return _buildScan; } }
 
     /// <summary>The engine's working folders; the shared-memory layout is copied next to the cached build profiles.</summary>
+    /// <summary>v0.21.0: LMU's menu interface, for the Launch page.</summary>
+    public LmuSessionClient MenuClient() => Menu();
+
     private LmuSessionClient Menu()
     {
         lock (_lock)
