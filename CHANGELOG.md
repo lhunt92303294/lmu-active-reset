@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.21.2
+
+- **Launch: picking a Custom Team car gave "LMU API discovery: unknown client operation".** Fixed.
+- **Launch: the team livery tile didn't show for the car you picked it on.** LMU keeps one choice from its race
+  weekend car picker and one from its online screens; the app now shows both, each under its own car, and both can be
+  named. The Copy log lists which cars LMU has a stored choice for.
+- **Launch: track names.** Layouts that LMU names after an event ("24 Heures du Mans", "6 Hours of Portimao") are now
+  shown as the circuit with LMU's series ("Circuit de la Sarthe · WEC", "Algarve International Circuit · ELMS").
+  Hovering one shows the event name.
+- **Launch: livery names were cut off.** The series now goes on the second line of each livery.
+
 ## v0.21.1
 
 - **Launch: the track list was empty.** It now uses LMU's own track and layout names, grouped by venue, with the

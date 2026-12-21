@@ -309,3 +309,5 @@ Active Reset patch 41 (v0.21.0) - custom livery cars can be chosen
   LmuSessionClient.ChangeAsync "car": a car that is not in LMU's main car list (getAllVehicles) is accepted when LMU's car
     list (rest/race/car) has an owned entry whose car file name is that id - the "Custom Team #397" cars, which LMU's own
     car selection picks by that name.
+  (v0.21.2) That car list is read straight from LMU's local menu interface (read-only), because it is not one of the
+    menu calls LmuApiRoutes resolves.

@@ -2105,10 +2105,15 @@ function lchToggle(key, label) {
   return swEl(!!(s && s.currentValue), v => lchChange({ action: 'setting', key, steps: v ? 1 : -1 }), label, !D.editable || LCH.pending || !s);
 }
 
+// a layout named after its circuit ("Circuit de la Sarthe · WEC") is shown alone; others with the circuit first
+const lchTrackName = t => t.layout.startsWith(t.venue) ? t.layout : t.venue + ' · ' + t.layout;
 const lchTeamOn = (car, team) => !!(car && team && team.vehicle && team.vehicle.toLowerCase() === car.id.toLowerCase() && !team.replaced);
-function lchCarSummary(car, team) {
+// the stored team livery that is on this car now (LMU keeps one choice for its race weekend picker and one for online)
+const lchTeamFor = (car, teams) => (teams || []).find(t => lchTeamOn(car, t)) || null;
+function lchCarSummary(car, teams) {
   if (!car) return 'No car chosen';
-  if (lchTeamOn(car, team)) return car.model + ' · ' + (team.name || 'team livery') + (car.series ? ' · ' + car.series : '');
+  const team = lchTeamFor(car, teams);
+  if (team) return car.model + ' · ' + (team.name || 'team livery') + (car.series ? ' · ' + car.series : '');
   return car.model + ' · ' + (car.custom ? 'Custom Team #397 (plain)' : '#' + car.number + ' ' + car.team) + (car.livery && !car.custom ? ' · ' + car.livery : '') + (car.series ? ' · ' + car.series : '');
 }
 
@@ -2150,18 +2155,19 @@ function renderLaunch() {
   const venue = LCH.venue || (curTrack ? curTrack.venue : venues[0]);
   const layouts = tracks.filter(t => t.venue === venue);
   const trackCard = h('section', { class: 'card' },
-    cardTitle('Track', curTrack ? h('span', { class: 'muted small' }, curTrack.venue + ' · ' + curTrack.layout) : null),
+    cardTitle('Track', curTrack ? h('span', { class: 'muted small' }, lchTrackName(curTrack)) : null),
     h('div', { class: 'lch-track' },
       h('select', { class: 'lch-sel', 'aria-label': 'Track', disabled: !D.editable || LCH.pending, onchange: e => { LCH.venue = e.target.value; e.target.blur(); renderLaunch(); } },
         venues.map(v => h('option', { value: v, selected: v === venue }, v))),
       h('div', { class: 'lch-chips', role: 'radiogroup', 'aria-label': 'Layout' },
         layouts.map(t => h('button', { class: 'lch-chip' + (curTrack && t.id === curTrack.id ? ' on' : ''), role: 'radio', 'aria-checked': String(!!curTrack && t.id === curTrack.id),
+          title: t.event && t.event !== t.layout ? 'LMU\'s event: ' + t.event + (/ · (WEC|ELMS)$/.test(t.layout) ? '. LMU\'s WEC and ELMS versions of a circuit can differ, for example in pit lane and garages.' : '') : null,
           disabled: !D.editable || LCH.pending, onclick: () => { LCH.venue = null; lchChange({ action: 'track', id: t.id }); } }, t.layout, t.length_km ? h('small', null, t.length_km + ' km') : null)))));
 
   // ---------- car > livery
   const cars = D.cars || [];
   const curCar = sel && sel.selectedCar ? cars.find(c => c.id === sel.selectedCar.id) || null : null;
-  const team = D.team_livery;
+  const teams = D.team_liveries || [];
   const classes = LCH_CLASS_ORDER.filter(c => cars.some(x => x.cls === c)).concat([...new Set(cars.map(x => x.cls))].filter(c => c && !LCH_CLASS_ORDER.includes(c)));
   if (!LCH.cls || !classes.includes(LCH.cls)) LCH.cls = (curCar && curCar.cls) || classes[0];
   const inClass = cars.filter(c => c.cls === LCH.cls);
@@ -2175,13 +2181,12 @@ function renderLaunch() {
   if (LCH.series && !seriesList.includes(LCH.series)) LCH.series = '';
   const liveries = ofModel.filter(c => !LCH.series || c.series === LCH.series)
     .sort((a, b) => (a.custom - b.custom) || (b.season - a.season) || (a.series || '').localeCompare(b.series || '') || ((+a.number || 0) - (+b.number || 0)) || (a.livery || '').localeCompare(b.livery || ''));
-  const teamHere = team && team.model === LCH.model ? team : null;
-  const teamOn = !!teamHere && lchTeamOn(curCar, teamHere);
-  const teamCar = teamHere ? cars.find(c => c.id.toLowerCase() === teamHere.vehicle.toLowerCase()) : null;
+  const teamsHere = teams.filter(t => t.model === LCH.model);
+  const teamOnAny = !!lchTeamFor(curCar, teams);
   const canPick = D.editable && !LCH.pending;
   const thumb = c => h('div', { class: 'lch-thumb', style: { '--hue': String(([...c.model].reduce((a, ch) => a + ch.charCodeAt(0), 0) * 37) % 360) } }, h('b', null, c.number || '–'));
   const carCard = h('section', { class: 'card' },
-    cardTitle('Car', h('span', { class: 'muted small' }, lchCarSummary(curCar, team))),
+    cardTitle('Car', h('span', { class: 'muted small' }, lchCarSummary(curCar, teams))),
     h('div', { class: 'seg lch-class', role: 'radiogroup', 'aria-label': 'Class' },
       classes.map(c => h('button', { class: c === LCH.cls ? 'on' : '', role: 'radio', 'aria-checked': String(c === LCH.cls),
         onclick: () => { LCH.cls = c; LCH.model = null; renderLaunch(); } }, c))),
@@ -2198,21 +2203,26 @@ function renderLaunch() {
           [['', 'All']].concat(seriesList.map(x => [x, x])).map(([v, l]) => h('button', { class: 'lch-chip small' + (LCH.series === v ? ' on' : ''), role: 'radio', 'aria-checked': String(LCH.series === v),
             onclick: () => { LCH.series = v; renderLaunch(); } }, l, h('small', null, String(v ? ofModel.filter(c => c.series === v).length : ofModel.length))))) : null,
         h('div', { class: 'lch-liv-grid' },
-          teamHere ? h('div', { class: 'lch-liv team' + (teamOn ? ' on' : ''), title: 'Your team livery chosen in LMU\'s car picker' },
-            h('div', { class: 'lch-thumb team' }, ic('flag')),
-            h('div', { class: 'lch-liv-text' },
-              LCH.naming ? h('span', { class: 'lch-inline' },
-                  h('input', { type: 'text', id: 'lchLiveryName', value: teamHere.name || '', placeholder: 'Name this livery', maxlength: 60 }),
-                  h('button', { class: 'btn small', onclick: () => { LCH.naming = false; launchCall('launch/livery/name', { livery_id: teamHere.livery_id, name: $('#lchLiveryName').value }); } }, 'Save'))
-                : h('b', null, teamHere.name || 'Team livery (no name yet)', teamCar && teamCar.series ? h('i', { class: 'lch-season' }, teamCar.series) : null),
-              h('span', null, teamOn ? 'Selected in LMU · ' : teamHere.replaced ? 'Pick it again in LMU · ' : 'Last pick in LMU · ',
-                h('span', { class: 'lch-link', onclick: () => { LCH.naming = !LCH.naming; renderLaunch(); setTimeout(() => { const i = $('#lchLiveryName'); if (i) i.focus(); }, 0); } }, teamHere.name ? 'Rename' : 'Name it')))) : null,
-          liveries.map(c => h('button', { class: 'lch-liv' + (curCar && c.id === curCar.id && !teamOn ? ' on' : ''), disabled: !canPick, title: c.desc,
+          teamsHere.map(t => {
+            const on = lchTeamOn(curCar, t), tcar = cars.find(c => c.id.toLowerCase() === t.vehicle.toLowerCase()), naming = LCH.naming === t.livery_id;
+            return h('div', { class: 'lch-liv team' + (on ? ' on' : ''), title: 'Your team livery chosen in LMU\'s ' + (t.source === 'online' ? 'online' : 'race weekend') + ' car picker' + (tcar && tcar.series ? ' · ' + tcar.series : '') },
+              h('div', { class: 'lch-thumb team' }, ic('flag')),
+              h('div', { class: 'lch-liv-text' },
+                naming ? h('span', { class: 'lch-inline' },
+                    h('input', { type: 'text', id: 'lchLiveryName', value: t.name || '', placeholder: 'Name this livery', maxlength: 60,
+                      onkeydown: e => { if (e.key === 'Enter') e.target.nextSibling.click(); if (e.key === 'Escape') { LCH.naming = null; renderLaunch(); } } }),
+                    h('button', { class: 'btn small', onclick: () => { const n = $('#lchLiveryName').value; LCH.naming = null; launchCall('launch/livery/name', { livery_id: t.livery_id, name: n }); } }, 'Save'))
+                  : h('b', null, h('span', { class: 'nm' }, t.name || 'Team livery (no name yet)')),
+                h('span', null, on ? 'On LMU\'s car now · ' : t.replaced ? 'Pick it again in LMU · ' : (t.source === 'online' ? 'Last online pick · ' : 'Last pick in LMU · '),
+                  h('span', { class: 'lch-link', onclick: () => { LCH.naming = naming ? null : t.livery_id; renderLaunch(); setTimeout(() => { const i = $('#lchLiveryName'); if (i) { i.focus(); i.select(); } }, 0); } },
+                    naming ? 'Cancel' : t.name ? 'Rename' : 'Name it'))));
+          }),
+          liveries.map(c => h('button', { class: 'lch-liv' + (curCar && c.id === curCar.id && !teamOnAny ? ' on' : ''), disabled: !canPick, title: c.desc,
               onclick: () => lchChange({ action: 'car', id: c.id }) },
             thumb(c),
             h('div', { class: 'lch-liv-text' },
-              h('b', null, c.custom ? 'Custom Team #397 · plain' : '#' + c.number + (c.livery ? ' · ' + c.livery : ''), c.series ? h('i', { class: 'lch-season' }, c.series) : null),
-              h('span', null, c.custom ? 'Team liveries go on this car in LMU\'s car picker' : c.team)))))),
+              h('b', null, h('span', { class: 'nm' }, c.custom ? 'Custom Team #397 · plain' : '#' + c.number + (c.livery ? ' · ' + c.livery : ''))),
+              h('span', null, (c.series ? c.series + ' · ' : '') + (c.custom ? 'team liveries go on this car in LMU' : c.team))))))),
       ),
     h('p', { class: 'muted small lch-foot' }, 'Team liveries come from your team in LMU\'s online service, which the app doesn\'t use. Pick one in LMU\'s own car picker: the app then shows it first in the list and you can give it a name. Picking a car here replaces it (a Custom Team car then has no team livery).'));
 
@@ -2317,8 +2327,8 @@ function renderLaunch() {
   const canStart = !D.busy && !LCH.pending && (LCH.preset || (setup && onSess.length) || lmu === 'closed') && lmu !== 'session' && lmu !== 'loading';
   const bar = h('div', { class: 'lch-bar' },
     h('div', { class: 'lch-bar-text' },
-      h('b', null, LCH.preset ? 'Preset: ' + LCH.preset : curTrack ? curTrack.venue + ' · ' + curTrack.layout : 'LMU\'s current setup'),
-      h('span', null, LCH.preset ? ((D.presets || []).find(p => p.name === LCH.preset) || {}).summary || '' : lchCarSummary(curCar, team)),
+      h('b', null, LCH.preset ? 'Preset: ' + LCH.preset : curTrack ? lchTrackName(curTrack) : 'LMU\'s current setup'),
+      h('span', null, LCH.preset ? ((D.presets || []).find(p => p.name === LCH.preset) || {}).summary || '' : lchCarSummary(curCar, teams)),
       D.error ? h('span', { class: 'bad' }, D.error) : h('span', { class: 'muted' }, LCH.preset ? 'The preset is put into LMU, then the session starts' : onSess.join(' · '))),
     h('span', { class: 'lch-lmu ' + (D.busy ? 'busy' : lmu) }, status),
     h('button', { class: 'btn primary lch-start', disabled: !canStart, onclick: () => launchCall('launch/start', { preset: LCH.preset }) }, ic('play'), D.busy ? 'Starting…' : 'Start session'));
@@ -2336,7 +2346,7 @@ function lchSummaryText() {
   const t = sel && sel.trackInfo ? (D.tracks || []).find(x => x.id === sel.trackInfo.id) : null;
   const c = sel && sel.selectedCar ? (D.cars || []).find(x => x.id === sel.selectedCar.id) : null;
   const s = D && D.setup ? LCH_SESS.filter(([k]) => D.setup.amounts[k]).map(([, l]) => l).join(', ') : '';
-  return [t ? t.venue + ' ' + t.layout : '', lchCarSummary(c, D.team_livery), s].filter(Boolean).join(' · ');
+  return [t ? lchTrackName(t) : '', lchCarSummary(c, D.team_liveries), s].filter(Boolean).join(' · ');
 }
 
 (async function init() {

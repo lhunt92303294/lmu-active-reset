@@ -248,7 +248,10 @@ public sealed class LmuSessionClient
                 {
                     // Active Reset patch 41: the custom livery cars ("Custom Team #397") are only in LMU's car list
                     // (rest/race/car); LMU's own car selection uses their car file name as the id
-                    var all = Array(await RequestAsync(HttpMethod.Get, "/rest/race/car", cancellation: cancellation));
+                    // read-only, straight from LMU on this PC: this list is not one of the menu calls the route resolver knows
+                    using var listResponse = await LocalHttp.GetAsync(new Uri($"http://127.0.0.1:{_routes().Port}/rest/race/car"), cancellation);
+                    if (!listResponse.IsSuccessStatusCode) throw new GateException("LMU's car list could not be read. Try again in LMU's main menu.");
+                    var all = JsonNode.Parse(await listResponse.Content.ReadAsStringAsync(cancellation)) as JsonArray ?? [];
                     if (!all.Any(c => c?["owned"]?.GetValue<bool>() == true && c["vehFile"]?.GetValue<string>() is { Length: > 0 } f &&
                                       string.Equals(Path.GetFileNameWithoutExtension(f), id, StringComparison.OrdinalIgnoreCase)))
                         throw new GateException("Choose an installed car that you own.");

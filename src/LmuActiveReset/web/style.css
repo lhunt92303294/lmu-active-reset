@@ -987,3 +987,10 @@ body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparen
 .lch-chip.small { padding: 4px 10px; font-size: 12px; }
 .lch-liv-text b { min-width: 0; }
 .lch-liv-text b .lch-season { margin-left: auto; }
+.lch-liv-text { flex: 1; }
+.lch-liv-text b .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lch-liv-text b .lch-season { margin-left: 0; }
+.lch-liv .lch-inline { display: flex; width: 100%; }
+.lch-liv .lch-inline input { flex: 1; min-width: 0; width: auto; padding: 4px 7px; }
+.lch-liv .lch-inline .btn { flex: none; }
+.lch-liv-text b .nm { font-size: inherit; color: inherit; }

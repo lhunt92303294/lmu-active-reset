@@ -26,11 +26,12 @@ public sealed class LaunchService
     private DateTime _catalogAt = DateTime.MinValue;
     private JsonObject? _setup;                 // LMU's session setup as last read
     private string? _busy, _progress, _error;
-    private string? _teamSeen, _plainPick, _teamError;   // team livery: last seen choice in LMU, a car the app picked since, last read error
+    private readonly Dictionary<string, string> _teamSeen = new();   // team livery: last seen choice per source in LMU's storage
+    private string? _plainPick, _teamError, _teamLogged;           // a car the app picked since, last read error, last logged choices
 
     public LaunchService(ResetController reset) => _reset = reset;
 
-    private const int CatalogFormat = 2;
+    private const int CatalogFormat = 3;
     private static string CatalogFile => Path.Combine(AppInfo.ConfigDir, "launch-catalog.json");
     private static string NamesFile => Path.Combine(AppInfo.ConfigDir, "team-liveries.json");
     public static string PresetDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LMU Active Reset", "Launch presets");
@@ -63,7 +64,7 @@ public sealed class LaunchService
                 ["tracks"] = _catalog?["tracks"]?.DeepClone() ?? new JsonArray(),
                 ["cars"] = _catalog?["cars"]?.DeepClone() ?? new JsonArray(),
                 ["setup"] = state == "menu" ? _setup?.DeepClone() : null,
-                ["team_livery"] = TeamLivery(),
+                ["team_liveries"] = TeamLiveries(),
                 ["presets"] = Presets(),
                 ["preset_folder"] = PresetDir,
             };
@@ -130,9 +131,14 @@ public sealed class LaunchService
             if (venue.Length == 0) venue = layout;
             string id = S(t, "id");
             if (id.Length == 0 || layout.Length == 0) continue;
+            // LMU names its main version of a circuit after the event ("24 Heures du Mans", "6 Hours of Portimao"); its own
+            // code (sceneDesc) ends in WEC or ELMS for those. Show the circuit with that series, like LMU's menu shows the circuit.
+            string scene = S(t, "sceneDesc"), evt = layout;
+            var series = System.Text.RegularExpressions.Regex.Match(scene, @"(WEC|ELMS)$");
+            if (series.Success) layout = venue + " · " + series.Value;
             string length = double.TryParse(S(t, "length"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double km) && km > 0
                 ? km.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : "";
-            tlist.Add(new JsonObject { ["id"] = id, ["venue"] = venue, ["layout"] = layout, ["length_km"] = length, ["scene"] = S(t, "sceneDesc") });
+            tlist.Add(new JsonObject { ["id"] = id, ["venue"] = venue, ["layout"] = layout, ["length_km"] = length, ["scene"] = scene, ["event"] = evt });
         }
         var cat = new JsonObject { ["format"] = CatalogFormat, ["tracks"] = tlist, ["cars"] = cars, ["read"] = DateTime.UtcNow.ToString("O") };
         lock (_lock) { _catalog = cat; _catalogAt = DateTime.UtcNow; }
@@ -168,42 +174,68 @@ public sealed class LaunchService
     private static string S(JsonObject o, string k) => o[k] is JsonValue v && v.TryGetValue(out string? s) ? s ?? "" : "";
 
     // ------------------------------------------------------------------ team livery (read-only from LMU's menu storage)
-    private JsonObject? TeamLivery()
+    private static readonly (string Key, string Source)[] LiveryKeys =
+        [(".lmu.raceWeekend.customLivery", "race weekend"), (".lmu.online.customLivery", "online")];
+
+    /// <summary>LMU's stored team livery choices (its single-player car picker, and its online screens), for the cars in
+    /// LMU's car list. Only these entries of LMU's storage file are read (it also holds LMU's login tokens).</summary>
+    private JsonArray TeamLiveries()
     {
+        var list = new JsonArray();
         try
         {
-            if (string.IsNullOrEmpty(_reset.LmuFolder)) return null;
+            if (string.IsNullOrEmpty(_reset.LmuFolder)) return list;
             string file = Path.Combine(_reset.LmuFolder, "coherent_local_storage.json");
-            if (!File.Exists(file)) return null;
+            if (!File.Exists(file)) return list;
             string json;
             // LMU keeps this file open while it runs: read it with sharing allowed
             using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var sr = new StreamReader(fs))
                 json = sr.ReadToEnd();
             var store = JsonNode.Parse(json) as JsonObject;
-            // only this one entry is read (the file also holds LMU's login tokens, which are never touched)
-            var key = store?.Select(p => p.Key).FirstOrDefault(k => k.EndsWith(".lmu.raceWeekend.customLivery", StringComparison.Ordinal));
-            if (key == null || store![key] is not JsonValue raw || !raw.TryGetValue(out string? text) || text == null) return null;
-            var v = JsonNode.Parse(text) as JsonObject;
-            string vehicle = v == null ? "" : S(v, "vehicleId"), livery = v == null ? "" : S(v, "liveryId");
-            if (vehicle.Length == 0 || livery.Length == 0) return null;
-            var car = (_catalog?["cars"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => string.Equals(S(c, "id"), vehicle, StringComparison.OrdinalIgnoreCase));
             var names = J.LoadFile(NamesFile);
-            string seen = vehicle + "|" + livery;
-            if (seen != _teamSeen) { _teamSeen = seen; _plainPick = null; }        // picked again in LMU's car picker
-            return new JsonObject
+            var seenNow = new List<string>();
+            foreach (var (suffix, source) in LiveryKeys)
             {
-                ["vehicle"] = vehicle, ["livery_id"] = livery, ["number"] = v == null ? "" : S(v, "vehicleNumber"),
-                ["model"] = car == null ? null : S(car, "model"), ["name"] = names[livery]?.DeepClone(),
-                // the app picked this car itself since (SetCurrentVehicle without the paint): LMU now shows it plain
-                ["replaced"] = _plainPick != null && string.Equals(_plainPick, vehicle, StringComparison.OrdinalIgnoreCase),
-            };
+                var key = store?.Select(p => p.Key).FirstOrDefault(k => k.EndsWith(suffix, StringComparison.Ordinal));
+                if (key == null || store![key] is not JsonValue raw || !raw.TryGetValue(out string? text) || text == null) continue;
+                var v = JsonNode.Parse(text) as JsonObject;
+                string vehicle = v == null ? "" : S(v, "vehicleId"), livery = v == null ? "" : S(v, "liveryId");
+                if (vehicle.Length == 0 || livery.Length == 0) continue;
+                seenNow.Add(source + " " + vehicle);
+                if (list.OfType<JsonObject>().Any(o => S(o, "livery_id") == livery && string.Equals(S(o, "vehicle"), vehicle, StringComparison.OrdinalIgnoreCase))) continue;
+                var car = (_catalog?["cars"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(c => string.Equals(S(c, "id"), vehicle, StringComparison.OrdinalIgnoreCase));
+                string seen = vehicle + "|" + livery;
+                if (!_teamSeen.TryGetValue(source, out var before) || before != seen)
+                {
+                    _teamSeen[source] = seen;
+                    if (_plainPick != null && string.Equals(_plainPick, vehicle, StringComparison.OrdinalIgnoreCase)) _plainPick = null;  // picked again in LMU
+                }
+                list.Add(new JsonObject
+                {
+                    ["source"] = source, ["vehicle"] = vehicle, ["livery_id"] = livery, ["number"] = v == null ? "" : S(v, "vehicleNumber"),
+                    ["model"] = car == null ? null : S(car, "model"), ["name"] = names[livery]?.DeepClone(),
+                    // the app picked this car itself since (without the paint): LMU now shows it plain
+                    ["replaced"] = _plainPick != null && string.Equals(_plainPick, vehicle, StringComparison.OrdinalIgnoreCase),
+                });
+            }
+            string summary = seenNow.Count == 0 ? "none" : string.Join(", ", seenNow);
+            if (summary != _teamLogged) { _teamLogged = summary; AppInfo.Log("Launch: LMU's stored team livery choices: " + summary + "."); }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
         {
             if (_teamError != e.Message) { _teamError = e.Message; AppInfo.Log("Launch: LMU's team livery choice could not be read: " + e.Message); }
-            return null;
         }
+        return list;
+    }
+
+    /// <summary>The stored team livery that is on LMU's selected car now (null when the selected car has none).</summary>
+    private JsonObject? TeamLiveryOn(string? carId)
+    {
+        if (carId == null) return null;
+        lock (_lock)
+            return TeamLiveries().OfType<JsonObject>().FirstOrDefault(o => string.Equals(S(o, "vehicle"), carId, StringComparison.OrdinalIgnoreCase) &&
+                                                                          !(o["replaced"] is JsonValue r && r.TryGetValue(out bool b) && b));
     }
 
     public JsonObject NameLivery(string liveryId, string name)
@@ -320,7 +352,7 @@ public sealed class LaunchService
             ["format"] = 1, ["summary"] = summary,
             ["track"] = sel?["trackInfo"]?["id"]?.DeepClone(), ["track_name"] = sel?["trackInfo"]?["sceneDesc"]?.DeepClone(),
             ["car"] = sel?["selectedCar"]?["id"]?.DeepClone(), ["car_name"] = sel?["selectedCar"]?["desc"]?.DeepClone(),
-            ["team_livery"] = TeamLivery()?["livery_id"]?.DeepClone(),
+            ["team_livery"] = TeamLiveryOn(sel?["selectedCar"]?["id"]?.GetValue<string>())?["livery_id"]?.DeepClone(),
             ["full_grid"] = sel?["fullGrid"]?.DeepClone(), ["classes"] = sel?["classesSelection"]?.DeepClone(),
             ["settings"] = Values(setup["settings"] as JsonObject), ["amounts"] = setup["amounts"]?.DeepClone(),
             ["assists"] = Values(setup["assists"] as JsonObject),
@@ -378,8 +410,8 @@ public sealed class LaunchService
         bool team = p["team_livery"] is JsonValue lv && lv.TryGetValue(out string? liv) && liv != null;
         if (team)
         {
-            var now = TeamLivery();
-            if (now?["livery_id"]?.GetValue<string>() != p["team_livery"]!.GetValue<string>())
+            string? carNow = setup["selection"]?["selectedCar"]?["id"]?.GetValue<string>();
+            if (TeamLiveryOn(carNow)?["livery_id"]?.GetValue<string>() != p["team_livery"]!.GetValue<string>())
                 throw new GateException("This preset uses a team livery that is not the one selected in LMU. Pick it in LMU's car picker first.");
         }
         else if (p["car"] is JsonValue cv && cv.TryGetValue(out string? car) && car != null && Cur("selection.selectedCar.id") != JsonValue.Create(car)!.ToJsonString())
