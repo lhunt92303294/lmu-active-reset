@@ -2,6 +2,11 @@
 
 Newest first.
 
+## v0.20.6
+
+- **Launcher check:** it gave up when LMU was still starting. It now tries again every 30 seconds until LMU's main
+  menu answers.
+
 ## v0.20.5
 
 - **Launcher check (test, read-only):** once per LMU run, while LMU is in its main menu, the app reads what LMU's menu

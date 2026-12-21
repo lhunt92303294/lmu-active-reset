@@ -27,6 +27,8 @@ internal sealed class LaunchProbe
         _ = Task.Run(async () =>
         {
             try { if (await Run()) _done = true; }
+            // LMU still starting (its web interface not up yet) or busy: try again in 30 s
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
             catch (Exception e) when (e is not OutOfMemoryException) { Log(["not taken: " + e.Message]); _done = true; }
             finally { Interlocked.Exchange(ref _busy, 0); }
         });
@@ -37,8 +39,8 @@ internal sealed class LaunchProbe
         // only in the main menu (and not loading): the menu routes describe the menu's selection
         var nav = await Get("navigation/state") as JsonObject;
         if (nav == null) return false;
-        string state = nav["state"]?["navigationState"]?.GetValue<string>() ?? nav["navigationState"]?.GetValue<string>() ?? "";
-        bool loading = nav["loadingStatus"]?["loading"]?.GetValue<bool>() == true;
+        string state = nav["state"]?["navigationState"] is JsonValue sv && sv.TryGetValue(out string? st) ? st ?? "" : "";
+        bool loading = nav["loadingStatus"]?["loading"] is JsonValue lv && lv.TryGetValue(out bool l) && l;
         if (state != "NAV_MAIN_MENU" || loading) return false;
 
         Directory.CreateDirectory(Dir);
