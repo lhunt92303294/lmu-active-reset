@@ -2105,10 +2105,11 @@ function lchToggle(key, label) {
   return swEl(!!(s && s.currentValue), v => lchChange({ action: 'setting', key, steps: v ? 1 : -1 }), label, !D.editable || LCH.pending || !s);
 }
 
+const lchTeamOn = (car, team) => !!(car && team && team.vehicle && team.vehicle.toLowerCase() === car.id.toLowerCase() && !team.replaced);
 function lchCarSummary(car, team) {
   if (!car) return 'No car chosen';
-  if (team && team.vehicle === car.id) return car.model + ' · ' + (team.name || 'team livery') + ' · ' + car.season;
-  return car.model + ' · ' + (car.custom ? 'your custom livery' : '#' + car.number + ' ' + car.team) + (car.livery ? ' · ' + car.livery : '') + (car.season ? ' · ' + car.season : '');
+  if (lchTeamOn(car, team)) return car.model + ' · ' + (team.name || 'team livery') + (car.series ? ' · ' + car.series : '');
+  return car.model + ' · ' + (car.custom ? 'Custom Team #397 (plain)' : '#' + car.number + ' ' + car.team) + (car.livery && !car.custom ? ' · ' + car.livery : '') + (car.series ? ' · ' + car.series : '');
 }
 
 function renderLaunch() {
@@ -2155,7 +2156,7 @@ function renderLaunch() {
         venues.map(v => h('option', { value: v, selected: v === venue }, v))),
       h('div', { class: 'lch-chips', role: 'radiogroup', 'aria-label': 'Layout' },
         layouts.map(t => h('button', { class: 'lch-chip' + (curTrack && t.id === curTrack.id ? ' on' : ''), role: 'radio', 'aria-checked': String(!!curTrack && t.id === curTrack.id),
-          disabled: !D.editable || LCH.pending, onclick: () => lchChange({ action: 'track', id: t.id }) }, t.layout, t.length_km ? h('small', null, t.length_km + ' km') : null)))));
+          disabled: !D.editable || LCH.pending, onclick: () => { LCH.venue = null; lchChange({ action: 'track', id: t.id }); } }, t.layout, t.length_km ? h('small', null, t.length_km + ' km') : null)))));
 
   // ---------- car > livery
   const cars = D.cars || [];
@@ -2166,10 +2167,17 @@ function renderLaunch() {
   const inClass = cars.filter(c => c.cls === LCH.cls);
   const models = [...new Set(inClass.map(c => c.model))].sort();
   if (!LCH.model || !models.includes(LCH.model)) LCH.model = curCar && curCar.cls === LCH.cls ? curCar.model : models[0];
-  const liveries = inClass.filter(c => c.model === LCH.model)
-    .sort((a, b) => (b.custom - a.custom) || (b.season - a.season) || ((+a.number || 0) - (+b.number || 0)) || (a.livery || '').localeCompare(b.livery || ''));
+  const ofModel = inClass.filter(c => c.model === LCH.model);
+  // LMU's series ("WEC 2025", "ELMS 2026"): newest first, as filter chips
+  const seriesList = [...new Set(ofModel.map(c => c.series).filter(Boolean))]
+    .sort((a, b) => ((+(b.match(/\d{4}/) || [0])[0]) - (+(a.match(/\d{4}/) || [0])[0])) || a.localeCompare(b));
+  if (LCH.seriesFor !== LCH.model) { LCH.seriesFor = LCH.model; LCH.series = ''; }
+  if (LCH.series && !seriesList.includes(LCH.series)) LCH.series = '';
+  const liveries = ofModel.filter(c => !LCH.series || c.series === LCH.series)
+    .sort((a, b) => (a.custom - b.custom) || (b.season - a.season) || (a.series || '').localeCompare(b.series || '') || ((+a.number || 0) - (+b.number || 0)) || (a.livery || '').localeCompare(b.livery || ''));
   const teamHere = team && team.model === LCH.model ? team : null;
-  const teamOn = !!(teamHere && curCar && curCar.id === teamHere.vehicle);
+  const teamOn = !!teamHere && lchTeamOn(curCar, teamHere);
+  const teamCar = teamHere ? cars.find(c => c.id.toLowerCase() === teamHere.vehicle.toLowerCase()) : null;
   const canPick = D.editable && !LCH.pending;
   const thumb = c => h('div', { class: 'lch-thumb', style: { '--hue': String(([...c.model].reduce((a, ch) => a + ch.charCodeAt(0), 0) * 37) % 360) } }, h('b', null, c.number || '–'));
   const carCard = h('section', { class: 'card' },
@@ -2186,6 +2194,9 @@ function renderLaunch() {
         })),
       h('div', { class: 'lch-liveries' },
         h('div', { class: 'lch-liv-head' }, h('b', null, LCH.model || ''), h('span', { class: 'muted small' }, canPick ? 'Pick a livery' : 'Open LMU\'s main menu to change the car')),
+        seriesList.length > 1 ? h('div', { class: 'lch-chips lch-series', role: 'radiogroup', 'aria-label': 'Series' },
+          [['', 'All']].concat(seriesList.map(x => [x, x])).map(([v, l]) => h('button', { class: 'lch-chip small' + (LCH.series === v ? ' on' : ''), role: 'radio', 'aria-checked': String(LCH.series === v),
+            onclick: () => { LCH.series = v; renderLaunch(); } }, l, h('small', null, String(v ? ofModel.filter(c => c.series === v).length : ofModel.length))))) : null,
         h('div', { class: 'lch-liv-grid' },
           teamHere ? h('div', { class: 'lch-liv team' + (teamOn ? ' on' : ''), title: 'Your team livery chosen in LMU\'s car picker' },
             h('div', { class: 'lch-thumb team' }, ic('flag')),
@@ -2193,17 +2204,17 @@ function renderLaunch() {
               LCH.naming ? h('span', { class: 'lch-inline' },
                   h('input', { type: 'text', id: 'lchLiveryName', value: teamHere.name || '', placeholder: 'Name this livery', maxlength: 60 }),
                   h('button', { class: 'btn small', onclick: () => { LCH.naming = false; launchCall('launch/livery/name', { livery_id: teamHere.livery_id, name: $('#lchLiveryName').value }); } }, 'Save'))
-                : h('b', null, teamHere.name || 'Team livery (no name yet)'),
-              h('span', null, teamOn ? 'Selected in LMU · ' : 'Chosen last in LMU\'s car picker · ',
+                : h('b', null, teamHere.name || 'Team livery (no name yet)', teamCar && teamCar.series ? h('i', { class: 'lch-season' }, teamCar.series) : null),
+              h('span', null, teamOn ? 'Selected in LMU · ' : teamHere.replaced ? 'Pick it again in LMU · ' : 'Last pick in LMU · ',
                 h('span', { class: 'lch-link', onclick: () => { LCH.naming = !LCH.naming; renderLaunch(); setTimeout(() => { const i = $('#lchLiveryName'); if (i) i.focus(); }, 0); } }, teamHere.name ? 'Rename' : 'Name it')))) : null,
           liveries.map(c => h('button', { class: 'lch-liv' + (curCar && c.id === curCar.id && !teamOn ? ' on' : ''), disabled: !canPick, title: c.desc,
               onclick: () => lchChange({ action: 'car', id: c.id }) },
             thumb(c),
             h('div', { class: 'lch-liv-text' },
-              h('b', null, c.custom ? 'Your custom livery' : '#' + c.number + (c.livery ? ' · ' + c.livery : ''), c.season ? h('i', { class: 'lch-season' }, c.season) : null),
-              h('span', null, c.custom ? 'From UserData\\Liveries' : c.team)))))),
+              h('b', null, c.custom ? 'Custom Team #397 · plain' : '#' + c.number + (c.livery ? ' · ' + c.livery : ''), c.series ? h('i', { class: 'lch-season' }, c.series) : null),
+              h('span', null, c.custom ? 'Team liveries go on this car in LMU\'s car picker' : c.team)))))),
       ),
-    h('p', { class: 'muted small lch-foot' }, 'Team liveries come from your team in LMU\'s online service. Pick one in LMU\'s own car picker; the app then shows it here and you can give it a name. Choosing another livery here replaces it.'));
+    h('p', { class: 'muted small lch-foot' }, 'Team liveries come from your team in LMU\'s online service, which the app doesn\'t use. Pick one in LMU\'s own car picker: the app then shows it first in the list and you can give it a name. Picking a car here replaces it (a Custom Team car then has no team livery).'));
 
   // ---------- sessions
   const amounts = setup ? setup.amounts : {};

@@ -983,3 +983,7 @@ body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparen
 .lch-lmu.busy { color: var(--accent-text, var(--accent)); border-color: rgba(var(--accent-rgb), .5); }
 .lch-liv:disabled { cursor: default; }
 .lch-chip:disabled { opacity: .6; cursor: default; }
+.lch-series { margin: 0 0 10px; }
+.lch-chip.small { padding: 4px 10px; font-size: 12px; }
+.lch-liv-text b { min-width: 0; }
+.lch-liv-text b .lch-season { margin-left: auto; }

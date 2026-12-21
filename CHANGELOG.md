@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.21.1
+
+- **Launch: the track list was empty.** It now uses LMU's own track and layout names, grouped by venue, with the
+  length in km. LMU's livery showroom is no longer listed.
+- **Launch: Custom Team cars were labelled as your custom livery.** They're now "Custom Team #397 · plain" (the car
+  team liveries go on, listed last).
+- **Launch: the team livery you picked in LMU wasn't shown.** LMU keeps the file with that choice open while it runs;
+  the app now reads it anyway. After picking a car in the app, the tile says to pick the team livery again in LMU.
+- **Launch: series filter.** Chips above the liveries filter them by LMU's series (for example "WEC 2025"), and each
+  livery shows its series.
+
 ## v0.21.0
 
 - **New Launch page (test):** set up an offline session in LMU from the app and start it; LMU loads straight into the
