@@ -197,8 +197,7 @@ public sealed class LaunchService
             var seenNow = new List<string>();
             foreach (var (suffix, source) in LiveryKeys)
             {
-                var key = store?.Select(p => p.Key).FirstOrDefault(k => k.EndsWith(suffix, StringComparison.Ordinal));
-                if (key == null || store![key] is not JsonValue raw || !raw.TryGetValue(out string? text) || text == null) continue;
+                if (StoredText(store, suffix.TrimStart('.')) is not string text) continue;
                 var v = JsonNode.Parse(text) as JsonObject;
                 string vehicle = v == null ? "" : S(v, "vehicleId"), livery = v == null ? "" : S(v, "liveryId");
                 if (vehicle.Length == 0 || livery.Length == 0) continue;
@@ -227,6 +226,20 @@ public sealed class LaunchService
             if (_teamError != e.Message) { _teamError = e.Message; AppInfo.Log("Launch: LMU's team livery choice could not be read: " + e.Message); }
         }
         return list;
+    }
+
+    /// <summary>One entry of LMU's menu storage. The file groups entries under the menu's address
+    /// ({"http://127.0.0.1:6397": {"lmu.raceWeekend.customLivery": "..."}}); a flat "address.entry" key is accepted too.</summary>
+    private static string? StoredText(JsonObject? store, string name)
+    {
+        if (store == null) return null;
+        foreach (var (key, value) in store)
+        {
+            if (value is JsonObject group && group[name] is JsonValue inner && inner.TryGetValue(out string? t1)) return t1;
+            if (value is JsonObject group2 && group2[name] is JsonObject obj) return obj.ToJsonString();
+            if ((key == name || key.EndsWith("." + name, StringComparison.Ordinal)) && value is JsonValue flat && flat.TryGetValue(out string? t2)) return t2;
+        }
+        return null;
     }
 
     /// <summary>The stored team livery that is on LMU's selected car now (null when the selected car has none).</summary>

@@ -1,4 +1,4 @@
-# LMU Active Reset v0.21.2 – Tutorial
+# LMU Active Reset v0.21.3 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -364,7 +364,8 @@ The **Launch** page sets up an offline session and starts it, so LMU loads strai
 - **Track names:** where LMU names a layout after its event ("6 Hours of Portimao"), the app shows the circuit with
   LMU's series instead ("Algarve International Circuit · WEC"); hover it to see the event name.
 - **Car and livery:** pick the class, then the car, then the livery. LMU's series (with the year) is shown under each livery.
-  - Chips above the liveries filter them by LMU's series (for example "WEC 2025" or "ELMS 2026").
+  - Chips above the liveries filter them: *Custom* (your team liveries and the Custom Team cars) or LMU's series (for
+    example "WEC 2025" or "ELMS 2026").
   - *Team liveries* come from your team in LMU's online service, which the app doesn't use. Pick one in LMU's own car
     picker (race weekend or online) and go back to LMU's main menu: the app shows it first in that car's list, and
     *Name it* gives it a name. Picking a car in the app replaces it.

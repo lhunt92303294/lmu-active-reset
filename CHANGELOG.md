@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.21.3
+
+- **Launch: your team livery still didn't show, so it couldn't be named.** LMU's menu storage keeps its entries in a
+  group under the menu's address; the app now reads them there.
+- **Launch: "Custom" filter.** Next to All and the series chips, "Custom" shows your team liveries and the Custom
+  Team #397 cars.
+
 ## v0.21.2
 
 - **Launch: picking a Custom Team car gave "LMU API discovery: unknown client operation".** Fixed.

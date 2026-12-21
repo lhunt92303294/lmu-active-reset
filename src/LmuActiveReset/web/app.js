@@ -2178,10 +2178,13 @@ function renderLaunch() {
   const seriesList = [...new Set(ofModel.map(c => c.series).filter(Boolean))]
     .sort((a, b) => ((+(b.match(/\d{4}/) || [0])[0]) - (+(a.match(/\d{4}/) || [0])[0])) || a.localeCompare(b));
   if (LCH.seriesFor !== LCH.model) { LCH.seriesFor = LCH.model; LCH.series = ''; }
-  if (LCH.series && !seriesList.includes(LCH.series)) LCH.series = '';
-  const liveries = ofModel.filter(c => !LCH.series || c.series === LCH.series)
+  const hasCustom = ofModel.some(c => c.custom) || teams.some(t => t.model === LCH.model);
+  if (LCH.series && LCH.series !== 'custom' && !seriesList.includes(LCH.series)) LCH.series = '';
+  if (LCH.series === 'custom' && !hasCustom) LCH.series = '';
+  // "Custom": your team liveries and the Custom Team cars
+  const liveries = ofModel.filter(c => !LCH.series || (LCH.series === 'custom' ? c.custom : c.series === LCH.series))
     .sort((a, b) => (a.custom - b.custom) || (b.season - a.season) || (a.series || '').localeCompare(b.series || '') || ((+a.number || 0) - (+b.number || 0)) || (a.livery || '').localeCompare(b.livery || ''));
-  const teamsHere = teams.filter(t => t.model === LCH.model);
+  const teamsHere = teams.filter(t => t.model === LCH.model && (!LCH.series || LCH.series === 'custom'));
   const teamOnAny = !!lchTeamFor(curCar, teams);
   const canPick = D.editable && !LCH.pending;
   const thumb = c => h('div', { class: 'lch-thumb', style: { '--hue': String(([...c.model].reduce((a, ch) => a + ch.charCodeAt(0), 0) * 37) % 360) } }, h('b', null, c.number || '–'));
@@ -2199,9 +2202,11 @@ function renderLaunch() {
         })),
       h('div', { class: 'lch-liveries' },
         h('div', { class: 'lch-liv-head' }, h('b', null, LCH.model || ''), h('span', { class: 'muted small' }, canPick ? 'Pick a livery' : 'Open LMU\'s main menu to change the car')),
-        seriesList.length > 1 ? h('div', { class: 'lch-chips lch-series', role: 'radiogroup', 'aria-label': 'Series' },
-          [['', 'All']].concat(seriesList.map(x => [x, x])).map(([v, l]) => h('button', { class: 'lch-chip small' + (LCH.series === v ? ' on' : ''), role: 'radio', 'aria-checked': String(LCH.series === v),
-            onclick: () => { LCH.series = v; renderLaunch(); } }, l, h('small', null, String(v ? ofModel.filter(c => c.series === v).length : ofModel.length))))) : null,
+        seriesList.length > 1 || hasCustom ? h('div', { class: 'lch-chips lch-series', role: 'radiogroup', 'aria-label': 'Series' },
+          [['', 'All']].concat(hasCustom ? [['custom', 'Custom']] : []).concat(seriesList.map(x => [x, x])).map(([v, l]) =>
+            h('button', { class: 'lch-chip small' + (LCH.series === v ? ' on' : ''), role: 'radio', 'aria-checked': String(LCH.series === v),
+              onclick: () => { LCH.series = v; renderLaunch(); } }, l,
+              h('small', null, String(!v ? ofModel.length : v === 'custom' ? ofModel.filter(c => c.custom).length + teams.filter(t => t.model === LCH.model).length : ofModel.filter(c => c.series === v).length))))) : null,
         h('div', { class: 'lch-liv-grid' },
           teamsHere.map(t => {
             const on = lchTeamOn(curCar, t), tcar = cars.find(c => c.id.toLowerCase() === t.vehicle.toLowerCase()), naming = LCH.naming === t.livery_id;
