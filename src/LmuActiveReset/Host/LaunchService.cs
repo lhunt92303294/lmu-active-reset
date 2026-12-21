@@ -525,8 +525,8 @@ public sealed class LaunchService
                 {
                     var w = new JsonObject { ["sky"] = first["Sky"]?.DeepClone(), ["rain"] = first["RainChance"]?.DeepClone(), ["temp"] = first["Temperature"]?.DeepClone() };
                     // weather that changes during the session: every slot
-                    var all = slots.OfType<JsonObject>().Select(x => new JsonObject { ["sky"] = x["Sky"]?.DeepClone(), ["rain"] = x["RainChance"]?.DeepClone(), ["temp"] = x["Temperature"]?.DeepClone() }).ToList();
-                    if (all.Any(x => x.ToJsonString() != all[0].ToJsonString())) w["slots"] = new JsonArray(all.Select(x => (JsonNode)x).ToArray());
+                    var each = slots.OfType<JsonObject>().Select(x => new JsonObject { ["sky"] = x["Sky"]?.DeepClone(), ["rain"] = x["RainChance"]?.DeepClone(), ["temp"] = x["Temperature"]?.DeepClone() }).ToList();
+                    if (each.Any(x => x.ToJsonString() != each[0].ToJsonString())) w["slots"] = new JsonArray(each.Select(x => (JsonNode)x).ToArray());
                     weather[s] = w;
                 }
             }
