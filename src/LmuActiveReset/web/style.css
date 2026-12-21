@@ -1001,3 +1001,10 @@ body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparen
 .lch-num input { width: 52px; background: transparent; border: 0; color: var(--text); font: inherit; font-weight: 600; text-align: right; padding: 4px 0; }
 .lch-num input:focus { outline: 1px solid rgba(var(--accent-rgb), .6); border-radius: 5px; background: var(--input); }
 .lch-num input::-webkit-inner-spin-button { display: none; }
+/* v0.22.0: launch setup edited with LMU closed */
+.lch-wx1 { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+.lch-wx1 .lch-sky { margin-bottom: 6px; }
+.lch-liv.team.pick { cursor: pointer; }
+.lch-liv.team.nopick { opacity: .72; cursor: default; }
+.lch-step span.muted { color: var(--muted); font-style: italic; }
+.lch-num input::placeholder { color: var(--muted); }

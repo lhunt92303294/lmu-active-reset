@@ -6,37 +6,56 @@ using LmuActiveReset.Reset;
 
 namespace LmuActiveReset.Host;
 
-/// <summary>v0.21.0: the Launch page. Reads LMU's menu (cars, liveries, tracks, session settings, weather, assists) and
-/// changes it through LMU's own menu interface - the same calls LMU's menu makes, on this PC only (nothing online).
-/// Every change is read back from LMU. Presets are files in Documents\LMU Active Reset\Launch presets (shareable).
+/// <summary>The Launch page (v0.21.0; v0.22.0: set up with LMU closed). The page edits the app's own session setup (the
+/// "draft", kept in launch-draft.json): track, car and livery, sessions, track state, weather, opponents and rules. Start
+/// opens LMU if needed (without Easy Anti-Cheat), waits for its main menu, puts the draft into LMU's menu through LMU's own
+/// menu interface (track, car, sessions, settings, grid), writes the track state, RealRoad time scale, race length and
+/// weather into LMU's session preset and loads the session - all on this PC (nothing online).
 /// Team liveries: LMU's menu stores your last chosen team livery (car, livery id, number) in its own storage file; the
-/// app only reads those two entries to recognise it and lets you name it. It never contacts LMU's online service.</summary>
+/// app only reads those two entries. When that livery is on LMU's selected car, LMU's session preset tells its paint
+/// (the same three values LMU's own car picker sends), which the app remembers so it can select that livery itself.</summary>
 public sealed class LaunchService
 {
     private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri("http://127.0.0.1:6397/"), Timeout = TimeSpan.FromSeconds(10) };
     private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true };
     // settings that are a number LMU takes directly (minutes, %, counts); start times are minutes of the day
     private static readonly HashSet<string> Numeric = ["SESSSET_AI_Strength", "SESSSET_Damage_Multi", "SESSSET_Num_Opponents", "SESSSET_Practice_Length",
-        "SESSSET_Qualify_Length", "SESSSET_cuts_allowed", "SESSSET_tires_available_in_garage"];
+        "SESSSET_Qualify_Length", "SESSSET_cuts_allowed", "SESSSET_tires_available_in_garage", "SESSSET_race_time"];
     private static readonly HashSet<string> Clock = ["SESSSET_practice1_starting_time", "SESSSET_qualify_starting_time", "SESSSET_race_starting_time"];
+    // the menu settings the page sets (the track state and RealRoad time scale go into LMU's preset instead: their lists differ per session)
+    private static readonly HashSet<string> DraftKeys = ["SESSSET_Practice_Length", "SESSSET_Qualify_Length", "SESSSET_practice1_starting_time",
+        "SESSSET_qualify_starting_time", "SESSSET_race_starting_time", "SESSSET_private_prac", "SESSSET_private_qual", "SESSSET_formation", "SESSSET_Grid_Position",
+        "SESSSET_Num_Opponents", "SESSSET_AI_Strength", "SESSSET_Damage_Multi", "SESSSET_Tire_Wear", "SESSSET_tire_warmers", "SESSSET_tires_available_in_garage",
+        "SESSSET_Fuel_Usage", "SESSSET_race_timescale", "SESSSET_flag_rules", "SESSSET_cut_rules", "SESSSET_Mech_Failures", "SESSSET_AI_Aggression", "SESSSET_cuts_allowed"];
+    private static readonly string[] Sessions = ["PRACTICE", "QUALIFY", "RACE"];
+    // LMU's preset names per session: weather block, RealRoad time scale
+    private static readonly Dictionary<string, (string Weather, string Scale)> PresetNames = new()
+    {
+        ["PRACTICE"] = ("Practice", "RealRoadTimeScalePractice"), ["QUALIFY"] = ("Qualifying", "RealRoadTimeScaleQualifying"), ["RACE"] = ("Race", "RealRoadTimeScaleRace"),
+    };
+    // starting track state (LMU's RealRoad files)
+    private static readonly string[] Grips = ["preset:SATURATED.RRBIN", "preset:HEAVY.RRBIN", "preset:MEDIUM.RRBIN", "preset:LIGHT.RRBIN", "green", "natural"];
 
     private readonly ResetController _reset;
     private readonly object _lock = new();
     private JsonObject? _catalog;               // tracks + cars (read in the menu; kept on disk for when LMU is closed)
     private DateTime _catalogAt = DateTime.MinValue;
-    private JsonObject? _setup;                 // LMU's session setup as last read
     private string? _busy, _progress, _error;
-    private bool _defaultsDone;                                    // the default track state was set in this LMU run
     private readonly Dictionary<string, string> _teamSeen = new();   // team livery: last seen choice per source in LMU's storage
-    private string? _plainPick, _teamError, _teamLogged;           // a car the app picked since, last read error, last logged choices
+    private string? _plainPick, _teamError, _teamLogged;           // a car the app put in LMU since its last pick there, last read error, last logged choices
+    private DateTime _paintTry = DateTime.MinValue;
+    private string? _paintLogged, _appLivery, _readError;     // the team livery the app last put on LMU's car (with _plainPick)
+    private JsonObject? _labels;                // LMU's labels seen per setting value; "__keys": the settings LMU's menu has
 
     public LaunchService(ResetController reset) => _reset = reset;
 
     private const int CatalogFormat = 3;
     private static string CatalogFile => Path.Combine(AppInfo.ConfigDir, "launch-catalog.json");
     private static string NamesFile => Path.Combine(AppInfo.ConfigDir, "team-liveries.json");
-    // v0.21.4: every team livery seen in LMU's storage (livery id -> car, number, series), so they stay listed
+    // v0.21.4: every team livery seen in LMU's storage (livery id -> car, number; v0.22.0: its paint when learned)
     private static string KnownFile => Path.Combine(AppInfo.ConfigDir, "team-liveries-seen.json");
+    private static string DraftFile => Path.Combine(AppInfo.ConfigDir, "launch-draft.json");
+    private static string LabelsFile => Path.Combine(AppInfo.ConfigDir, "launch-labels.json");
     public static string PresetDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LMU Active Reset", "Launch presets");
 
     // ------------------------------------------------------------------ view
@@ -48,36 +67,41 @@ public sealed class LaunchService
             try
             {
                 if (refresh || _catalog == null || DateTime.UtcNow - _catalogAt > TimeSpan.FromMinutes(10)) ReadCatalog();
-                var setup = _reset.LaunchMenu().SetupAsync().GetAwaiter().GetResult();
-                lock (_lock) _setup = setup;
-                StartDefaults();
+                bool idle; lock (_lock) idle = _busy == null;
+                if (idle)
+                {
+                    var menu = _reset.LaunchMenu();
+                    var setup = menu.SetupAsync().GetAwaiter().GetResult();
+                    Learn(menu, setup);
+                }
             }
-            catch (Exception e) when (e is GateException or HttpRequestException or TaskCanceledException or InvalidOperationException)
+            catch (Exception e) when (e is GateException or HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException)
             {
-                lock (_lock) _error ??= e.Message;
+                // reading LMU's menu is only for the lists and labels: logged once, the page stays usable
+                bool log; lock (_lock) { log = _readError != e.Message; _readError = e.Message; }
+                if (log) AppInfo.Log("Launch: LMU's menu could not be read: " + e.Message);
             }
         }
-        if (state == "closed") lock (_lock) _defaultsDone = false;      // the next LMU start gets the default track state again
         lock (_lock)
         {
             _catalog ??= LoadCatalog();
-            var o = new JsonObject
+            _labels ??= J.LoadFile(LabelsFile);
+            return new JsonObject
             {
                 ["lmu"] = new JsonObject { ["state"] = state, ["running"] = _reset.LmuRunning },
-                ["editable"] = state == "menu" && _busy == null,
                 ["busy"] = _busy, ["progress"] = _progress, ["error"] = _error,
                 ["tracks"] = _catalog?["tracks"]?.DeepClone() ?? new JsonArray(),
                 ["cars"] = _catalog?["cars"]?.DeepClone() ?? new JsonArray(),
-                ["setup"] = state == "menu" ? _setup?.DeepClone() : null,
+                ["draft"] = LoadDraft(),
+                ["labels"] = _labels.DeepClone(),
                 ["team_liveries"] = TeamLiveries(),
                 ["presets"] = Presets(),
                 ["preset_folder"] = PresetDir,
             };
-            return o;
         }
     }
 
-    /// <summary>closed / starting / menu / session.</summary>
+    /// <summary>closed / starting / menu / other / loading / session.</summary>
     private string State()
     {
         if (!_reset.LmuRunning) return "closed";
@@ -93,6 +117,81 @@ public sealed class LaunchService
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return "starting"; }
     }
+
+    /// <summary>What LMU's menu shows (in its main menu): the labels of the current values (LMU only tells those, so the
+    /// page's lists learn LMU's own words), the team livery paint, and the first draft.</summary>
+    private void Learn(LmuSessionClient menu, JsonObject setup)
+    {
+        lock (_lock)
+        {
+            _labels ??= J.LoadFile(LabelsFile);
+            bool changed = false;
+            var keys = new JsonArray();
+            if (setup["settings"] is JsonObject settings)
+                foreach (var (key, v) in settings)
+                {
+                    keys.Add(key);
+                    if (v?["currentValue"] is not JsonValue cv || !cv.TryGetValue(out double value) || v["stringValue"] is not JsonValue sv ||
+                        !sv.TryGetValue(out string? label) || string.IsNullOrWhiteSpace(label) || label.Length > 60) continue;
+                    if (_labels[key] is not JsonObject l) _labels[key] = l = new JsonObject();
+                    string idx = value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                    if (J.Str(l[idx]) != label) { l[idx] = label; changed = true; }
+                }
+            // the sky's words (the page's weather uses LMU's sky values)
+            if (setup["weather"] is JsonObject weather)
+                foreach (var (_, nodes) in weather)
+                    if (nodes is JsonObject n)
+                        foreach (var (_, node) in n)
+                            if (node?["WNV_SKY"] is JsonObject sky && sky["currentValue"] is JsonValue scv && scv.TryGetValue(out double sv2) &&
+                                sky["stringValue"] is JsonValue ssv && ssv.TryGetValue(out string? sl) && !string.IsNullOrWhiteSpace(sl) && sl.Length <= 60)
+                            {
+                                if (_labels["WNV_SKY"] is not JsonObject l) _labels["WNV_SKY"] = l = new JsonObject();
+                                string idx = sv2.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                                if (J.Str(l[idx]) != sl) { l[idx] = sl; changed = true; }
+                            }
+            if (_labels["__keys"]?.ToJsonString() != keys.ToJsonString()) { _labels["__keys"] = keys; changed = true; }
+            if (changed) J.SaveFile(LabelsFile, _labels);
+        }
+        LearnPaint(menu, setup);
+        if (!File.Exists(DraftFile))
+        {
+            // the first time LMU's menu is seen: start from LMU's setup, with the default track state
+            var d = FromSetup(setup, null);
+            SaveDraft(d);
+            AppInfo.Log("Launch: the launch setup starts from LMU's current setup (saturated, static track).");
+        }
+    }
+
+    /// <summary>When LMU's stored team livery is on LMU's selected car, LMU's session preset holds its paint
+    /// (Player.CUSTOMLIVERY: paint id, team name, number). It is remembered when its number matches LMU's stored choice.</summary>
+    private void LearnPaint(LmuSessionClient menu, JsonObject setup)
+    {
+        string? carId = setup["selection"]?["selectedCar"]?["id"] is JsonValue cv && cv.TryGetValue(out string? c) ? c : null;
+        var pick = TeamLiveryOn(carId);
+        if (pick == null) return;
+        string livery = S(pick, "livery_id"), number = S(pick, "number");
+        if (Paint(livery) != null || number.Length == 0) return;
+        lock (_lock) { if (DateTime.UtcNow - _paintTry < TimeSpan.FromSeconds(20)) return; _paintTry = DateTime.UtcNow; }
+        var preset = menu.RequestPresetAsync().GetAwaiter().GetResult();
+        var cl = At(At(preset, "Player"), "CUSTOMLIVERY") as JsonObject;
+        string paint = cl == null ? "" : S(cl, "paintBlobID"), team = cl == null ? "" : S(cl, "teamName"), num = cl == null ? "" : S(cl, "vehicleNumber");
+        string note;
+        if (paint.Length is > 0 and <= 64 && paint.All(char.IsAsciiLetterOrDigit) && num == number && team.Length <= 80)
+        {
+            var known = J.LoadFile(KnownFile);
+            if (known[livery] is not JsonObject k) known[livery] = k = new JsonObject { ["vehicle"] = carId, ["number"] = number };
+            k["paint"] = new JsonObject { ["paintBlobID"] = paint, ["teamName"] = team, ["vehicleNumber"] = num };
+            J.SaveFile(KnownFile, known);
+            note = $"Launch: team livery {livery} (#{number}, {team}) can now be selected from the app.";
+        }
+        else note = $"Launch: LMU's preset has no paint matching the team livery on the car yet (#{number}; preset: {(paint.Length > 0 ? "#" + num : "none")}).";
+        lock (_lock) { if (_paintLogged == note) return; _paintLogged = note; }
+        AppInfo.Log(note);
+    }
+
+    /// <summary>The learned paint of a team livery (paintBlobID, teamName, vehicleNumber), or null.</summary>
+    private static JsonObject? Paint(string livery) =>
+        J.LoadFile(KnownFile)[livery]?["paint"] is JsonObject p && S(p, "paintBlobID").Length > 0 ? p : null;
 
     private void ReadCatalog()
     {
@@ -224,6 +323,7 @@ public sealed class LaunchService
                     ["replaced"] = _plainPick != null && string.Equals(_plainPick, vehicle, StringComparison.OrdinalIgnoreCase),
                 });
                 Remember(livery, vehicle, number);
+                ((JsonObject)list[^1]!)["pickable"] = Paint(livery) != null;
             }
             // the team liveries seen before (not LMU's current choice): still listed, to be picked in LMU's car picker
             foreach (var (livery, info) in J.LoadFile(KnownFile))
@@ -235,6 +335,7 @@ public sealed class LaunchService
                 {
                     ["source"] = "seen", ["vehicle"] = vehicle, ["livery_id"] = livery, ["number"] = S(k, "number"), ["current"] = false,
                     ["model"] = car == null ? null : S(car, "model"), ["name"] = names[livery]?.DeepClone(), ["replaced"] = false,
+                    ["pickable"] = k["paint"] is JsonObject,
                 });
             }
             string summary = seenNow.Count == 0 ? "none" : string.Join(", ", seenNow);
@@ -299,92 +400,137 @@ public sealed class LaunchService
         return View(false);
     }
 
-    // ------------------------------------------------------------------ changes (LMU in its main menu)
-    public JsonObject Change(JsonObject body)
+    // ------------------------------------------------------------------ draft (the app's own setup, editable with LMU closed)
+    private static JsonObject LoadDraft()
     {
-        lock (_lock)
-        {
-            if (_busy != null) throw new InvalidOperationException("Wait until the launch has finished.");
-            _error = null;
-        }
-        try
-        {
-            var setup = _reset.LaunchMenu().ChangeAsync(body).GetAwaiter().GetResult();
-            lock (_lock)
-            {
-                _setup = setup;
-                if (J.Str(J.Get(body, "action")) == "car") _plainPick = J.Str(J.Get(body, "id"));
-            }
-        }
-        catch (GateException e) { lock (_lock) _error = e.Message; }
+        var d = J.LoadFile(DraftFile);
+        return d.Count == 0 ? Sanitize(new JsonObject()) : Sanitize(d);
+    }
+
+    private static void SaveDraft(JsonObject d) => J.SaveFile(DraftFile, Sanitize(d));
+
+    public JsonObject SetDraft(JsonObject draft)
+    {
+        lock (_lock) if (_busy != null) throw new InvalidOperationException("Wait until the launch has finished.");
+        SaveDraft(draft);
+        lock (_lock) _error = null;
         return View(false);
     }
 
-    // ------------------------------------------------------------------ default track state (v0.21.4)
-    // Once per LMU run, when the page first reads LMU's menu: every session starts on a saturated track (grip) that stays
-    // as it is (RealRoad time scale Static). Changes made afterwards (here or in LMU) are kept; a preset sets its own.
-    private static readonly (string Key, string Want, int Dir)[] Defaults =
-    [
-        ("SESSSET_pract1_realroad_init", "Saturated", 1), ("SESSSET_qual1_realroad_init", "Saturated", 1), ("SESSSET_race_realroad_init", "Saturated", 1),
-        ("SESSSET_realroad_timescale_practice", "Static", -1), ("SESSSET_realroad_timescale_qualify", "Static", -1), ("SESSSET_realroad_timescale_race", "Static", -1),
-    ];
+    private static JsonNode? At(JsonNode? n, string key) => n is JsonObject o ? o[key] : null;
 
-    private void StartDefaults()
+    /// <summary>Only the known fields, each checked (the draft also comes from preset files shared by others).</summary>
+    private static JsonObject Sanitize(JsonObject src)
     {
-        lock (_lock)
+        static string? Id(JsonNode? n, int max, bool alnum = false) =>
+            n is JsonValue v && v.TryGetValue(out string? s) && s is { Length: > 0 } && s.Length <= max && (!alnum || s.All(char.IsAsciiLetterOrDigit)) ? s : null;
+        static double? Num(JsonNode? n, double min, double max) =>
+            n is JsonValue v && v.TryGetValue(out double x) && double.IsFinite(x) ? Math.Clamp(x, min, max) : null;
+        var d = new JsonObject { ["format"] = 2 };
+        d["track"] = Id(src["track"], 200);
+        d["car"] = Id(src["car"], 200);
+        d["team_livery"] = Id(src["team_livery"], 64, alnum: true);
+        var amounts = new JsonObject();
+        foreach (var s in Sessions)
+            if (Num(At(src["amounts"], s), 0, 1) is double a) amounts[s] = (int)Math.Round(a);
+        if (amounts.Count == 0) { amounts["PRACTICE"] = 1; amounts["QUALIFY"] = 0; amounts["RACE"] = 0; }
+        d["amounts"] = amounts;
+        var settings = new JsonObject();
+        if (src["settings"] is JsonObject ss)
+            foreach (var (k, v) in ss)
+                if (DraftKeys.Contains(k) && Num(v, -3, 100000) is double x) settings[k] = Math.Abs(x - Math.Round(x)) < 1e-9 ? (int)Math.Round(x) : x;
+        d["settings"] = settings;
+        if (Num(src["race_minutes"], 1, 1440) is double rm) d["race_minutes"] = (int)Math.Round(rm);
+        var grip = new JsonObject();
+        var scale = new JsonObject();
+        var weather = new JsonObject();
+        foreach (var s in Sessions)
         {
-            if (_defaultsDone || _busy != null) return;
-            _defaultsDone = true;
-            _busy = "Setting the default track state…";
-        }
-        _ = Task.Run(async () =>
-        {
-            try { await ApplyDefaults(_reset.LaunchMenu()); }
-            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Launch: the default track state was not set: " + e.Message); }
-            finally { lock (_lock) if (_busy == "Setting the default track state…") _busy = null; }
-        });
-    }
-
-    private async Task ApplyDefaults(LmuSessionClient menu)
-    {
-        var missed = new List<string>();
-        foreach (var (key, want, dir) in Defaults)
-            if (!await StepTo(menu, key, want, dir)) missed.Add(key);
-        var setup = await menu.SetupAsync();
-        lock (_lock) _setup = setup;
-        AppInfo.Log("Launch: default track state set (saturated, static)" + (missed.Count > 0 ? "; not found: " + string.Join(", ", missed) : "") + ".");
-    }
-
-    /// <summary>Steps one of LMU's settings until its label contains the wanted word (LMU only tells the label of the
-    /// current value). Goes the other way once when the end of the list is reached. False = not found.</summary>
-    private static async Task<bool> StepTo(LmuSessionClient menu, string key, string want, int dir)
-    {
-        var setup = await menu.SetupAsync();
-        string Label(JsonObject s) => s["settings"]?[key]?["stringValue"] is JsonValue v && v.TryGetValue(out string? t) ? t ?? "" : "";
-        if (setup["settings"]?[key] == null) return false;
-        bool turned = false;
-        for (int i = 0; i < 30; i++)
-        {
-            string before = Label(setup);
-            if (before.Contains(want, StringComparison.OrdinalIgnoreCase)) return true;
-            setup = await menu.ChangeAsync(new JsonObject { ["action"] = "setting", ["key"] = key, ["steps"] = dir });
-            if (Label(setup) == before)          // the end of the list
+            string? g = At(src["grip"], s) is JsonValue gv && gv.TryGetValue(out string? gs) ? Grips.FirstOrDefault(x => x.Equals(gs, StringComparison.OrdinalIgnoreCase)) : null;
+            // no grip / scale at all (a new setup): saturated and static; a session without one keeps LMU's
+            grip[s] = g != null ? (JsonNode)JsonValue.Create(g)! : (src["grip"] is JsonObject) ? null : (JsonNode)JsonValue.Create(Grips[0])!;
+            double? sc = Num(At(src["scale"], s), 0, 15);
+            scale[s] = sc is double scv ? (JsonNode)JsonValue.Create(Math.Round(scv)) : (src["scale"] is JsonObject) ? null : (JsonNode)JsonValue.Create(0.0);
+            if (At(src["weather"], s) is JsonObject w)
             {
-                if (turned) return false;
-                turned = true; dir = -dir;
+                var o = new JsonObject();
+                if (Num(w["sky"], 0, 10) is double sky) o["sky"] = (int)Math.Round(sky);
+                if (Num(w["rain"], 0, 100) is double rain) o["rain"] = (int)Math.Round(rain);
+                if (Num(w["temp"], -20, 60) is double temp) o["temp"] = (int)Math.Round(temp);
+                if (o.Count > 0) weather[s] = o;
             }
         }
-        return false;
+        d["grip"] = grip; d["scale"] = scale; d["weather"] = weather;
+        if (src["classes"] is JsonArray cl)
+            d["classes"] = new JsonArray(cl.Select(c => Id(c, 40)).Where(c => c != null).Distinct().Take(20).Select(c => (JsonNode)JsonValue.Create(c)!).ToArray());
+        else d["classes"] = null;
+        d["full_grid"] = src["full_grid"] is JsonValue fg && fg.TryGetValue(out bool f) && f;
+        return d;
+    }
+
+    /// <summary>A draft from LMU's menu setup (and its session preset when given: track state, time scale, race length, weather).</summary>
+    private JsonObject FromSetup(JsonObject setup, JsonObject? preset)
+    {
+        var sel = setup["selection"] as JsonObject;
+        string? car = sel?["selectedCar"]?["id"] is JsonValue cv && cv.TryGetValue(out string? c) ? c : null;
+        var team = TeamLiveryOn(car);
+        string? livery = team != null && Paint(S(team, "livery_id")) != null ? S(team, "livery_id") : null;
+        lock (_lock)
+            if (team == null && _appLivery != null && string.Equals(_plainPick, car, StringComparison.OrdinalIgnoreCase)) livery = _appLivery;   // the app's start put it there
+        var d = new JsonObject
+        {
+            ["track"] = sel?["trackInfo"]?["id"]?.DeepClone(), ["car"] = car, ["team_livery"] = livery,
+            ["amounts"] = setup["amounts"]?.DeepClone(), ["classes"] = sel?["classesSelection"]?.DeepClone(), ["full_grid"] = sel?["fullGrid"]?.DeepClone(),
+        };
+        var settings = new JsonObject();
+        if (setup["settings"] is JsonObject all)
+            foreach (var (k, v) in all)
+                if (DraftKeys.Contains(k) && v?["currentValue"] is JsonValue x) settings[k] = x.DeepClone();
+        d["settings"] = settings;
+        if (setup["settings"]?["SESSSET_race_time"]?["currentValue"] is JsonValue rt) d["race_minutes"] = rt.DeepClone();
+        if (preset != null)
+        {
+            var rc = At(At(preset, "Player"), "Race Conditions") as JsonObject;
+            if (d["race_minutes"] == null && At(At(At(preset, "Player"), "Game Options"), "Race Time") is JsonValue rtime) d["race_minutes"] = rtime.DeepClone();
+            JsonObject grip = new(), scale = new(), weather = new();
+            foreach (var s in Sessions)
+            {
+                var (wname, sname) = PresetNames[s];
+                var block = At(At(preset, "Weather"), wname) as JsonObject;
+                grip[s] = At(block?["Road"], "RealRoad")?.DeepClone();
+                scale[s] = rc?[sname]?.DeepClone();
+                if (block?["Weather"] is JsonArray slots && slots.FirstOrDefault() is JsonObject first)
+                    weather[s] = new JsonObject { ["sky"] = first["Sky"]?.DeepClone(), ["rain"] = first["RainChance"]?.DeepClone(), ["temp"] = first["Temperature"]?.DeepClone() };
+            }
+            d["grip"] = grip; d["scale"] = scale; d["weather"] = weather;
+        }
+        // without the preset (a new draft): no grip / scale, so Sanitize gives the defaults saturated and static
+        return Sanitize(d);
+    }
+
+    /// <summary>Copies LMU's current setup into the draft (LMU in its main menu).</summary>
+    public JsonObject CopyFromLmu()
+    {
+        lock (_lock) if (_busy != null) throw new InvalidOperationException("Wait until the launch has finished.");
+        if (State() != "menu") throw new GateException("Open LMU's main menu to copy its setup.");
+        var menu = _reset.LaunchMenu();
+        var setup = menu.SetupAsync().GetAwaiter().GetResult();
+        Learn(menu, setup);
+        var preset = menu.RequestPresetAsync().GetAwaiter().GetResult();
+        SaveDraft(FromSetup(setup, preset));
+        AppInfo.Log("Launch: LMU's current setup was copied into the launch setup.");
+        return View(false);
     }
 
     // ------------------------------------------------------------------ start
-    public JsonObject Start(string? preset)
+    public JsonObject Start()
     {
         lock (_lock)
         {
             if (_busy != null) return View(false);
             _busy = "Starting…"; _progress = null; _error = null;
         }
+        var draft = LoadDraft();
         _ = Task.Run(async () =>
         {
             try
@@ -396,22 +542,20 @@ public sealed class LaunchService
                     _reset.LaunchGame();
                 }
                 var until = DateTime.UtcNow.AddMinutes(6);
-                while (State() != "menu")
+                for (string st; (st = State()) != "menu";)
                 {
                     if (DateTime.UtcNow > until) throw new GateException("LMU did not reach its main menu within 6 minutes.");
-                    Progress(_reset.LmuRunning ? "Waiting for LMU's main menu…" : "Waiting for LMU to start…");
+                    Progress(st is "session" or "loading" ? "LMU is in a session: go back to its main menu…" : st == "other" ? "Waiting for LMU's single-player menu…"
+                        : _reset.LmuRunning ? "Waiting for LMU's main menu…" : "Waiting for LMU to start…");
                     await Task.Delay(2000);
                 }
+                await Task.Delay(1500);        // LMU's menu answers before it has finished setting itself up
                 var menu = _reset.LaunchMenu();
-                bool defaults;
-                lock (_lock) { defaults = !_defaultsDone; _defaultsDone = true; }      // a start sets the state of this LMU run
-                if (preset != null) await Apply(menu, LoadPreset(preset));
-                else if (defaults) { Progress("Setting the default track state…"); await ApplyDefaults(menu); }
-                // a team livery on LMU's car: use LMU's setup as it is (applying LMU's preset again names the car without
-                // its paint), and log what LMU put in the session for the car
-                var carNow = (await menu.SetupAsync())["selection"]?["selectedCar"]?["id"]?.GetValue<string>();
-                bool team = TeamLiveryOn(carNow) != null;
-                await menu.StartAsync(Progress, applyPreset: !team, onSave: save => LogSave(save, team));
+                var paint = await ApplyDraft(menu, draft);
+                var written = new List<string>();
+                await menu.StartAsync(Progress, applyPreset: false, onSave: save => LogSave(save, paint != null),
+                    editPreset: p => EditPreset(p, draft, written),
+                    onDifference: diff => AppInfo.Log("Launch: LMU adjusted these values in the session: " + diff));
                 lock (_lock) { _busy = null; _progress = "Session loaded. Switch to LMU and press Drive."; }
             }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -423,7 +567,117 @@ public sealed class LaunchService
         return View(false);
     }
 
-    /// <summary>The car part of the session LMU generated (and anything about paint, livery or team in it), for the log.</summary>
+    /// <summary>Puts the draft into LMU's menu: track, car (with a team livery's paint), sessions, grid, settings - each
+    /// through LMU's menu and read back. Returns the paint used (null for a car's own livery).</summary>
+    private async Task<JsonObject?> ApplyDraft(LmuSessionClient menu, JsonObject d)
+    {
+        Progress("Putting your setup into LMU…");
+        var setup = await menu.SetupAsync();
+        string? Sel(string a, string b) => setup["selection"]?[a]?[b] is JsonValue v && v.TryGetValue(out string? t) ? t : null;
+        string? track = d["track"]?.GetValue<string>();
+        if (track != null && Sel("trackInfo", "id") != track)
+            setup = await menu.ChangeAsync(new JsonObject { ["action"] = "track", ["id"] = track });
+        // the car: a team livery is sent with its paint, like LMU's own car picker
+        JsonObject? paint = null;
+        string? car = d["car"]?.GetValue<string>();
+        if (d["team_livery"] is JsonValue lv && lv.TryGetValue(out string? livery) && livery != null)
+        {
+            paint = Paint(livery) ?? throw new GateException("Pick this team livery once in LMU's car picker, so the app knows its paint.");
+            car = J.LoadFile(KnownFile)[livery]?["vehicle"] is JsonValue kv && kv.TryGetValue(out string? v) ? v : car;
+        }
+        string? livId = paint != null ? d["team_livery"]!.GetValue<string>() : null;
+        if (car != null) setup = await SendCar(menu, car, paint, livId);
+        if (d["amounts"] is JsonObject amounts)
+            foreach (var (session, v) in amounts)
+                if (v is JsonValue av && av.TryGetValue(out int amount) && setup["amounts"]?[session] is JsonValue have && have.GetValue<int>() != amount)
+                    setup = await menu.ChangeAsync(new JsonObject { ["action"] = "amount", ["session"] = session, ["amount"] = Math.Clamp(amount, 0, 1) });
+        // the grid before the opponent count (LMU limits the count to the cars on the grid)
+        if (d["classes"] is JsonArray classes && classes.Count > 0)
+            setup = await menu.ChangeAsync(new JsonObject { ["action"] = "grid", ["classes"] = classes.DeepClone(), ["fullGrid"] = d["full_grid"]?.GetValue<bool>() ?? false });
+        var missing = new List<string>();
+        var wanted = new Dictionary<string, JsonNode?>();
+        if (d["settings"] is JsonObject ds) foreach (var (k, v) in ds) wanted[k] = v;
+        if (d["race_minutes"] is JsonValue rm && setup["settings"]?["SESSSET_race_time"] != null) wanted["SESSSET_race_time"] = rm;
+        foreach (var (key, v) in wanted)
+        {
+            if (v is not JsonValue target || !target.TryGetValue(out double want)) continue;
+            if (setup["settings"]?[key]?["currentValue"] is not JsonValue cur || !cur.TryGetValue(out double have)) { missing.Add(key); continue; }
+            if (Math.Abs(have - want) < 1e-6) continue;
+            if (Numeric.Contains(key) || Clock.Contains(key))
+                setup = await menu.ChangeAsync(new JsonObject { ["action"] = "sessionValue", ["key"] = key, ["value"] = (int)Math.Round(want) });
+            else if (Math.Abs(want - Math.Round(want)) < 1e-6 && Math.Abs(have - Math.Round(have)) < 1e-6)
+                setup = await menu.ChangeAsync(new JsonObject { ["action"] = "setting", ["key"] = key, ["steps"] = Math.Clamp((int)Math.Round(want - have), -100, 100) });
+        }
+        if (missing.Count > 0) AppInfo.Log("Launch: not in LMU's menu, left as LMU has it: " + string.Join(", ", missing) + ".");
+        // the car once more, last: LMU's car picker sends it right before its own start (team livery paint)
+        if (paint != null && car != null) await SendCar(menu, car, paint, livId);
+        return paint;
+    }
+
+    private async Task<JsonObject> SendCar(LmuSessionClient menu, string car, JsonObject? paint, string? livery)
+    {
+        var body = new JsonObject { ["action"] = "car", ["id"] = car };
+        if (paint != null) { body["paintBlobID"] = paint["paintBlobID"]?.DeepClone(); body["teamName"] = paint["teamName"]?.DeepClone(); body["vehicleNumber"] = paint["vehicleNumber"]?.DeepClone(); }
+        var setup = await menu.ChangeAsync(body);
+        // LMU's stored choice no longer tells what is on this car (and LMU's preset now holds the app's paint)
+        lock (_lock) { _plainPick = car; _appLivery = livery; }
+        return setup;
+    }
+
+    /// <summary>Writes the draft's track state, RealRoad time scale, race length and weather into LMU's session preset
+    /// (LMU's own field names; only fields LMU's preset has are changed).</summary>
+    private static JsonObject EditPreset(JsonObject p, JsonObject d, List<string> written)
+    {
+        var missing = new List<string>();
+        var go = At(At(p, "Player"), "Game Options") as JsonObject;
+        var rc = At(At(p, "Player"), "Race Conditions") as JsonObject;
+        if (d["race_minutes"] is JsonValue rm && rm.TryGetValue(out int minutes))
+        {
+            if (go?.ContainsKey("Race Time") == true) { go["Race Time"] = minutes; written.Add("race " + minutes + " min"); } else missing.Add("Race Time");
+        }
+        bool weatherSet = false;
+        foreach (var s in Sessions)
+        {
+            var (wname, sname) = PresetNames[s];
+            if (d["scale"]?[s] is JsonValue sv && sv.TryGetValue(out double scale))
+            {
+                if (rc?.ContainsKey(sname) == true) { rc[sname] = scale; written.Add(sname + " " + scale); } else missing.Add(sname);
+            }
+            var block = At(At(p, "Weather"), wname) as JsonObject;
+            if (d["grip"]?[s] is JsonValue gv && gv.TryGetValue(out string? grip) && grip != null)
+            {
+                if (block?["Road"] is JsonObject road)
+                {
+                    road["RealRoad"] = grip;
+                    if (road.ContainsKey("LoadTemperaturesFromRealRoadFile")) road["LoadTemperaturesFromRealRoadFile"] = false;
+                    written.Add(wname + " " + grip);
+                }
+                else missing.Add("Weather." + wname + ".Road");
+            }
+            if (d["weather"]?[s] is JsonObject w)
+            {
+                if (block?["Weather"] is JsonArray slots && slots.Count > 0)
+                {
+                    foreach (var slot in slots.OfType<JsonObject>())
+                    {
+                        if (w["sky"] is JsonValue sky) slot["Sky"] = sky.GetValue<int>();
+                        if (w["rain"] is JsonValue rain) slot["RainChance"] = rain.GetValue<int>();
+                        if (w["temp"] is JsonValue temp) slot["Temperature"] = temp.GetValue<int>();
+                    }
+                    weatherSet = true;
+                    written.Add(wname + " weather " + w.ToJsonString());
+                }
+                else missing.Add("Weather." + wname + ".Weather");
+            }
+        }
+        // the weather slots are LMU's scripted weather
+        if (weatherSet && rc?.ContainsKey("Weather") == true) rc["Weather"] = 4;
+        AppInfo.Log("Launch: written into LMU's session preset: " + (written.Count == 0 ? "nothing" : string.Join("; ", written)) +
+                    (missing.Count > 0 ? "; not in LMU's preset (left as LMU has it): " + string.Join(", ", missing) : "") + ".");
+        return p;
+    }
+
+    /// <summary>The car, its paint and the track state / weather of the session LMU generated, for the log.</summary>
     private static void LogSave(JsonObject save, bool team)
     {
         try
@@ -431,7 +685,7 @@ public sealed class LaunchService
             var found = new List<string>();
             void Walk(JsonNode? n, string path)
             {
-                if (found.Count >= 12 || n == null) return;
+                if (found.Count >= 16 || n == null) return;
                 if (n is JsonObject o)
                     foreach (var (k, v) in o)
                     {
@@ -441,22 +695,29 @@ public sealed class LaunchService
                             k.Equals("Team Name", StringComparison.OrdinalIgnoreCase) || k.Equals("TeamName", StringComparison.OrdinalIgnoreCase))
                         {
                             string text = v?.ToJsonString() ?? "null";
-                            found.Add(p + " = " + (text.Length > 120 ? text[..120] + "…" : text));
+                            found.Add(p + " = " + (text.Length > 400 ? text[..400] + "…" : text));
                         }
                         else if (p.Split('.').Length < 6) Walk(v, p);
                     }
             }
             Walk(save, "");
-            string driver = save["SessionPreset"]?["Player"]?["DRIVER"]?.ToJsonString() ?? save["Player"]?["DRIVER"]?.ToJsonString() ?? "-";
-            AppInfo.Log($"Launch: session start ({(team ? "team livery on the car: LMU's preset not applied again" : "no team livery")}); car in the session: " +
-                        (driver.Length > 300 ? driver[..300] + "…" : driver) + "; paint/livery fields: " + (found.Count == 0 ? "none" : string.Join("; ", found)));
+            var sp = save["SessionPreset"] as JsonObject;
+            string driver = sp?["Player"]?["DRIVER"]?.ToJsonString() ?? "-";
+            var wx = new List<string>();
+            foreach (var name in new[] { "Practice", "Qualifying", "Race" })
+                if (sp?["Weather"]?[name] is JsonObject b)
+                    wx.Add(name + ": " + (b["Road"]?["RealRoad"]?.ToJsonString() ?? "-") + " " + (b["Weather"] is JsonArray sl && sl.FirstOrDefault() is JsonObject f
+                        ? "sky " + f["Sky"]?.ToJsonString() + " rain " + f["RainChance"]?.ToJsonString() + " temp " + f["Temperature"]?.ToJsonString() : ""));
+            AppInfo.Log($"Launch: session start ({(team ? "team livery sent with its paint" : "the car's own livery")}); car in the session: " +
+                        (driver.Length > 300 ? driver[..300] + "…" : driver) + "; paint/livery fields: " + (found.Count == 0 ? "none" : string.Join("; ", found)) +
+                        "; track and weather: " + (wx.Count == 0 ? "-" : string.Join("; ", wx)));
         }
-        catch (Exception e) when (e is InvalidOperationException or JsonException) { AppInfo.Log("Launch: session start (not logged: " + e.Message + ")"); }
+        catch (Exception e) when (e is InvalidOperationException or JsonException or FormatException) { AppInfo.Log("Launch: session start (not logged: " + e.Message + ")"); }
     }
 
     private void Progress(string text) { lock (_lock) { _progress = text; if (_busy != null) _busy = text; } }
 
-    // ------------------------------------------------------------------ presets
+    // ------------------------------------------------------------------ presets (saved launch setups; shareable files)
     private static JsonArray Presets()
     {
         var a = new JsonArray();
@@ -484,27 +745,29 @@ public sealed class LaunchService
         return Path.Combine(PresetDir, name + ".json");
     }
 
-    private static JsonObject LoadPreset(string name) =>
-        JsonNode.Parse(File.ReadAllText(PresetPath(name))) as JsonObject ?? throw new GateException("The preset file is not readable.");
-
-    /// <summary>Saves LMU's current setup (as read now) as a preset.</summary>
+    /// <summary>Saves the launch setup as a preset file.</summary>
     public JsonObject SavePreset(string name, string summary)
     {
-        if (State() != "menu") throw new GateException("Go to LMU's main menu to save its setup as a preset.");
-        var setup = _reset.LaunchMenu().SetupAsync().GetAwaiter().GetResult();
-        var sel = setup["selection"] as JsonObject;
-        var p = new JsonObject
-        {
-            ["format"] = 1, ["summary"] = summary,
-            ["track"] = sel?["trackInfo"]?["id"]?.DeepClone(), ["track_name"] = sel?["trackInfo"]?["sceneDesc"]?.DeepClone(),
-            ["car"] = sel?["selectedCar"]?["id"]?.DeepClone(), ["car_name"] = sel?["selectedCar"]?["desc"]?.DeepClone(),
-            ["team_livery"] = TeamLiveryOn(sel?["selectedCar"]?["id"]?.GetValue<string>())?["livery_id"]?.DeepClone(),
-            ["full_grid"] = sel?["fullGrid"]?.DeepClone(), ["classes"] = sel?["classesSelection"]?.DeepClone(),
-            ["settings"] = Values(setup["settings"] as JsonObject), ["amounts"] = setup["amounts"]?.DeepClone(),
-            ["weather"] = WeatherValues(setup["weather"] as JsonObject),
-        };
+        var p = LoadDraft();
+        p["summary"] = summary.Length > 300 ? summary[..300] : summary;
         Directory.CreateDirectory(PresetDir);
         File.WriteAllText(PresetPath(name), p.ToJsonString(Pretty));
+        return View(false);
+    }
+
+    /// <summary>Loads a preset into the launch setup. A preset saved by v0.21 (LMU's setting values) keeps its track, car,
+    /// sessions, grid and settings.</summary>
+    public JsonObject LoadPreset(string name)
+    {
+        lock (_lock) if (_busy != null) throw new InvalidOperationException("Wait until the launch has finished.");
+        var f = PresetPath(name);
+        if (!File.Exists(f)) throw new GateException("This preset file is gone.");
+        JsonObject p;
+        try { p = JsonNode.Parse(File.ReadAllText(f)) as JsonObject ?? throw new GateException("The preset file is not readable."); }
+        catch (JsonException) { throw new GateException("The preset file is not readable."); }
+        // v0.21 presets: LMU's setting values (their weather was per weather node, not used)
+        if (p["format"] is JsonValue fv && fv.TryGetValue(out int format) && format == 1) p.Remove("weather");
+        SaveDraft(p);
         return View(false);
     }
 
@@ -519,79 +782,5 @@ public sealed class LaunchService
     {
         Directory.CreateDirectory(PresetDir);
         AppInfo.OpenPath(PresetDir);
-    }
-
-    private static JsonObject Values(JsonObject? settings)
-    {
-        var o = new JsonObject();
-        if (settings != null)
-            foreach (var (k, v) in settings) if (v?["currentValue"] is JsonValue cv) o[k] = cv.DeepClone();
-        return o;
-    }
-
-    private static JsonObject WeatherValues(JsonObject? weather)
-    {
-        var o = new JsonObject();
-        if (weather != null)
-            foreach (var (session, nodes) in weather)
-                if (nodes is JsonObject n)
-                {
-                    var s = new JsonObject();
-                    foreach (var (node, keys) in n) s[node] = Values(keys as JsonObject);
-                    o[session] = s;
-                }
-        return o;
-    }
-
-    /// <summary>Puts a preset into LMU's menu, one setting at a time, each through LMU's menu and read back.</summary>
-    private async Task Apply(LmuSessionClient menu, JsonObject p)
-    {
-        Progress("Applying the preset…");
-        var setup = await menu.SetupAsync();
-        string Cur(string path) => path.Split('.').Aggregate((JsonNode?)setup, (n, k) => n?[k])?.ToJsonString() ?? "";
-        if (p["track"] is JsonValue tv && tv.TryGetValue(out string? track) && track != null && Cur("selection.trackInfo.id") != JsonValue.Create(track)!.ToJsonString())
-            setup = await menu.ChangeAsync(new JsonObject { ["action"] = "track", ["id"] = track });
-        // a team livery is chosen in LMU's own car picker: then the car stays as LMU has it
-        bool team = p["team_livery"] is JsonValue lv && lv.TryGetValue(out string? liv) && liv != null;
-        if (team)
-        {
-            string? carNow = setup["selection"]?["selectedCar"]?["id"]?.GetValue<string>();
-            if (TeamLiveryOn(carNow)?["livery_id"]?.GetValue<string>() != p["team_livery"]!.GetValue<string>())
-                throw new GateException("This preset uses a team livery that is not the one selected in LMU. Pick it in LMU's car picker first.");
-        }
-        else if (p["car"] is JsonValue cv && cv.TryGetValue(out string? car) && car != null && Cur("selection.selectedCar.id") != JsonValue.Create(car)!.ToJsonString())
-        {
-            setup = await menu.ChangeAsync(new JsonObject { ["action"] = "car", ["id"] = car });
-            lock (_lock) _plainPick = car;
-        }
-        if (p["amounts"] is JsonObject amounts)
-            foreach (var (session, v) in amounts)
-                if (session is "PRACTICE" or "QUALIFY" or "RACE" && v is JsonValue av && av.TryGetValue(out int amount) &&
-                    setup["amounts"]?[session]?.GetValue<int>() != amount)
-                    setup = await menu.ChangeAsync(new JsonObject { ["action"] = "amount", ["session"] = session, ["amount"] = Math.Clamp(amount, 0, 1) });
-        if (p["settings"] is JsonObject settings)
-            foreach (var (key, v) in settings)
-            {
-                if (v is not JsonValue target || !target.TryGetValue(out double want)) continue;
-                if (setup["settings"]?[key]?["currentValue"] is not JsonValue cur || !cur.TryGetValue(out double have) || Math.Abs(have - want) < 1e-6) continue;
-                if (Numeric.Contains(key) || Clock.Contains(key))
-                    setup = await menu.ChangeAsync(new JsonObject { ["action"] = "sessionValue", ["key"] = key, ["value"] = (int)Math.Round(want) });
-                else if (Math.Abs(want - Math.Round(want)) < 1e-6 && Math.Abs(have - Math.Round(have)) < 1e-6)
-                    setup = await menu.ChangeAsync(new JsonObject { ["action"] = "setting", ["key"] = key, ["steps"] = (int)Math.Round(want - have) });
-            }
-        // assists are left to the driver in LMU (not part of presets)
-        if (p["weather"] is JsonObject weather)
-            foreach (var (session, nodes) in weather)
-                if (nodes is JsonObject n && session is "PRACTICE" or "QUALIFY" or "RACE")
-                    foreach (var (node, keys) in n)
-                        if (keys is JsonObject k)
-                            foreach (var (key, v) in k)
-                                if (v is JsonValue w && w.TryGetValue(out double want) && setup["weather"]?[session]?[node]?[key]?["currentValue"] is JsonValue cur &&
-                                    cur.TryGetValue(out double have) && Math.Abs(have - want) > 1e-6)
-                                    setup = await menu.ChangeAsync(new JsonObject { ["action"] = "weather", ["session"] = session, ["node"] = node, ["key"] = key,
-                                        ["steps"] = Math.Clamp((int)Math.Round(want - have), -100, 100) });
-        if (p["classes"] is JsonArray classes && classes.Count > 0)
-            setup = await menu.ChangeAsync(new JsonObject { ["action"] = "grid", ["classes"] = classes.DeepClone(), ["fullGrid"] = p["full_grid"]?.GetValue<bool>() ?? false });
-        lock (_lock) _setup = setup;
     }
 }

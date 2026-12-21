@@ -2,6 +2,20 @@
 
 Newest first.
 
+## v0.22.0
+
+- **Launch: set up with LMU closed.** The page now edits the app's own launch setup, saved right away: track, car and
+  livery, sessions, track state, weather, opponents and rules. Nothing changes in LMU until *Start session*, which
+  opens LMU if needed, puts the setup into LMU's main menu, writes the track state, RealRoad time scale, race length and
+  weather into LMU's session and loads it.
+- **Launch: team liveries selectable from the app.** After you pick a team livery once in LMU's own car picker, the app
+  knows its paint and selects it itself, sending the paint with the car like LMU's car picker does (test for the
+  distorted livery). The Copy log records the livery, track state and weather LMU put in the session.
+- **Launch: Copy from LMU** takes over everything LMU's menu has set; presets now load into the launch setup (*Load*).
+- **Launch: race length** in minutes; one weather per session (sky, rain chance, temperature).
+- **Launch: default track state** is saturated and static in a new launch setup.
+- **Overview: Open LMU without EAC** is always at the top of the page.
+
 ## v0.21.4
 
 - **Launch: team livery distorted after starting from the app (test).** When LMU's car has a team livery, Start now

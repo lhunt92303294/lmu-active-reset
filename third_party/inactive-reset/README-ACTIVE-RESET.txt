@@ -316,3 +316,14 @@ Active Reset patch 42 (v0.21.4) - start without applying LMU's preset again
   LmuSessionClient.StartAsync: applyPreset = false skips refreshing setups and applying LMU's preset before the session
     is generated and loaded (the app uses it when LMU's car has a team livery: the preset names the car without its
     paint). onSave receives the generated session before it is loaded, for the app's log.
+
+Active Reset patch 43 (v0.22.0) - team livery with the car, preset read and apply
+  LmuSessionClient.ChangeAsync "car": paintBlobID, teamName and vehicleNumber are sent with the car when given (the body
+    LMU's own car picker sends for a team livery). RequestPresetAsync / ApplyPresetAsync: LMU's session preset, read and
+    put back (in LMU's main menu), for the app's launcher.
+
+Active Reset patch 44 (v0.22.0) - session values written into LMU's preset at start
+  LmuSessionClient.StartAsync: editPreset (only with applyPreset = false) changes LMU's session preset just before the
+    session is generated from it (the app's launcher writes its track state, RealRoad time scale, race length and
+    weather there). If LMU's generated session then differs from what was sent, the differences are passed to
+    onDifference and LMU's generated session is loaded; without editPreset a difference still stops the start.

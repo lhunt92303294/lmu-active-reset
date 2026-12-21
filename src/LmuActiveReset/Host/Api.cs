@@ -83,9 +83,11 @@ public sealed class Api
             case "bop": return _bop.View(J.Bool(J.Get(b, "check")));   // v0.20.0: Balance of Performance
             // ---------------------------------------------------------------- v0.21.0: Launch
             case "launch": return _launch.View(J.Bool(J.Get(b, "refresh")));
-            case "launch/change": return _launch.Change(J.Obj(J.Get(b, "change")) ?? throw new KeyNotFoundException("change"));
-            case "launch/start": return _launch.Start(J.Has(b, "preset") && J.Str(J.Get(b, "preset")).Length > 0 ? J.Str(J.Get(b, "preset")) : null);
+            case "launch/draft": return _launch.SetDraft(J.Obj(J.Get(b, "draft")) ?? throw new KeyNotFoundException("draft"));
+            case "launch/copy": return _launch.CopyFromLmu();
+            case "launch/start": return _launch.Start();
             case "launch/preset/save": return _launch.SavePreset(Req(b, "name"), J.Str(J.Get(b, "summary")));
+            case "launch/preset/load": return _launch.LoadPreset(Req(b, "name"));
             case "launch/preset/delete": return _launch.DeletePreset(Req(b, "name"));
             case "launch/preset/folder": _launch.OpenPresetFolder(); return Empty();
             case "launch/livery/name": return _launch.NameLivery(Req(b, "livery_id"), J.Str(J.Get(b, "name")));

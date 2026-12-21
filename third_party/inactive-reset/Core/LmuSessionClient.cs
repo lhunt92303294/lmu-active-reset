@@ -256,7 +256,17 @@ public sealed class LmuSessionClient
                                       string.Equals(Path.GetFileNameWithoutExtension(f), id, StringComparison.OrdinalIgnoreCase)))
                         throw new GateException("Choose an installed car that you own.");
                 }
-                await PostAsync("/rest/garage/SetCurrentVehicle", new JsonObject { ["id"] = id }, cancellation);
+                var carBody = new JsonObject { ["id"] = id };
+                // Active Reset patch 43: a team livery is sent with the car, like LMU's own car picker does
+                if (body["paintBlobID"] is JsonValue paintValue && paintValue.TryGetValue(out string? paint) && paint != null)
+                {
+                    if (paint.Length is 0 or > 64 || !paint.All(char.IsAsciiLetterOrDigit)) throw new GateException("Unknown team livery.");
+                    var team = Text(body, "teamName");
+                    var number = Text(body, "vehicleNumber");
+                    if (team.Length > 80 || number.Length > 8) throw new GateException("Unknown team livery.");
+                    carBody["paintBlobID"] = paint; carBody["teamName"] = team; carBody["vehicleNumber"] = number;
+                }
+                await PostAsync("/rest/garage/SetCurrentVehicle", carBody, cancellation);
                 break;
             }
             case "track":
@@ -322,7 +332,8 @@ public sealed class LmuSessionClient
     /// again first). Applying LMU's preset names the car without a team livery's paint.</param>
     /// <param name="onSave">Active Reset patch 42: receives the session LMU generated, before it is loaded (for the log).</param>
     public async Task StartAsync(Action<string> progress, CancellationToken cancellation = default,
-        JsonObject? expectedSetup = null, bool applyPreset = true, Action<JsonObject>? onSave = null)
+        JsonObject? expectedSetup = null, bool applyPreset = true, Action<JsonObject>? onSave = null,
+        Func<JsonObject, JsonObject>? editPreset = null, Action<string>? onDifference = null)
     {
         await RequireMenuAsync(cancellation);
         var setup = await SetupAsync(cancellation);
@@ -335,6 +346,13 @@ public sealed class LmuSessionClient
             throw new GateException("Choose a car and track that you own before starting.");
         var preset = await PresetAsync(cancellation);
         var launchPreset = LaunchPreset(preset, setup);
+        // Active Reset patch 44: the caller's own values written into LMU's preset (not applied to the menu: the save is
+        // generated from it directly)
+        if (editPreset is not null)
+        {
+            if (applyPreset) throw new ArgumentException("An edited preset is not applied to LMU's menu.", nameof(applyPreset));
+            launchPreset = editPreset(launchPreset);
+        }
         progress("Preparing your session…");
         if (applyPreset)
         {
@@ -345,8 +363,15 @@ public sealed class LmuSessionClient
                 throw new GateException("Applying LMU's preset changed the session setup. Refresh from LMU and review it before starting.");
         }
         var save = Object(await PostAsync("/rest/sessions/SaveLoad/generateSaveFileFromSessionPreset", launchPreset, cancellation));
-        if (save["SessionPreset"] is not JsonObject generated || !SameSetup(generated, launchPreset))
-            throw new GateException("LMU's generated session does not match the accepted setup. Nothing was loaded.");
+        if (save["SessionPreset"] is not JsonObject generated)
+            throw new GateException("LMU did not generate a session. Nothing was loaded.");
+        if (!SameSetup(generated, launchPreset))
+        {
+            // patch 44: with edited values, LMU may adjust some of them (for example to its own steps); the session is
+            // what LMU generated, and the differences are reported
+            if (editPreset is null) throw new GateException("LMU's generated session does not match the accepted setup. Nothing was loaded.");
+            onDifference?.Invoke(string.Join("; ", Differences(launchPreset, generated, "").Take(20)));
+        }
         onSave?.Invoke(save);
         await RequireMenuAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
@@ -371,6 +396,28 @@ public sealed class LmuSessionClient
             await Task.Delay(250, cancellation);
         }
         throw new GateException("LMU has not finished loading. Check its screen before trying again; the session may still load.");
+    }
+
+    /// <summary>Patch 44: the paths where two presets differ (sent value -> LMU's value).</summary>
+    internal static IEnumerable<string> Differences(JsonNode? sent, JsonNode? got, string path)
+    {
+        if (sent is JsonObject a && got is JsonObject b)
+        {
+            foreach (var p in a)
+                foreach (var d in Differences(p.Value, b.ContainsKey(p.Key) ? b[p.Key] : null, path.Length == 0 ? p.Key : path + "." + p.Key)) yield return d;
+            foreach (var p in b) if (!a.ContainsKey(p.Key)) yield return (path.Length == 0 ? p.Key : path + "." + p.Key) + " added by LMU";
+            yield break;
+        }
+        if (sent is JsonArray x && got is JsonArray y && x.Count == y.Count)
+        {
+            for (var i = 0; i < x.Count; i++) foreach (var d in Differences(x[i], y[i], path + "[" + i + "]")) yield return d;
+            yield break;
+        }
+        if (!SameSetup(sent, got))
+        {
+            string Short(JsonNode? n) { var t = n?.ToJsonString() ?? "missing"; return t.Length > 60 ? t[..60] + "…" : t; }
+            yield return path + ": " + Short(sent) + " -> " + Short(got);
+        }
     }
 
     internal static bool SameSessionValues(JsonObject expected, JsonObject actual) =>
@@ -419,6 +466,15 @@ public sealed class LmuSessionClient
             state["gameState"]?.GetValue<string>() != "GSTATE_SETUP" || state["navigationState"]?.GetValue<string>() != "NAV_MAIN_MENU" ||
             nav["loadingStatus"]?["loading"]?.GetValue<bool>() == true)
             throw new GateException("Return to LMU's main menu before changing session setup.");
+    }
+
+    /// <summary>Active Reset patch 43: LMU's session preset (read) and putting an edited one back (in LMU's main menu).</summary>
+    public Task<JsonObject> RequestPresetAsync(CancellationToken cancellation = default) => PresetAsync(cancellation);
+
+    public async Task ApplyPresetAsync(JsonObject preset, CancellationToken cancellation = default)
+    {
+        await RequireMenuAsync(cancellation);
+        await PostAsync("/rest/sessions/SessionPresets/applyPreset", preset, cancellation);
     }
 
     private async Task<JsonObject> PresetAsync(CancellationToken cancellation) =>

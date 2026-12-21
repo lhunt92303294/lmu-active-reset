@@ -1,4 +1,4 @@
-# LMU Active Reset v0.21.4 – Tutorial
+# LMU Active Reset v0.22.0 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -356,32 +356,39 @@ show fewer animations.
 
 ## Launch
 
-The **Launch** page sets up an offline session and starts it, so LMU loads straight into the session.
+The **Launch** page sets up an offline session and starts it, so LMU loads straight into the session. You can set
+everything up with LMU closed: the page edits the app's own launch setup, and nothing changes in LMU until you press
+*Start session*.
 
 - **Tabs:** Track & car, Sessions, Weather, Opponents & rules, Advanced. Each tab shows a short summary of what's set.
   Assists aren't on the page: set them in LMU.
-- **Default track state:** the first time the page reads LMU's menu after LMU starts (or when you start a session from
-  the app without a preset), every session is set to a saturated track (Starting grip *Preset: Saturated*) that stays
-  as it is (RealRoad time scale *Static*). Change it afterwards as you like.
-- **Temperatures** can be typed (press Enter) or changed with the arrows.
-- **Changing the setup:** LMU must be in its main menu. The ‹ › arrows work like LMU's own menu: every change is made in
-  LMU and read back, so the page always shows what LMU really has.
+- **First time:** open LMU once with the app running (its main menu), so the app can read your cars and tracks. The
+  launch setup then starts from what LMU has set, with a saturated track (Starting grip *Saturated*) that stays as it is
+  (RealRoad time scale *Static*). *Copy from LMU* takes over everything LMU's menu has set at any time later.
+- **"As in LMU":** a value you haven't set is left as LMU has it. The ‹ › arrows set it.
+- **Option names:** the page has its own list of LMU's options. LMU only tells the name of the value that's set, so the
+  page shows LMU's own words for every value it has seen in LMU's menu.
+- **Weather:** one weather per session (sky, rain chance, temperature), the same all through the session. *Sunny*,
+  *Cloudy* and *Rain* set it at once; *As in LMU* leaves the session's weather to LMU. Temperatures can be typed.
+- **Race length:** set in minutes on the Sessions tab.
 - **Track names:** where LMU names a layout after its event ("6 Hours of Portimao"), the app shows the circuit with
   LMU's series instead ("Algarve International Circuit · WEC"); hover it to see the event name.
 - **Car and livery:** pick the class, then the car, then the livery. LMU's series (with the year) is shown under each livery.
   - Chips above the liveries filter them: *Custom* (your team liveries and the Custom Team cars) or LMU's series (for
     example "WEC 2025" or "ELMS 2026").
-  - *Team liveries* come from your team in LMU's online service, which the app doesn't use. Pick one in LMU's own car
-    picker (race weekend or online) and go back to LMU's main menu: the app shows it first in that car's list, and
-    *Name it* gives it a name. The app remembers every team livery you pick; the one on LMU's car is marked "On LMU's
-    car now". To drive another one, pick it in LMU (× removes one from the list). Picking a car in the app replaces it.
+  - *Team liveries* come from your team in LMU's online service, which the app doesn't use. Pick one **once** in LMU's own
+    car picker while the app runs and go back to LMU's main menu: the app learns its paint from LMU and lists it in that
+    car's list. From then on you can select it on the page like any other livery, also with LMU closed. *Name it* gives
+    it a name; × removes one from the list. A team livery marked "Pick once in LMU" isn't known yet.
   - *Custom Team #397 · plain* is the car team liveries go on, without a team livery. It's listed last.
-- **Start session:** if LMU isn't running, the app opens it first (without Easy Anti-Cheat), waits for its main menu and
-  then starts. Progress is shown in the bar at the bottom.
-- **Presets:** *Save as preset* stores LMU's current setup as a file in `Documents\LMU Active Reset\Launch presets`.
-  Choose a preset and press Start: it's put into LMU, then the session starts. To share one, send the file; to use a
-  teammate's, put the file in that folder (*Preset folder*).
-- The race length is still set in LMU's own menu for now.
+- **Start session:** if LMU isn't running, the app opens it (without Easy Anti-Cheat) and waits for its main menu. Then
+  it puts your setup into LMU (track, car and livery, sessions, settings, opponents), writes the track state, RealRoad
+  time scale, race length and weather into LMU's session and loads it. If LMU is in a session, Start waits until you're
+  back in LMU's main menu. Progress is shown in the bar at the bottom.
+- **Presets:** *Save as preset* stores the launch setup as a file in `Documents\LMU Active Reset\Launch presets`.
+  Choose a preset and press *Load* to put it into the launch setup. To share one, send the file; to use a teammate's,
+  put the file in that folder (*Preset folder*). Presets saved by v0.21 still load (without their weather).
+- **Open LMU without EAC** is also at the top of the Overview, always.
 
 ## If something goes wrong
 
