@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.22.3
+
+- **Launch: the session loaded behind LMU's intro screens.** When Start has just opened LMU, LMU's menu answers while
+  its intro still plays; a session loaded then stays hidden behind the intro. Start now waits 25 seconds after LMU's
+  main menu answers (shown in the bar) before loading.
+- **Launch: team livery (test).** The team livery in the session is now always the one the app sends with the car; a
+  Custom Team car chosen plain no longer gets LMU's last team livery in the session. When the app learns a team
+  livery's paint and the launch setup has that car plain, the setup switches to the team livery.
+
 ## v0.22.2
 
 - **Launch: Start stopped with "LMU API discovery: the main menu bundle is missing…".** The Launch page now uses LMU's

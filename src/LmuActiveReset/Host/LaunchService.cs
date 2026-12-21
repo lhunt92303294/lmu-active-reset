@@ -50,6 +50,7 @@ public sealed class LaunchService
     public LaunchService(ResetController reset) => _reset = reset;
 
     private const int CatalogFormat = 3;
+    private const int IntroSeconds = 25;
     private static string CatalogFile => Path.Combine(AppInfo.ConfigDir, "launch-catalog.json");
     private static string NamesFile => Path.Combine(AppInfo.ConfigDir, "team-liveries.json");
     // v0.21.4: every team livery seen in LMU's storage (livery id -> car, number; v0.22.0: its paint when learned)
@@ -188,6 +189,14 @@ public sealed class LaunchService
             k["paint"] = new JsonObject { ["paintBlobID"] = paint, ["teamName"] = team, ["vehicleNumber"] = num };
             J.SaveFile(KnownFile, known);
             note = $"Launch: team livery {livery} (#{number}, {team}) can now be selected from the app.";
+            // the launch setup has this car without a team livery (it was made before the paint was known): use this one
+            var d = LoadDraft();
+            if (d["team_livery"] == null && d["car"] is JsonValue dc && string.Equals(dc.GetValue<string>(), carId, StringComparison.OrdinalIgnoreCase))
+            {
+                d["team_livery"] = livery;
+                SaveDraft(d);
+                note += " The launch setup now uses it.";
+            }
         }
         else note = $"Launch: LMU's preset has no paint matching the team livery on the car yet (#{number}; preset: {(paint.Length > 0 ? "#" + num : "none")}).";
         lock (_lock) { if (_paintLogged == note) return; _paintLogged = note; }
@@ -563,7 +572,8 @@ public sealed class LaunchService
         {
             try
             {
-                if (!_reset.LmuRunning)
+                bool fresh = !_reset.LmuRunning;       // LMU is just starting: its menu answers while its intro still plays
+                if (fresh)
                 {
                     // the app's own start (without Easy Anti-Cheat, which the reset needs) - not Steam's
                     Progress("Starting Le Mans Ultimate…");
@@ -572,17 +582,29 @@ public sealed class LaunchService
                 var until = DateTime.UtcNow.AddMinutes(6);
                 for (string st; (st = State()) != "menu";)
                 {
+                    if (st == "starting") fresh = true;
                     if (DateTime.UtcNow > until) throw new GateException("LMU did not reach its main menu within 6 minutes.");
                     Progress(st is "session" or "loading" ? "LMU is in a session: go back to its main menu…" : st == "other" ? "Waiting for LMU's single-player menu…"
                         : _reset.LmuRunning ? "Waiting for LMU's main menu…" : "Waiting for LMU to start…");
                     await Task.Delay(2000);
                 }
                 await Task.Delay(1500);        // LMU's menu answers before it has finished setting itself up
+                if (fresh)
+                {
+                    // v0.22.3: a session loaded during LMU's intro screens loads behind them (the screen stays on the intro),
+                    // and the team livery paint may not be ready yet
+                    for (int left = IntroSeconds; left > 0; left--)
+                    {
+                        Progress($"Waiting for LMU's intro screens to finish… {left} s");
+                        await Task.Delay(1000);
+                    }
+                    AppInfo.Log($"Launch: LMU was just started: waited {IntroSeconds} s for its intro screens.");
+                }
                 var menu = _reset.LaunchMenu();
                 var paint = await ApplyDraft(menu, draft);
                 var written = new List<string>();
                 await menu.StartAsync(Progress, applyPreset: false, onSave: save => LogSave(save, paint != null),
-                    editPreset: p => EditPreset(p, draft, written),
+                    editPreset: p => EditPreset(p, draft, written, paint, PlainCustom(draft, paint)),
                     onDifference: diff => AppInfo.Log("Launch: LMU adjusted these values in the session: " + diff));
                 lock (_lock) { _busy = null; _progress = "Session loaded. Switch to LMU and press Drive."; }
             }
@@ -646,6 +668,15 @@ public sealed class LaunchService
         return paint;
     }
 
+    /// <summary>A Custom Team car chosen without a team livery.</summary>
+    private bool PlainCustom(JsonObject d, JsonObject? paint)
+    {
+        if (paint != null || d["car"] is not JsonValue cv || !cv.TryGetValue(out string? car) || car == null) return false;
+        lock (_lock)
+            return (_catalog?["cars"] as JsonArray)?.OfType<JsonObject>().Any(c => string.Equals(S(c, "id"), car, StringComparison.OrdinalIgnoreCase) &&
+                                                                              c["custom"] is JsonValue cu && cu.TryGetValue(out bool b) && b) == true;
+    }
+
     private async Task<JsonObject> SendCar(LmuSessionClient menu, string car, JsonObject? paint, string? livery)
     {
         var body = new JsonObject { ["action"] = "car", ["id"] = car };
@@ -658,9 +689,24 @@ public sealed class LaunchService
 
     /// <summary>Writes the draft's track state, RealRoad time scale, race length and weather into LMU's session preset
     /// (LMU's own field names; only fields LMU's preset has are changed).</summary>
-    private static JsonObject EditPreset(JsonObject p, JsonObject d, List<string> written)
+    private static JsonObject EditPreset(JsonObject p, JsonObject d, List<string> written, JsonObject? paint, bool plainCustom)
     {
         var missing = new List<string>();
+        // v0.22.3: the team livery in LMU's session is the one sent with the car (LMU's preset keeps the last team livery
+        // picked in its car picker, also for a Custom Team car chosen plain)
+        if (At(At(p, "Player"), "CUSTOMLIVERY") is JsonObject cl)
+        {
+            if (paint != null)
+            {
+                cl["paintBlobID"] = paint["paintBlobID"]?.DeepClone(); cl["teamName"] = paint["teamName"]?.DeepClone(); cl["vehicleNumber"] = paint["vehicleNumber"]?.DeepClone();
+                written.Add("team livery paint");
+            }
+            else if (plainCustom)
+            {
+                cl["paintBlobID"] = ""; cl["teamName"] = ""; cl["vehicleNumber"] = "";
+                written.Add("no team livery (Custom Team car plain)");
+            }
+        }
         var go = At(At(p, "Player"), "Game Options") as JsonObject;
         var rc = At(At(p, "Player"), "Race Conditions") as JsonObject;
         if (d["race_minutes"] is JsonValue rm && rm.TryGetValue(out int minutes))
