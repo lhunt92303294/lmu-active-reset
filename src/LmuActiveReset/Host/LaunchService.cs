@@ -44,7 +44,7 @@ public sealed class LaunchService
     private readonly Dictionary<string, string> _teamSeen = new();   // team livery: last seen choice per source in LMU's storage
     private string? _plainPick, _teamError, _teamLogged;           // a car the app put in LMU since its last pick there, last read error, last logged choices
     private DateTime _paintTry = DateTime.MinValue;
-    private string? _paintLogged, _appLivery, _readError;     // the team livery the app last put on LMU's car (with _plainPick)
+    private string? _paintLogged, _appLivery, _readError, _navLogged;     // the team livery the app last put on LMU's car (with _plainPick)
     private JsonObject? _labels;                // LMU's labels seen per setting value; "__keys": the settings LMU's menu has
 
     public LaunchService(ResetController reset) => _reset = reset;
@@ -111,7 +111,12 @@ public sealed class LaunchService
             var s = nav?["state"] as JsonObject;
             bool loading = nav?["loadingStatus"]?["loading"] is JsonValue lv && lv.TryGetValue(out bool l) && l;
             string Str(string k) => s?[k] is JsonValue v && v.TryGetValue(out string? t) ? t ?? "" : "";
-            if (Str("navigationState") == "NAV_MAIN_MENU" && Str("gameState") == "GSTATE_SETUP" && !loading)
+            string seen = $"{Str("navigationState")} / {Str("gameState")} / {Str("settingMode")}{(loading ? " / loading" : "")}";
+            bool log; lock (_lock) { log = seen != _navLogged; _navLogged = seen; }
+            if (log) AppInfo.Log("Launch: LMU's menu state: " + seen + ".");
+            // v0.22.1: LMU's main menu counts also while its last session is still loaded there (LMU keeps it after you
+            // leave a session to the main menu)
+            if (Str("navigationState") == "NAV_MAIN_MENU" && !loading)
                 return Str("settingMode") == "SETTING_GRANDPRIX" ? "menu" : "other";
             return loading ? "loading" : "session";
         }
@@ -609,6 +614,10 @@ public sealed class LaunchService
                 setup = await menu.ChangeAsync(new JsonObject { ["action"] = "setting", ["key"] = key, ["steps"] = Math.Clamp((int)Math.Round(want - have), -100, 100) });
         }
         if (missing.Count > 0) AppInfo.Log("Launch: not in LMU's menu, left as LMU has it: " + string.Join(", ", missing) + ".");
+        // LMU's menu with its last session still loaded may keep that session's setup: nothing is started then
+        setup = await menu.SetupAsync();
+        if ((track != null && Sel("trackInfo", "id") != track) || (car != null && !string.Equals(Sel("selectedCar", "id"), car, StringComparison.OrdinalIgnoreCase)))
+            throw new GateException("LMU kept its last session's track or car. Leave that session in LMU's main menu, then press Start again.");
         // the car once more, last: LMU's car picker sends it right before its own start (team livery paint)
         if (paint != null && car != null) await SendCar(menu, car, paint, livId);
         return paint;

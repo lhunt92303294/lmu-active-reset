@@ -463,10 +463,14 @@ public sealed class LmuSessionClient
         var nav = await NavigationAsync(cancellation);
         var state = Object(nav["state"]);
         if (state["settingMode"]?.GetValue<string>() != "SETTING_GRANDPRIX" ||
-            state["gameState"]?.GetValue<string>() != "GSTATE_SETUP" || state["navigationState"]?.GetValue<string>() != "NAV_MAIN_MENU" ||
+            (!AllowLoadedSession && state["gameState"]?.GetValue<string>() != "GSTATE_SETUP") || state["navigationState"]?.GetValue<string>() != "NAV_MAIN_MENU" ||
             nav["loadingStatus"]?["loading"]?.GetValue<bool>() == true)
             throw new GateException("Return to LMU's main menu before changing session setup.");
     }
+
+    /// <summary>Active Reset patch 45: also accept LMU's main menu while its last session is still loaded there (LMU keeps it
+    /// after you leave a session to the main menu); the app's launcher checks the result itself.</summary>
+    public bool AllowLoadedSession { get; set; }
 
     /// <summary>Active Reset patch 43: LMU's session preset (read) and putting an edited one back (in LMU's main menu).</summary>
     public Task<JsonObject> RequestPresetAsync(CancellationToken cancellation = default) => PresetAsync(cancellation);

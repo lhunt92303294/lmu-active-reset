@@ -2,6 +2,12 @@
 
 Newest first.
 
+## v0.22.1
+
+- **Launch: "LMU is in a session" while in LMU's main menu.** After you leave a session to LMU's main menu, LMU keeps
+  that session loaded there; the page now counts that as the main menu, and Start works from it. If LMU keeps the old
+  session's track or car anyway, Start stops and says so. The Copy log records LMU's menu state.
+
 ## v0.22.0
 
 - **Launch: set up with LMU closed.** The page now edits the app's own launch setup, saved right away: track, car and

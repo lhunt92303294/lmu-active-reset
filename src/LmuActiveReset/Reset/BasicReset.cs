@@ -288,6 +288,15 @@ public sealed class BasicReset
     /// <summary>v0.21.0: LMU's menu interface, for the Launch page.</summary>
     public LmuSessionClient MenuClient() => Menu();
 
+    private LmuSessionClient? _launchMenu;
+    /// <summary>v0.22.1: the Launch page's own client, which also works in LMU's main menu while its last session is
+    /// still loaded there (patch 45).</summary>
+    public LmuSessionClient LaunchClient()
+    {
+        Menu();
+        lock (_lock) return _launchMenu ??= new LmuSessionClient(dataDirectory: Data) { AllowLoadedSession = true };
+    }
+
     private LmuSessionClient Menu()
     {
         lock (_lock)

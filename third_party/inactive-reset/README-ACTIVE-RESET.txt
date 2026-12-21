@@ -327,3 +327,8 @@ Active Reset patch 44 (v0.22.0) - session values written into LMU's preset at st
     session is generated from it (the app's launcher writes its track state, RealRoad time scale, race length and
     weather there). If LMU's generated session then differs from what was sent, the differences are passed to
     onDifference and LMU's generated session is loaded; without editPreset a difference still stops the start.
+
+Active Reset patch 45 (v0.22.1) - LMU's main menu with the last session still loaded
+  LmuSessionClient.AllowLoadedSession (default false): when true, the main-menu check also accepts LMU's main menu while
+    its last session is still loaded (game state other than GSTATE_SETUP). The app's launcher sets it for its start and
+    reads LMU's setup back afterwards.
