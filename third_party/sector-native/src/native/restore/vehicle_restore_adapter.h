@@ -42,6 +42,8 @@ struct VehicleRestoreHost {
     // Explicit opt-in by a host that owns both simulation locks and graphics
     // lifetime while changing detached component registries.
     bool restore_detached_wheels = false;
+    // Active Reset (fast restore): the next ownership check must be a complete one (called at every stage).
+    void (*check_next)(void *) = nullptr;
 };
 
 struct VehicleRestoreAdapter;

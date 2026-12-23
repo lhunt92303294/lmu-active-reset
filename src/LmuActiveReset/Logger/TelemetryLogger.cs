@@ -25,6 +25,7 @@ public sealed class TelemetryLogger : IDisposable
     private LogRun? _run;
     private double _frameRate, _ffbRate;
     private int _building;
+    private readonly List<Task> _builds = new();   // v0.22.8: logs being written (the app waits for them when it closes)
     private readonly List<LoggedRun> _recent = new();
     private string? _lastNote;
     private DateTime _lastNoteAt;
@@ -323,6 +324,7 @@ public sealed class TelemetryLogger : IDisposable
                 lock (_lock) _building--;
             }
         });
+        lock (_lock) { _builds.RemoveAll(t => t.IsCompleted); _builds.Add(task); }
         if (wait) task.Wait(TimeSpan.FromSeconds(60));
     }
 
@@ -387,6 +389,9 @@ public sealed class TelemetryLogger : IDisposable
     {
         _stop = true;
         _thread.Join(TimeSpan.FromSeconds(70));
+        Task[] left;
+        lock (_lock) left = _builds.Where(t => !t.IsCompleted).ToArray();
+        if (left.Length > 0 && !Task.WaitAll(left, TimeSpan.FromSeconds(60))) AppInfo.Log("Telemetry logger: a log was not finished when the app closed.");
     }
 
     [DllImport("user32.dll")]

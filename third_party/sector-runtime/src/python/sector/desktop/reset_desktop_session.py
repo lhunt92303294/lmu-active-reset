@@ -69,6 +69,10 @@ class DesktopSession:
             # Keep the old snapshot and retry on the next publish.
             self.dirty = True
 
+    def requested(self):
+        """Active Reset (fast restore): the app has put down a request that was not read yet."""
+        return bool(self.directory) and (self.directory / "command.json").exists()
+
     def take_request(self, idle):
         if not self.directory:
             return None

@@ -71,7 +71,24 @@ function ic(name) {
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ic'); s.innerHTML = ICONS[name] || '';
   return s;
 }
-const put = (el, ...kids) => { el.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false)); return el; };
+/* v0.22.8: redrawing a page keeps the scroll position of the lists in it (data-keep names a list; another name = another
+   list, which starts at the top) */
+const put = (el, ...kids) => {
+  const at = {};
+  el.querySelectorAll('[data-keep]').forEach(x => { if (x.scrollTop) at[x.dataset.keep] = x.scrollTop; });
+  putKids(el, ...kids);
+  if (Object.keys(at).length) el.querySelectorAll('[data-keep]').forEach(x => { if (at[x.dataset.keep]) x.scrollTop = at[x.dataset.keep]; });
+  return el;
+};
+/* v0.22.8: while a mouse button is down nothing is redrawn - a button replaced between press and release got no click */
+let mouseDown = false, mouseUpAt = 0;
+const mouseUp = () => { if (mouseDown) { mouseDown = false; mouseUpAt = performance.now(); } };
+document.addEventListener('pointerdown', () => { mouseDown = true; }, true);
+for (const ev of ['pointerup', 'pointercancel', 'dragend']) window.addEventListener(ev, mouseUp, true);
+window.addEventListener('blur', e => { if (e.target === window) mouseUp(); });
+window.addEventListener('pointermove', e => { if (!e.buttons) mouseUp(); }, true);      // released outside the page or in a list
+const mouseBusy = () => mouseDown || performance.now() - mouseUpAt < 40;      // (the click comes right after the release)
+const putKids = (el, ...kids) => { el.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false)); return el; };
 const ibtn = (cls, icon, text, onclick, extra) => withIcon(h('button', { class: cls, onclick, ...(extra || {}) }), icon, text);
 const withIcon = (btn, icon, text) => { btn.replaceChildren(ic(icon), text ? h('span', null, text) : ''); return btn; };
 
@@ -228,6 +245,7 @@ function setTab(t) {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + t));
   if (S) renderPane(t);
+  if (t === 'reset-log' && RS) resetRefresh();        // the whole practice log
 }
 function renderPane(t) {
   if (t === 'reset-telemetry') { renderTelemetryPage(); return; }   // needs nothing from the reset state
@@ -702,7 +720,7 @@ function renderUpdates() {
               r.prerelease ? h('span', { class: 'rs-pill wait' }, 'Pre') : null),
             h('span', { class: 'sum', title: notesLine(r.notes), onclick: toggle, style: { cursor: 'pointer' } }, notesLine(r.notes)),
             h('span', null, action),
-            open ? h('div', { class: 'update-notes upd-notes' }, notesView(r.notes)) : null);
+            open ? h('div', { class: 'update-notes upd-notes', 'data-keep': 'notes-' + r.version }, notesView(r.notes)) : null);
         }))));
   pane.scrollTop = keep;
 }
@@ -761,7 +779,9 @@ async function resetApi(path, body) {
 }
 async function resetRefresh() {
   try {
-    const next = await api('reset/state');
+    // the whole practice log only for its own page
+    const next = await api('reset/state', { log: UI.tab === 'reset-log' });
+    if (mouseBusy()) return;                 // the next poll draws it
     const sig = JSON.stringify(next);
     RS = next;
     if (sig !== rsSig) { rsSig = sig; renderResetPanes(); }
@@ -933,7 +953,7 @@ function renderResetHome() {
       h('section', { class: 'card rs-log' },
         h('div', { class: 'card-title' }, h('span', null, 'Activity')),
         h('div', { class: 'rs-events-wrap' },
-          RS.events.length ? h('ul', { class: 'rs-events' }, RS.events.slice(0, 40).map(e => h('li', { class: e.kind },
+          RS.events.length ? h('ul', { class: 'rs-events', 'data-keep': 'events' }, RS.events.slice(0, 40).map(e => h('li', { class: e.kind },
             h('span', { class: 'muted small' }, fmtClock(e.t)),
             h('span', null, e.message, e.detail ? h('small', { class: 'rs-ev-detail' }, e.detail) : null))))
             : h('p', { class: 'muted' }, 'Nothing has happened yet.')))));
@@ -1150,7 +1170,12 @@ function renderResetRestore() {
               checked: s.lap_fix !== false, onchange: on => resetApi('reset/lap-fix', { on }) }),
             setRow('Exact restore after the pits', { hint: 'Everything except the suspension comes back exactly after a setup change.',
               info: 'On by default: after a garage or pit visit, Restore uses Sector\'s exact restore for everything except the suspension, instead of the position restore. Suspension and aero setup changes are kept. If the car changed too much (another tyre compound, another engine or gearbox configuration, a damaged wheel, damaged aero with another aero setup), it falls back to the position restore and the Copy log says why. Switching it on or off reconnects the reset and drops the current checkpoint.',
-              checked: s.exact_after_pits !== false, onchange: on => resetApi('reset/exact-after-pits', { on }) })),
+              checked: s.exact_after_pits !== false, onchange: on => resetApi('reset/exact-after-pits', { on }) }),
+            setRow('Fast restore (test)', { hint: s.fast_restore && s.fast_restore_module === false
+              ? 'On, but Sector\'s original module is in use now: switch on "Exact restore after the pits" for the full gain.'
+              : 'A much shorter freeze at an exact restore. Off = exactly as before.',
+              info: 'New in 0.22.8 and still being tested. The exact restore checks before, during and after writing that it still has LMU\'s car - about 87 Windows calls for each of some 15,000 values. Fast restore does the same restore, with every value compared, written and read back as before, but checks the car\'s addresses at every step and once every 64 checks. The app also reacts to the keys sooner. Every restore\'s time is in the Copy log. If anything looks wrong, switch it off and send the Copy log. Switching it reconnects the reset and drops the current checkpoint.',
+              checked: !!s.fast_restore, onchange: on => resetApi('reset/fast-restore', { on }) })),
           diag),
         h('section', { class: 'card rs-carstate-card' },
           cardTitle('Car values', carOn && rows.length > 1 ? h('span', { class: 'rs-pill ' + (learned === rows.length ? 'ok' : 'wait') }, learned + ' of ' + rows.length + ' learned') : null),
@@ -1307,7 +1332,7 @@ async function loggerRefresh() {
   try { LG = await api('logger/state'); LGT.at = Date.now(); } catch (e) { /* the badge keeps its last state */ }
   LGT.busy = false;
   renderLoggerBadge();
-  if (loggerVisible()) renderLogger();
+  if (loggerVisible() && !mouseBusy()) renderLogger();
 }
 async function loggerSet(patch) {
   try { LG = await api('logger/settings', patch); LGT.at = Date.now(); } catch (e) { toast(e.message, 'error'); }
@@ -1506,7 +1531,7 @@ async function bopLoad(check) {
     BOP.data = r.data; BOP.source = r.source; BOP.car = r.car; BOP.error = r.error; BOP.checking = r.checking; BOP.checked = r.checked; BOP.at = Date.now();
   } catch (e) { BOP.error = e.message; }
   BOP.loading = false;
-  if (UI.tab === 'reset-bop') renderBop();
+  if (UI.tab === 'reset-bop' && (check || !mouseBusy())) renderBop();
 }
 const bopNorm = t => ' ' + String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9.]+/g, ' ') + ' ';
 /* rules: every group must have one of its words in the text (whole words); the score is the number of groups */
@@ -1817,15 +1842,6 @@ function fitZoom() {
   else { app.style.zoom = ''; app.style.removeProperty('--z'); }
 }
 
-/* Two independent card columns (cards of different heights don't leave gaps, so the page fits on one screen) */
-function stackCols(grid, left) {
-  if (!grid) return;
-  const L = h('div', { class: 'rs-col' }), R = h('div', { class: 'rs-col' });
-  [...grid.children].forEach((c, i) => (left.includes(i) ? L : R).appendChild(c));
-  grid.classList.add('rs-cols');
-  grid.replaceChildren(L, R);
-}
-
 /* ------------------------------------------------------------------ Active Reset status overlay */
 function overlayPreview(o, st) {
   const phase = rsPhase(), cp = !!(st && st.checkpoint);
@@ -2051,7 +2067,7 @@ function wire() {
    v0.22.0: the page edits the app's own launch setup, also with LMU closed. Start opens LMU if needed (without Easy
    Anti-Cheat), puts the setup into LMU's menu and loads the session. LMU's menu only tells the label of each setting's
    current value: the lists below are the app's own, and LMU's own words replace them once the app has seen them. */
-const LCH = { data: null, loading: false, error: null, cls: null, model: null, wx: 'PRACTICE', tab: 'car', pending: false, preset: '', naming: false, saving: false, dirty: false };
+const LCH = { seq: 0, data: null, loading: false, error: null, cls: null, model: null, wx: 'PRACTICE', tab: 'car', pending: false, preset: '', naming: false, saving: false, dirty: false };
 const LCH_CLASS_ORDER = ['Hypercar', 'LMP2', 'LMP3', 'GT3', 'GTE', 'Innovative'];
 const LCH_SESS = [['PRACTICE', 'Practice'], ['QUALIFY', 'Qualifying'], ['RACE', 'Race']];
 const LCH_KEYS = {
@@ -2083,21 +2099,29 @@ const LCH_SKY = ['Clear', 'Light Clouds', 'Partially Cloudy', 'Mostly Cloudy', '
 async function launchLoad(refresh) {
   if (LCH.loading || LCH.pending) return;
   LCH.loading = true;
+  const seq = LCH.seq;
   try {
     const r = await api('launch', { refresh: !!refresh });
-    if (LCH.dirty && LCH.data) r.draft = LCH.data.draft;     // keep edits that are still being saved
-    LCH.data = r; LCH.error = null;
+    // v0.22.8: an answer from before an edit (or a loaded preset) is dropped, not drawn over it; the next poll follows soon
+    if (seq === LCH.seq && !LCH.pending) {
+      if (LCH.dirty && LCH.data) r.draft = LCH.data.draft;     // keep edits that are still being saved
+      LCH.data = r; LCH.error = null;
+    }
   }
   catch (e) { LCH.error = e.message; }
   LCH.loading = false;
-  if (UI.tab === 'reset-launch') renderLaunch();
+  if (UI.tab === 'reset-launch' && !mouseBusy()) renderLaunch();
 }
 async function launchCall(path, body) {
   if (LCH.pending) return;
   if (LCH.dirty) await lchFlush();
-  LCH.pending = true; renderLaunch();
+  LCH.pending = true; LCH.seq++; renderLaunch();
   let ok = false;
-  try { LCH.data = await api(path, body); ok = true; }
+  try {
+    LCH.data = await api(path, body); ok = true;
+    // v0.22.8: another setup: the lists show its track, class and car
+    if (path === 'launch/preset/load' || path === 'launch/copy') { LCH.venue = null; LCH.cls = null; LCH.model = null; }
+  }
   catch (e) { toast(e.message, 'error'); }
   LCH.pending = false; renderLaunch();
   return ok;
@@ -2109,7 +2133,7 @@ function lchEdit(fn) {
   const d = JSON.parse(JSON.stringify(D.draft || {}));
   d.settings = d.settings || {}; d.amounts = d.amounts || {}; d.grip = d.grip || {}; d.scale = d.scale || {}; d.weather = d.weather || {};
   fn(d);
-  D.draft = d; LCH.dirty = true;
+  D.draft = d; LCH.dirty = true; LCH.seq++;
   renderLaunch();
   clearTimeout(LCH.timer); LCH.timer = setTimeout(lchFlush, 300);
 }
@@ -2117,6 +2141,7 @@ async function lchFlush() {
   clearTimeout(LCH.timer);
   if (!LCH.dirty || !LCH.data) return;
   const d = LCH.data.draft;
+  LCH.seq++;
   try {
     const r = await api('launch/draft', { draft: d });
     if (LCH.data.draft === d) { LCH.data = r; LCH.dirty = false; } else { r.draft = LCH.data.draft; LCH.data = r; }
@@ -2266,7 +2291,7 @@ function renderLaunch() {
       classes.map(c => h('button', { class: c === LCH.cls ? 'on' : '', role: 'radio', 'aria-checked': String(c === LCH.cls),
         onclick: () => { LCH.cls = c; LCH.model = null; renderLaunch(); } }, c))),
     h('div', { class: 'lch-car' },
-      h('div', { class: 'lch-models', role: 'listbox', 'aria-label': 'Car' },
+      h('div', { class: 'lch-models', 'data-keep': 'models-' + LCH.cls, role: 'listbox', 'aria-label': 'Car' },
         models.map(m => {
           const n = inClass.filter(c => c.model === m).length;
           return h('button', { class: 'lch-model' + (m === LCH.model ? ' on' : ''), role: 'option', 'aria-selected': String(m === LCH.model),
@@ -2279,7 +2304,7 @@ function renderLaunch() {
             h('button', { class: 'lch-chip small' + (LCH.series === v ? ' on' : ''), role: 'radio', 'aria-checked': String(LCH.series === v),
               onclick: () => { LCH.series = v; renderLaunch(); } }, l,
               h('small', null, String(!v ? ofModel.length : v === 'custom' ? ofModel.filter(c => c.custom).length + teams.filter(t => t.model === LCH.model).length : ofModel.filter(c => c.series === v).length))))) : null,
-        h('div', { class: 'lch-liv-grid' },
+        h('div', { class: 'lch-liv-grid', 'data-keep': 'liveries-' + LCH.model + '-' + LCH.series },
           teamsHere.map(t => {
             const on = d.team_livery === t.livery_id, naming = LCH.naming === t.livery_id;
             const tcar = cars.find(c => c.id.toLowerCase() === t.vehicle.toLowerCase());

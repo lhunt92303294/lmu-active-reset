@@ -21,7 +21,7 @@ public static class BuildIdentity
         @"Support\SharedMemoryInterface\InternalsPlugin.hpp",
         @"Support\SharedMemoryInterface\PluginObjects.hpp",
     };
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(800) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromMilliseconds(800) };
 
     public static string Describe(string? folder)
     {

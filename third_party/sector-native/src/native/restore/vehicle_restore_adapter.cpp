@@ -102,6 +102,16 @@ static int owner(void *user, uint64_t epoch) {
             graphics_pin_valid(adapter->host.graphics_lifetime, adapter->graphics_generation));
 }
 
+// Active Reset: the ownership check at the start and end of a stage - always complete, also with the fast restore.
+static int stage_owner(VehicleRestoreAdapter *adapter, uint64_t epoch) {
+    if (adapter && adapter->host.check_next)
+        adapter->host.check_next(adapter->host.user);
+    return owner(adapter, epoch);
+}
+static int batch_owner(void *user, uint64_t epoch) {
+    return stage_owner(static_cast<VehicleRestoreAdapter *>(user), epoch); // LMU's own code runs between these
+}
+
 static bool same_identity(const ResetIdentity &a, const ResetIdentity &b) {
     return std::memcmp(&a, &b, sizeof(a)) == 0;
 }
@@ -160,7 +170,7 @@ static void release_graphics(VehicleRestoreAdapter *a) {
 
 static bool read_current(VehicleRestoreAdapter *adapter, bool restoring = false) {
     const auto &context = adapter->context;
-    if (!owner(adapter, context.epoch))
+    if (!stage_owner(adapter, context.epoch))
         return read_failed(adapter, VehicleCaptureCause::owner);
 #ifdef LMU_VEHICLE_ADAPTER_FIXTURE
     const auto reader = adapter->reader;
@@ -172,7 +182,7 @@ static bool read_current(VehicleRestoreAdapter *adapter, bool restoring = false)
     if (!reader(adapter->host.module_base, context.physics, context.epoch, context.simulation_time,
                 &adapter->current, &adapter->bindings))
         return read_failed(adapter, VehicleCaptureCause::physical_state);
-    if (!owner(adapter, context.epoch))
+    if (!stage_owner(adapter, context.epoch))
         return read_failed(adapter, VehicleCaptureCause::owner);
     if (!sector_aero::capture(context.physics, adapter->current_aero, field<double>))
         return read_failed(adapter, VehicleCaptureCause::aero_state);
@@ -435,7 +445,7 @@ static int capture(void *user, const ResetIdentity *identity) {
     }
     if (!prepare_contacts(adapter))
         return 1;
-    if (!owner(adapter, adapter->context.epoch))
+    if (!stage_owner(adapter, adapter->context.epoch))
         return capture_failed(adapter, VehicleCaptureCause::owner);
     uintptr_t scoring =
         vehicle_scoring_25661166(adapter->host.module_base, adapter->context.physics);
@@ -534,7 +544,7 @@ static bool prepare_contacts(VehicleRestoreAdapter *adapter) {
     batch.owner_thread = adapter->host.owner_thread;
     batch.epoch = adapter->context.epoch;
     batch.user = adapter;
-    batch.owner_alive = owner;
+    batch.owner_alive = batch_owner;
     batch.refresh = adapter->host.refresh;
     batch.world = reinterpret_cast<void *>(adapter->host.module_base + LMU_RVA_CONTACT_WORLD);
     // Both native locks pin this context from bind through capture/restore.
@@ -618,7 +628,7 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
     if (vehicle_checkpoint_prepare(adapter->workspace, &adapter->saved, &adapter->current,
                                    &adapter->bindings, &backend, &flags, plan,
                                    adapter->current_deformation, adapter->detached_mask) ||
-        !owner(adapter, adapter->context.epoch)) {
+        !stage_owner(adapter, adapter->context.epoch)) {
         plan->count = 0;
         if (adapter->carried) {
             const auto diff = config_diff(adapter->saved, adapter->current);
@@ -805,7 +815,7 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
 
 static int enter(void *user, uint64_t epoch) {
     auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
-    if (adapter->held || !owner(user, epoch))
+    if (adapter->held || !stage_owner(adapter, epoch))
         return 0;
     adapter->bodywork_applied = false;
     adapter->attachment_applied = false;
@@ -840,7 +850,7 @@ static int enter(void *user, uint64_t epoch) {
 
 static int contacts(void *user, uint64_t epoch, int original) {
     auto *adapter = static_cast<VehicleRestoreAdapter *>(user);
-    if (!adapter->held || !owner(user, epoch) || (original != 0 && original != 1))
+    if (!adapter->held || !stage_owner(adapter, epoch) || (original != 0 && original != 1))
         return 0;
     if (adapter->attachment && adapter->attachment->active()) {
         const bool success =
@@ -866,9 +876,11 @@ static int contacts(void *user, uint64_t epoch, int original) {
         return 0;
     // Rebuild from whichever projection the transaction left in memory: saved
     // for forward restore, original after compensation. Never replay old pairs.
-    return !adapter->host.collision_vehicle ||
-           (owner(adapter, epoch) &&
-            adapter->host.rebuild_collision(adapter->host.user, adapter->host.collision_vehicle));
+    const bool rebuilt =
+        !adapter->host.collision_vehicle ||
+        (stage_owner(adapter, epoch) &&
+         adapter->host.rebuild_collision(adapter->host.user, adapter->host.collision_vehicle));
+    return rebuilt && stage_owner(adapter, epoch);
 }
 
 static void leave(void *user, int resumable) {
@@ -957,7 +969,7 @@ bool vehicle_restore_adapter_bind(VehicleRestoreAdapter *adapter,
         adapter->occupied = false;
     adapter->context = *context;
     adapter->bound = true;
-    if (!owner(adapter, context->epoch)) {
+    if (!stage_owner(adapter, context->epoch)) {
         adapter->bound = false;
         return false;
     }

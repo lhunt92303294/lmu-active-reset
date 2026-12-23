@@ -7,7 +7,7 @@ namespace LmuActiveReset;
 public static class AppInfo
 {
     public const string Name = "LMU Active Reset", ShortName = "Active Reset", Id = "LmuActiveReset";
-    public const string Version = "0.22.7";
+    public const string Version = "0.22.8";
 
     /// <summary>Only one copy runs at a time (two copies would each start a reset listener).</summary>
     public const string MutexName = @"Local\" + Id + ".SingleInstance";
@@ -44,8 +44,12 @@ public static class AppInfo
         try
         {
             lock (LogLock)
-                File.AppendAllText(Path.Combine(ConfigDir, "error.log"),
-                    $"--- {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{text}\n");
+            {
+                string file = Path.Combine(ConfigDir, "error.log");
+                // v0.22.8: a full log (2 MB) becomes error.old.log and a new one starts
+                if (File.Exists(file) && new FileInfo(file).Length > 2_000_000) File.Move(file, Path.Combine(ConfigDir, "error.old.log"), true);
+                File.AppendAllText(file, $"--- {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{text}\n");
+            }
         }
         catch { /* ignore */ }
     }

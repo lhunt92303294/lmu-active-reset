@@ -82,12 +82,13 @@ public sealed class DamageGuard : IDisposable
 
     /// <summary>Why the car can't be restored now, or null. <paramref name="exact"/>: Sector's exact restore (it restores
     /// punctures, and bodywork on a build with the bodywork port); otherwise the position restore, which undoes no damage.</summary>
-    public string? Check(bool exact)
+    /// <param name="undamaged">v0.22.8: compare with an undamaged car (a saved checkpoint), not with the last save.</param>
+    public string? Check(bool exact, bool undamaged = false)
     {
-        lock (_lock) return Reason(ReadNow() ?? _last, exact);
+        lock (_lock) return Reason(ReadNow() ?? _last, exact, undamaged);
     }
 
-    private string? Reason(CarTelemetry? t, bool exact)
+    private string? Reason(CarTelemetry? t, bool exact, bool undamaged = false)
     {
         if (t == null) return null;
         string? what = null;
@@ -95,7 +96,7 @@ public sealed class DamageGuard : IDisposable
         else if (t.Detached) what = "a part of the car has come off";
         else
         {
-            bool sameCar = _vehicle == null || _vehicle == t.VehicleName;
+            bool sameCar = !undamaged && (_vehicle == null || _vehicle == t.VehicleName);
             bool newDent = Enumerable.Range(0, 8).Any(i => t.Dents[i] > (sameCar ? _dentsAtSave[i] : 0));
             bool newFlat = Enumerable.Range(0, 4).Any(i => t.Flat[i] && !(sameCar && _flatAtSave[i]));
             if (newDent && !(exact && _bodywork())) what = "the car was damaged since the save";

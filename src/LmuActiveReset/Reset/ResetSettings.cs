@@ -24,6 +24,7 @@ public sealed class ResetSettings
     public bool ThroughPits = true;
     public bool PitTest = false;           // v0.12.0-test: the read-only pit test (Sector's exact restore off meanwhile)
     public bool ExactAfterPits = true;     // v0.14.0 (test): Sector's exact restore after the pits (Active Reset build of the module); on by default since v0.16.0
+    public bool FastRestore;               // v0.22.8 (test): the fast mode of the exact restore; off by default
     public bool LapFix = true;             // after a restore, put LMU's lap count back to the checkpoint's lap
     public bool BasicRequireReleased;      // Basic reset: only restore with released pedals and a centred wheel (off by default)        // full reset: keep a copy of the checkpoint that survives a garage visit (setup change)
     public double OverlayScale = 1.0;      // 0.8 - 1.6
@@ -72,6 +73,7 @@ public sealed class ResetSettings
                 s.ThroughPits = (bool?)o["through_pits"] ?? true;
                 s.BasicRequireReleased = (bool?)o["basic_require_released"] ?? false;
                 s.LapFix = (bool?)o["lap_fix"] ?? true;
+                s.FastRestore = (bool?)o["fast_restore"] ?? false;
                 s.PitTest = (bool?)o["pit_test"] ?? false;
                 // v0.16.0: on by default - switched on once for settings written before (they always held "false")
                 s.ExactAfterPits = o["exact_after_pits_default_on"] is null || ((bool?)o["exact_after_pits"] ?? true);
@@ -105,7 +107,7 @@ public sealed class ResetSettings
             ["enabled"] = Enabled, ["lmu_folder"] = LmuFolder, ["save_key"] = SaveKey, ["restore_key"] = RestoreKey, ["sound"] = Sound,
             ["save_button"] = WriteButton(SaveButton), ["restore_button"] = WriteButton(RestoreButton),
             ["finish_m"] = FinishM, ["all_sessions"] = AllSessions, ["tray"] = TrayOnMinimize, ["basic_restore_speed"] = BasicRestoreSpeed, ["basic_car_state"] = BasicCarState,
-            ["through_pits"] = ThroughPits, ["basic_require_released"] = BasicRequireReleased, ["lap_fix"] = LapFix, ["pit_test"] = PitTest, ["exact_after_pits"] = ExactAfterPits, ["exact_after_pits_default_on"] = true,
+            ["through_pits"] = ThroughPits, ["basic_require_released"] = BasicRequireReleased, ["lap_fix"] = LapFix, ["pit_test"] = PitTest, ["fast_restore"] = FastRestore, ["exact_after_pits"] = ExactAfterPits, ["exact_after_pits_default_on"] = true,
             ["overlay"] = new JsonObject
             {
                 ["show"] = Overlay, ["auto_hide"] = OverlayAutoHide, ["lock"] = OverlayLock, ["hide_off_track"] = OverlayHideOffTrack,

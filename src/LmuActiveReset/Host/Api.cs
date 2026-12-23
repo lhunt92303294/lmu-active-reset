@@ -93,7 +93,7 @@ public sealed class Api
             case "launch/livery/name": return _launch.NameLivery(Req(b, "livery_id"), J.Str(J.Get(b, "name")));
             case "launch/livery/forget": return _launch.ForgetLivery(Req(b, "livery_id"));
             // ---------------------------------------------------------------- Active Reset
-            case "reset/state": return _reset.View();
+            case "reset/state": return _reset.View(J.Bool(J.Get(b, "log"), true));
             case "reset/enable": _reset.SetEnabled(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/folder": _reset.SetFolder(J.Str(J.Get(b, "path"))); return _reset.View();
             case "reset/detect": _reset.DetectFolder(); return _reset.View();
@@ -117,6 +117,7 @@ public sealed class Api
             case "reset/lap-fix": _reset.SetLapFix(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/pit-test": _reset.SetPitTest(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/exact-after-pits": _reset.SetExactAfterPits(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/fast-restore": _reset.SetFastRestore(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/through-pits": _reset.SetThroughPits(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/all-sessions": _reset.SetAllSessions(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/finish":

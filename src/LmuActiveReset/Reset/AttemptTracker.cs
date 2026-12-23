@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
+using LmuActiveReset.Logger;
 
 namespace LmuActiveReset.Reset;
 
@@ -11,12 +12,13 @@ namespace LmuActiveReset.Reset;
 /// A checkpoint is created when the listener reports a save; every save and every restore starts an attempt. An attempt
 /// is timed from that moment (the time stamp of the listener's status file, written right after the game acknowledged
 /// the save / restore) until the car has driven the "finish distance" past the checkpoint. The car's position along the
-/// lap (lapDistance) comes from LMU's local web interface; it changes a few times per second, so it is polled quickly
+/// lap (lapDistance) comes from LMU's shared memory (v0.22.8; before that from its local web interface, which made LMU
+/// write out the standings of every car about 30 times a second); it changes a few times per second, so it is read often
 /// and the finish crossing is interpolated between two positions. Restoring before the finish = "aborted".
 /// Read-only: this class only reads data, it never writes anything into the game.</summary>
 public sealed class AttemptTracker : IDisposable
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(600) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromMilliseconds(600) };
     private const string Standings = "http://127.0.0.1:6397/rest/watch/standings";
     private const string SessionInfo = "http://127.0.0.1:6397/rest/watch/sessionInfo";
     private const double MaxAttemptSeconds = 300;
@@ -157,22 +159,60 @@ public sealed class AttemptTracker : IDisposable
         {
             if (!_live)
             {
+                _shm?.Dispose();
+                _shm = null;
                 await Task.Delay(250).ConfigureAwait(false);
                 continue;
             }
             try
             {
-                await PollOnce().ConfigureAwait(false);
+                bool web = !PollMemory();
+                if (web) await PollOnce().ConfigureAwait(false);       // LMU's shared memory isn't there: its web interface
                 lock (_lock) _problem = null;
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or OperationCanceledException or FormatException
                                           or InvalidOperationException or System.Text.Json.JsonException)
             {
-                lock (_lock) _problem = "No position data from LMU's web interface (port 6397) - attempt times are not available.";
+                lock (_lock) _problem = "No position data from LMU - attempt times are not available.";
                 await Task.Delay(1000).ConfigureAwait(false);
             }
-            await Task.Delay(25).ConfigureAwait(false);
+            await Task.Delay(_shm != null ? 15 : 100).ConfigureAwait(false);
         }
+        _shm?.Dispose();
+        _shm = null;
+    }
+
+    private LmuSharedMemory? _shm;                 // only used by the loop
+    private readonly Frame _frame = new();
+    private DateTime _nextOpen = DateTime.MinValue;
+
+    /// <summary>v0.22.8: the car's lap distance and the lap length from LMU's shared memory. False when it can't be read there.</summary>
+    private bool PollMemory()
+    {
+        if (_shm == null)
+        {
+            if (DateTime.UtcNow < _nextOpen) return false;
+            _nextOpen = DateTime.UtcNow.AddSeconds(5);
+            _shm = LmuSharedMemory.TryOpen();
+            if (_shm == null) return false;
+        }
+        if (!_shm.Copy(_frame) || !_frame.HasVeh) return true;        // no new reading this time
+        double len = _frame.S(88), d = _frame.V(104);
+        if (len > 300 && len < 30000) TrackLength(len);
+        if (double.IsFinite(d) && Math.Abs(d) < 100000) Position(d);
+        return true;
+    }
+
+    private void TrackLength(double len)
+    {
+        lock (_lock)
+            if (_trackLen is not double old || Math.Abs(old - len) > 1)
+            {
+                _trackLen = len;
+                _maxSeen = 0;
+                _samples.Clear();
+                _lastD = double.NaN;
+            }
     }
 
     private async Task PollOnce()
@@ -188,14 +228,7 @@ public sealed class AttemptTracker : IDisposable
                 foreach (string k in new[] { "lapDistance", "trackLength", "lapDist" })
                     if (Num(info?[k]) is double len && len > 300 && len < 30000)
                     {
-                        lock (_lock)
-                            if (_trackLen is not double old || Math.Abs(old - len) > 1)
-                            {
-                                _trackLen = len;
-                                _maxSeen = 0;
-                                _samples.Clear();
-                                _lastD = double.NaN;
-                            }
+                        TrackLength(len);
                         break;
                     }
             }
@@ -207,6 +240,11 @@ public sealed class AttemptTracker : IDisposable
         foreach (var n in arr)
             if (n is JsonObject o && o["player"] is JsonValue pv && pv.TryGetValue(out bool isMe) && isMe) { me = o; break; }
         if (me == null || Num(me["lapDistance"]) is not double d) return;
+        Position(d);
+    }
+
+    private void Position(double d)
+    {
         var now = DateTime.UtcNow;
         lock (_lock)
         {
@@ -282,12 +320,13 @@ public sealed class AttemptTracker : IDisposable
     // ------------------------------------------------------------------ view / export
     private static long Ms(DateTime t) => (long)(t - DateTime.UnixEpoch).TotalMilliseconds;
 
-    public Dictionary<string, object?> View()
+    /// <param name="all">v0.22.8: false = only the newest checkpoint.</param>
+    public Dictionary<string, object?> View(bool all = true)
     {
         lock (_lock)
         {
             var now = DateTime.UtcNow;
-            var cps = _cps.AsEnumerable().Reverse().Select(cp =>
+            var cps = _cps.AsEnumerable().Reverse().Take(all ? int.MaxValue : 1).Select(cp =>
             {
                 double? best = cp.Best;
                 var done = cp.Attempts.Where(a => a.Time != null).Select(a => a.Time!.Value).ToList();

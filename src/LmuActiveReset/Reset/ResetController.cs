@@ -15,7 +15,7 @@ public sealed class ResetController : IDisposable
         "Easy Anti-Cheat detected. Save / Restore and their buttons are disabled. Close LMU, then use Open LMU without EAC " +
         "and start an offline session. The report tools keep working.";
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(800) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromMilliseconds(800) };
 
     private readonly object _lock = new();
     private readonly ResetSettings _settings;
@@ -41,8 +41,6 @@ public sealed class ResetController : IDisposable
 
     // Basic reset (Inactive Reset's engine) on LMU builds that Sector's module does not support
     private readonly BasicReset _basic = new();
-    private readonly LayoutProbe _layouts = new();
-    private readonly LaunchProbe _launchProbe = new();     // v0.20.5 (test): what LMU's menu offers a launcher (read-only)          // v0.20.4 (test): layouts of one venue (read-only)
     private SetupCheck? _setupCheck;                           // v0.20.4 (test): setup values after the pits (read-only)
     private SetupCheck Setup => _setupCheck ??= new SetupCheck(n => _basic.ReadPhysicsBlock(n));
     // v0.16.0: no restore of a car that lost a wheel or part, or with damage the restore can't undo
@@ -55,6 +53,10 @@ public sealed class ResetController : IDisposable
     /// <summary>v0.21.0: for the Launch page - LMU's menu interface and whether LMU runs.</summary>
     public InactiveReset.Core.LmuSessionClient LaunchMenu() => _basic.LaunchClient();
     public bool LmuRunning { get { lock (_lock) return _gameRunning; } }
+    /// <summary>v0.22.8: LMU runs with Easy Anti-Cheat (the reset can't work then).</summary>
+    public bool LmuWithEac { get { lock (_lock) return _gameRunning && _gameEac; } }
+    /// <summary>v0.22.8: why Open LMU failed, or null while it is still trying or when it worked.</summary>
+    public string? LaunchProblem { get { lock (_lock) return !_launching && !_gameRunning && _launchError.Length > 0 ? _launchError : null; } }
     public string? LmuFolder => _settings.LmuFolder;
     private string? _engine;                 // "sector", "basic" or null (no LMU yet)
     private int _enginePid;
@@ -329,6 +331,8 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"Engine: {_engine ?? "-"} (full reset = Sector on exe {ResetRuntime.SupportedExeSha256[..8]} or a ready build pack, other builds = Basic reset)   Basic speed/gear: {_settings.BasicRestoreSpeed}   Basic standard routes: {_basic.StandardRoutes}");
             sb.AppendLine($"Basic car state: {_settings.BasicCarState} - " + string.Join("; ", _basic.CarStatusView().Select(r => $"{r["label"]}: {r["status"]}")));
             sb.AppendLine($"Through the pits: {_settings.ThroughPits}   copy ready for this LMU: {_basic.ReadyFor(_enginePid)}   copy kept: {_pitCopy}   in use: {IsTrue(_state["pit_checkpoint"])}");
+            sb.AppendLine($"Fast restore: {_settings.FastRestore}   last restores (preparation + restore, ms): "
+                          + (_restoreTimes.Count == 0 ? "-" : string.Join(", ", _restoreTimes.Select(x => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{x.Prepare:0}+{x.Restore:0}{(x.Fast ? " fast" : "")}")))));
             var carry = SectorCarry.Read(_enginePid);
             sb.AppendLine("Damage check: " + (_damage.Current ?? "nothing blocks the restore"));
             sb.AppendLine($"Exact restore after the pits: {_settings.ExactAfterPits}   module: {(ResetRuntime.SelectedPack is { } sp ? $"Active Reset build ({sp.Id})" : "Sector's original")}   "
@@ -1114,11 +1118,18 @@ public sealed class ResetController : IDisposable
 
     private async Task WatchControl()
     {
+        int unknown = 0;
+        bool last = false;
         while (true)
         {
             bool running;
             lock (_lock) running = _gameRunning && !_gameEac && _engine != null;
-            bool control = running && await DrivingOnTrack(unknown: false);
+            // v0.22.8: one slow or missing answer of LMU doesn't count as "not driving" (it made the next restore wait for a
+            // countdown that wasn't there); three in a row do
+            bool? answer = running ? await Driving() : false;
+            unknown = answer == null ? unknown + 1 : 0;
+            bool control = answer ?? (last && unknown < 3);
+            last = control;
             bool sector, busy;
             lock (_lock)
             {
@@ -1127,14 +1138,12 @@ public sealed class ResetController : IDisposable
                 sector = _engine == "sector";
                 busy = _pitBusy;
             }
-            // v0.20.4 (test, read-only): the setup check's readings and the layout probe
+            // v0.20.4 (test, read-only): the setup check's readings
             try
             {
                 Setup.Tick(control && sector && !busy);
-                _layouts.Tick(control);
-                _launchProbe.Tick(running);
             }
-            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check / layout probe: " + e.Message); }
+            catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check: " + e.Message); }
             await Task.Delay(running ? 250 : 1000);
         }
     }
@@ -1161,19 +1170,22 @@ public sealed class ResetController : IDisposable
     }
 
     /// <summary>The player drives the car (LMU's local web interface); unknown counts as yes - the engine checks again.</summary>
-    private static async Task<bool> DrivingOnTrack(bool unknown = true)
+    private static async Task<bool> DrivingOnTrack(bool unknown = true) => await Driving() ?? unknown;
+
+    /// <summary>The player drives the car; null when LMU doesn't answer (in time).</summary>
+    private static async Task<bool?> Driving()
     {
         try
         {
             using var cts = new CancellationTokenSource(800);
             string body = await Http.GetStringAsync("http://127.0.0.1:6397/rest/sessions/GetGameState", cts.Token);
-            if (JsonNode.Parse(body) is not JsonObject o) return true;
+            if (JsonNode.Parse(body) is not JsonObject o) return null;
             bool control = o["inControlOfVehicle"] is JsonValue c && c.TryGetValue(out bool cv) && cv;
             bool monitor = o["inMonitor"] is JsonValue m && m.TryGetValue(out bool mv) && mv;
             return control && !monitor;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or OperationCanceledException or System.Text.Json.JsonException
-                                      or InvalidOperationException) { return unknown; }
+                                      or InvalidOperationException) { return null; }
     }
 
     private string ReleasedHint(string text)
@@ -1212,6 +1224,24 @@ public sealed class ResetController : IDisposable
         Note(on ? "Exact restore after the pits (test) on: the reset reconnects with the Active Reset module. Save a new checkpoint."
                 : "Exact restore after the pits off: the reset reconnects with Sector's original module. Save a new checkpoint.", "info");
         if (restart) StopListener("Reconnecting with the other reset module…");
+    }
+
+    /// <summary>v0.22.8 (test): the fast mode of the exact restore. The module is told when it is loaded, so the listener
+    /// reconnects and the current checkpoint ends.</summary>
+    public void SetFastRestore(bool on)
+    {
+        bool restart;
+        lock (_lock)
+        {
+            if (_settings.FastRestore == on) return;
+            _settings.FastRestore = on;
+            SaveSettings();
+            restart = _child != null;
+            _blockedIdentity = null;
+            _nextDiscovery = DateTime.MinValue;
+        }
+        Note((on ? "Fast restore (test) on." : "Fast restore off.") + (restart ? " The reset reconnects - save a new checkpoint." : ""), "info");
+        if (restart) StopListener("Reconnecting with the fast restore " + (on ? "on…" : "off…"));
     }
 
     /// <summary>After a restore, put LMU's lap count back to the checkpoint's lap.</summary>
@@ -1322,6 +1352,12 @@ public sealed class ResetController : IDisposable
         if (engine is not ("basic" or "sector")) return Fail("Start LMU and drive on track first.");
         if (engine == "basic" && Str(_state["phase"]) != "active") return Fail("Drive in offline Practice first.");
         if (_basic.Busy) return Fail("A reset is already in progress.");
+        // v0.22.8: what refuses the restore is checked before the saved checkpoint replaces the current one
+        if (engine == "sector")
+        {
+            if (!await DrivingOnTrack()) return Rejected("Drive out of the garage first - then load the saved checkpoint again.", sound);
+            if (_damage.Check(exact: true, undamaged: true) is { } damaged) return Rejected(damaged, sound);
+        }
         var r = _basic.UseSaved(id);
         if (!r.Ok) return Rejected(r.Message, sound);
         _attempts.Saved(DateTime.UtcNow, r.SpeedKmh);
@@ -1406,14 +1442,21 @@ public sealed class ResetController : IDisposable
         psi.Environment["PYTHONUTF8"] = "1";
         psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         psi.Environment["AR_RESET_ALL_SESSIONS"] = _settings.AllSessions ? "1" : "0";     // read by sector\ar_sessions.py
+        psi.Environment["AR_FAST_RESTORE"] = _settings.FastRestore ? "1" : "0";            // v0.22.8, read by sector\ar_fast.py
         psi.Environment["AR_PIT_FLAG"] = Path.Combine(session, "ar-pit-restore");           // read by sector\ar_pit.py
         psi.Environment["AR_CARRY_FLAG"] = Path.Combine(session, "ar-carry-restore");       // v0.14.0, read by sector\ar_pit.py
         psi.Environment["AR_DAMAGE_FLAG"] = DamageGuard.FlagPath(session);                  // v0.16.0, read by sector\ar_pit.py
 
         var log = new StreamWriter(Path.Combine(logs, $"gui-{Path.GetFileName(session)}.log"), true) { AutoFlush = true };
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        p.OutputDataReceived += (_, e) => { if (e.Data != null) lock (log) log.WriteLine(e.Data); };
-        p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (log) log.WriteLine("ERR " + e.Data); };
+        // v0.22.8: the last lines can still arrive after the listener ended and its log was closed
+        void Line(string text)
+        {
+            try { lock (log) log.WriteLine(text); }
+            catch (Exception e) when (e is ObjectDisposedException or IOException) { }
+        }
+        p.OutputDataReceived += (_, e) => { if (e.Data != null) Line(e.Data); };
+        p.ErrorDataReceived += (_, e) => { if (e.Data != null) Line("ERR " + e.Data); };
         p.Exited += (_, _) => OnExited(p);
         lock (_lock)
         {
@@ -1457,8 +1500,10 @@ public sealed class ResetController : IDisposable
         {
             _child = null;
             wasError = Str(_state["phase"]) == "error";
-            try { _log?.Dispose(); } catch { /* ignore */ }
+            var log = _log;
             _log = null;
+            if (log != null)
+                try { lock (log) log.Dispose(); } catch { /* ignore */ }
         }
         if (_stopping || code == 0)
             Publish(new JsonObject { ["phase"] = wasError ? "error" : "stopped", ["checkpoint"] = false,
@@ -1532,12 +1577,10 @@ public sealed class ResetController : IDisposable
             _basic.LapEvent("save (exact restore)");
             _basic.MarkLap();
             PitSectorSaved();
-            int savePid;
-            lock (_lock) savePid = _enginePid;
-            _ = Task.Run(async () =>
+            _ = Task.Run(() =>
             {
-                try { Setup.Saved(); await _layouts.Saved(savePid); }
-                catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check / layout probe: " + e.Message); }
+                try { Setup.Saved(); }
+                catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Setup check: " + e.Message); }
             });
         }
         else if (fresh && ev == "restore")
@@ -1546,6 +1589,7 @@ public sealed class ResetController : IDisposable
             Flash("restore");
             _basic.LapEvent("restore done (exact restore)");
             _basic.FixLapsAfterExact();
+            NoteTiming();
         }
         else if (fresh && ev != null && (ev.Contains("reject", StringComparison.OrdinalIgnoreCase) || ev.Contains("refus", StringComparison.OrdinalIgnoreCase)))
         {
@@ -1588,6 +1632,22 @@ public sealed class ResetController : IDisposable
     }
 
     private long _missedNoted = -1;
+    private readonly List<(bool Fast, double Prepare, double Restore)> _restoreTimes = new();   // the last 20, for the Copy log
+
+    /// <summary>v0.22.8: how long the restore held LMU's physics (app log and Copy log).</summary>
+    private void NoteTiming()
+    {
+        int pid;
+        lock (_lock) pid = _enginePid;
+        if (SectorTiming.Read(pid) is not { RestoreMs: > 0 } t) return;
+        lock (_lock)
+        {
+            _restoreTimes.Add((t.Fast, t.PrepareMs, t.RestoreMs));
+            if (_restoreTimes.Count > 20) _restoreTimes.RemoveAt(0);
+        }
+        static string F(double ms) => ms.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        AppInfo.Log($"Exact restore: LMU's physics stood still for {F(t.RestoreMs)} ms (writing {F(t.RestoreWriteMs)} ms, {t.Fields} values), the preparation before it {F(t.PrepareMs)} ms; last save {F(t.SaveMs)} ms; fast restore {(t.Fast ? "on" : "off")}.");
+    }
 
     private static Dictionary<string, object?> Fail(string msg) => new() { ["ok"] = false, ["error"] = msg };
 
@@ -2079,7 +2139,8 @@ public sealed class ResetController : IDisposable
         AppInfo.OpenPath(dir);
     }
 
-    public Dictionary<string, object?> View()
+    /// <param name="log">v0.22.8: false = only the newest checkpoint of the practice log (all other pages show no more).</param>
+    public Dictionary<string, object?> View(bool log = true)
     {
         lock (_lock)
         {
@@ -2103,7 +2164,8 @@ public sealed class ResetController : IDisposable
                     ["save_key"] = _settings.SaveKey, ["restore_key"] = _settings.RestoreKey, ["sound"] = _settings.Sound,
                     ["custom_sounds"] = Sounds.View(), ["sound_volume"] = Sounds.Volumes(),
                     ["basic_restore_speed"] = _settings.BasicRestoreSpeed, ["basic_car_state"] = _settings.BasicCarState,
-                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["exact_after_pits"] = _settings.ExactAfterPits, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
+                    ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["fast_restore"] = _settings.FastRestore,
+                    ["fast_restore_module"] = _engine != "sector" ? null : ResetRuntime.SelectedPack is not null, ["exact_after_pits"] = _settings.ExactAfterPits, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
                     ["overlay"] = new Dictionary<string, object?>
                     {
                         ["show"] = _settings.Overlay, ["auto_hide"] = _settings.OverlayAutoHide, ["lock"] = _settings.OverlayLock,
@@ -2115,7 +2177,7 @@ public sealed class ResetController : IDisposable
                     ["save_button"] = ResetSettings.ButtonJson(_settings.SaveButton),
                     ["restore_button"] = ResetSettings.ButtonJson(_settings.RestoreButton),
                 },
-                ["attempts"] = _attempts.View(),
+                ["attempts"] = _attempts.View(log),
                 ["capture"] = _wheel.CaptureAction, ["capture_note"] = _lastCaptureNote,
                 ["devices"] = _wheel.DeviceNames(),
                 ["devices_problem"] = _wheel.Problem,

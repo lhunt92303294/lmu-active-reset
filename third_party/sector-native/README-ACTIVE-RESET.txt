@@ -103,3 +103,9 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   their code; 0 struct fields disagree. No bodywork port.
   v0.19.13: vehicle_checkpoint.cpp - vehicle_checkpoint_validate tags which part of the basic shape check refused a
   checkpoint (931 failure latch, 932 geometry, 933 mechanical, 934 memory, 935 native cache, 936 counts / topology).
+  v0.22.8: fast restore (off by default; the listener sets ipc.reserved = 0xFA57 before loading the module).
+  native_lock_witness.cpp reads a lock's owner straight from memory instead of through ReadProcessMemory;
+  physical_reset_host.cpp follows the car's root pointers at every stage and every 64 ownership checks instead of at
+  every one (87 Windows calls per restored value became 5) and leaves out the development trace; the adapter's stages
+  force a complete check (stage_owner). The transaction itself (compare, write, read back, roll back) is unchanged.
+  reset_timing.h: how long the last save, preparation and restore held LMU's physics, for the app's Copy log.

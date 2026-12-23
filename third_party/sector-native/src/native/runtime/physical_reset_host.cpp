@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <new>
+#include "reset_timing.h"
 #include <cstdio>
 
 static ResetHostIPC *ipc;
@@ -58,6 +59,18 @@ static void(WINAPI *collision_spatial_refresh)(void *);
 static void(WINAPI *collision_remove_pairs)(void *, void *);
 #endif
 static VehicleContactSample samples[4];
+// Active Reset (v0.22.8), fast restore: chosen by the listener before this module is loaded (ipc->reserved). A restore
+// checks some hundred thousand times that this thread still holds LMU's locks and that the car is the same. The locks
+// are held from before the first check until after the last write, so in fast mode the lock checks read the lock
+// directly (still every time), and the car's root pointers are followed again at every stage and every 64 checks
+// instead of every time. Every value is compared before, written, read back and rolled back exactly as before.
+constexpr LONG FAST_RESTORE = 0xFA57;
+constexpr unsigned ROOT_CHECK_EVERY = 64;
+static bool fast_restore;
+static unsigned roots_skip; // physics thread only, while it holds the locks
+static reset_timing::Section *timing;
+static int64_t timing_start, timing_written;
+static uint64_t timing_action;
 static ResetTrace *trace;
 static unsigned trace_steps;
 static uint64_t trace_request;
@@ -100,6 +113,36 @@ static bool roots_match() {
     return true;
 #endif
 }
+static bool roots_current() {
+    if (fast_restore && roots_skip) {
+        --roots_skip;
+        return true;
+    }
+    const bool same = roots_match();
+    roots_skip = same ? ROOT_CHECK_EVERY - 1 : 0;
+    return same;
+}
+static void roots_check_next(void *) {
+    roots_skip = 0; // the next ownership check follows the car's pointers again
+}
+static void timing_done() {
+    if (!timing || !timing_action)
+        return;
+    const auto end = reset_timing::now();
+    const double total = reset_timing::ms(timing_start, end);
+    InterlockedIncrement64(&timing->sequence);
+    if (timing_action == HOST_SAVE)
+        timing->save_ms = total;
+    else if (timing_action == HOST_PREPARE)
+        timing->prepare_ms = total;
+    else {
+        timing->restore_ms = total;
+        timing->restore_write_ms = timing_written ? reset_timing::ms(timing_start, timing_written) : total;
+        timing->restore_fields = runtime->plan.count;
+    }
+    InterlockedIncrement64(&timing->sequence);
+    timing_action = 0;
+}
 static bool trace_read_body(uintptr_t body, double *out) {
     const unsigned offsets[]{0x40, 0x28, 0x90, 0x110};
     const unsigned counts[]{3, 3, 9, 3};
@@ -116,7 +159,8 @@ static bool trace_read_body(uintptr_t body, double *out) {
     return true;
 }
 static void trace_sample(uint64_t phase) {
-    if (!trace || GetCurrentThreadId() != physics_thread ||
+    // Active Reset: the fast restore leaves out the development trace (thousands of reads per physics step)
+    if (fast_restore || !trace || GetCurrentThreadId() != physics_thread ||
         !native_lock_witness(worker_lock).held_by_caller || !roots_match())
         return;
 #if LMU_RESET_HOST_REVISION < 14
@@ -221,7 +265,7 @@ static bool read_vehicle(uintptr_t module, uintptr_t physics, uint64_t epoch, do
 static int pinned(void *, const VehicleRestoreContext *c) {
     return scope_active && c && c->epoch == 1 && c->physics == physics_root &&
            GetCurrentThreadId() == physics_thread && native_lifetime_valid(&native_pin) &&
-           native_lifecycle_valid(&epoch_pin) && roots_match();
+           native_lifecycle_valid(&epoch_pin) && roots_current();
 }
 #if LMU_RESET_HOST_REVISION >= 15
 static bool writable(uintptr_t address, size_t size) {
@@ -232,6 +276,7 @@ static bool writable(uintptr_t address, size_t size) {
            address + size <= reinterpret_cast<uintptr_t>(page.BaseAddress) + page.RegionSize;
 }
 static int rebuild_collision(void *, uintptr_t vehicle) {
+    roots_check_next(nullptr);
     if (vehicle != owner_root + 8 || !pinned(nullptr, &context) ||
         !writable(vehicle + LMU_VEH_ROAD, sizeof(uintptr_t)) || !writable(vehicle + LMU_VEH_OVERLAP, 1))
         return 0;
@@ -288,6 +333,7 @@ static void WINAPI resume_outer(uint64_t input) {
     if (scope_active && report.action == HOST_RESTORE) {
         trace_steps = 20;
         trace_sample(3); // Typed restore and contact rebuild completed, before native update.
+        timing_written = reset_timing::now();
     }
     if (scope_active && report.action == HOST_RESTORE && runtime->report.result == FLOW_OK &&
         runtime->report.forward.attempted) {
@@ -312,6 +358,8 @@ static void WINAPI resume_outer(uint64_t input) {
     if (scope_active && diagnostic_bindings.address[0])
         field(diagnostic_bindings.address[0] + 0x40, report.after_position);
     // The native update must not inherit additional locks acquired for reset.
+    if (scope_active)
+        timing_done();
     release_scope();
     if (!fatal)
         forward_outer(input);
@@ -452,6 +500,10 @@ static void WINAPI boundary(uint64_t input) {
         acquired = native_handoff_try_pin(handoff, &native_pin);
     if (acquired) {
         ++pins;
+        roots_check_next(nullptr);
+        timing_action = action;
+        timing_written = 0;
+        timing_start = reset_timing::now();
         if (!native_lifecycle_try_pin(&lifecycle, 1, &epoch_pin)) {
             native_lifetime_release(&native_pin);
             report.action = action;
@@ -551,6 +603,7 @@ static void WINAPI boundary(uint64_t input) {
                         report.contact_calls = contact_report.refresh_calls;
                         if (runtime->control.quarantined || runtime->flow.quarantined)
                             InterlockedExchange(&fatal, 1);
+                        timing_done();
                         release_scope();
                         last_id = id;
                         publish(id);
@@ -560,6 +613,7 @@ static void WINAPI boundary(uint64_t input) {
                     }
                 }
             }
+            timing_done();
             release_scope();
             last_id = id;
             publish(id);
@@ -597,6 +651,9 @@ static DWORD WINAPI worker(void *) {
     if (!ipc || ipc->magic != RESET_HOST_MAGIC || ipc->version != 1 ||
         ipc->pid != GetCurrentProcessId())
         return 0;
+    fast_restore = InterlockedCompareExchange(&ipc->reserved, 0, FAST_RESTORE) == FAST_RESTORE;
+    native_lock_witness_direct(fast_restore);
+    timing = reset_timing::open_section(fast_restore);
     ipc->status = 1;
     wchar_t trace_name[520];
     swprintf(trace_name, 520, L"%ls_trace", name);
@@ -773,6 +830,7 @@ static DWORD WINAPI worker(void *) {
 #if LMU_RESET_HOST_REVISION >= 15
     host.collision_vehicle = owner_root + 8;
     host.rebuild_collision = rebuild_collision;
+    host.check_next = roots_check_next;
 #endif
 #if LMU_RESET_HOST_REVISION >= 21 && !LMU_NO_BODYWORK /* Active Reset: no bodywork on builds without a port */
     host.graphics = owner_root + 0x38;

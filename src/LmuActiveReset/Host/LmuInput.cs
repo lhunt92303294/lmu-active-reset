@@ -69,8 +69,8 @@ internal static class LmuInput
         return start;
     }
 
-    /// <summary>Presses Shift in LMU's window. False when LMU's window was not found.</summary>
-    public static bool PressShift()
+    /// <summary>Presses Shift in LMU's window: posted to it, and with <paramref name="type"/> also typed when it is in front. False when LMU's window was not found.</summary>
+    public static bool PressShift(bool type = true)
     {
         IntPtr window = IntPtr.Zero;
         foreach (var p in Process.GetProcessesByName("Le Mans Ultimate"))
@@ -83,7 +83,7 @@ internal static class LmuInput
         PostMessage(window, WmKeyDown, VkShift, (IntPtr)0x002A0001);
         Thread.Sleep(40);
         PostMessage(window, WmKeyUp, VkShift, unchecked((IntPtr)0xC02A0001));
-        if (GetForegroundWindow() == window)
+        if (type && GetForegroundWindow() == window)
         {
             keybd_event(VkShift, ScanShift, 0, UIntPtr.Zero);
             Thread.Sleep(40);

@@ -29,6 +29,8 @@ public sealed class Updater
     private DateTime _checkedAt;
     private Task? _check;
     private string _failStatus = "available";   // the status a failed install returns to
+    private (string? Version, long Size)? _failOffer;   // v0.22.8: the offered update, put back when installing another version failed
+    private DateTime _retryAt = DateTime.MinValue;      // v0.22.8: after a failed check (no connection yet): again in 30 minutes
 
     /// <summary>v0.18.0: one release on GitHub, for the Updates page (version history, going back to any version).</summary>
     private sealed record Release(string Version, bool Pre, string Date, string Notes, string Page, string? Asset, long Size, string? Sha);
@@ -61,7 +63,7 @@ public sealed class Updater
         lock (_lock)
         {
             if (_status is "downloading" or "starting" or "checking") return;
-            if (!force && DateTime.UtcNow - _checkedAt < Every) return;
+            if (!force && DateTime.UtcNow < (_status == "error" ? _retryAt : _checkedAt == default ? DateTime.MinValue : _checkedAt + Every)) return;
             _status = "checking";
             _check = Task.Run(CheckAsync);
         }
@@ -95,7 +97,7 @@ public sealed class Updater
         }
         catch (Exception e)
         {
-            lock (_lock) { _checkedAt = DateTime.UtcNow; _status = "error"; _error = "Could not check for updates: " + e.Message; }
+            lock (_lock) { _checkedAt = DateTime.UtcNow; _retryAt = _checkedAt.AddMinutes(25); _status = "error"; _error = "Could not check for updates: " + e.Message; }
         }
     }
 
@@ -111,6 +113,7 @@ public sealed class Updater
             (url, size, sha) = (_asset, _size, _sha256);
             _status = "downloading";
             _failStatus = "available";
+            _failOffer = null;
             _done = 0;
             _error = "";
         }
@@ -145,7 +148,9 @@ public sealed class Updater
         lock (_lock)
         {
             if (_status is "downloading" or "starting") throw new UserError("A version is already being installed.");
+            if (_status is "checking") throw new UserError("Checking for updates - try again in a moment.");
             _failStatus = _status is "available" ? "available" : "current";
+            _failOffer = (_version, _size);
             _status = "downloading";
             _version = r.Version;
             _size = r.Size;
@@ -225,7 +230,7 @@ public sealed class Updater
             catch (Exception e)
             {
                 AppInfo.Log("Update: " + e);
-                lock (_lock) { _status = _failStatus; _error = "The installation failed: " + e.Message; }
+                lock (_lock) { if (_failOffer is { } offer) (_version, _size) = offer; _failOffer = null; _status = _failStatus; _error = "The installation failed: " + e.Message; }
             }
         });
     }

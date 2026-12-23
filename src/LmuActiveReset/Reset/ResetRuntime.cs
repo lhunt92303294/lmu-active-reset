@@ -201,8 +201,67 @@ public static class ResetRuntime
                 Directory.Move(staging, root);
             }
             _workspace = root;
+            try { Directory.SetLastWriteTimeUtc(root, DateTime.UtcNow); }        // last used (CleanUp keeps the newest)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (!_cleaned)
+            {
+                _cleaned = true;
+                _ = Task.Run(() => CleanUp(root));
+            }
             return root;
         }
+    }
+
+    private static bool _cleaned;
+    private const int KeepCopies = 3;
+
+    /// <summary>v0.22.8: removes what earlier versions left behind: runtime copies (about 25 MB each; the copy in use and
+    /// the last two used before it stay), and in the copy in use the listener's session folders, logs and module copies
+    /// older than two weeks. A module that LMU still has loaded can't be renamed or deleted, so it is left alone.</summary>
+    private static void CleanUp(string root)
+    {
+        static void Try(Action a) { try { a(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        int copies = 0;
+        Try(() =>
+        {
+            var parent = new DirectoryInfo(Path.GetDirectoryName(root)!);
+            foreach (var d in parent.GetDirectories("*.old"))
+                Try(() => d.Delete(true));
+            var old = parent.GetDirectories("sector-1.0.0-*").Where(d => !d.Name.EndsWith(".tmp", StringComparison.Ordinal) && !d.Name.EndsWith(".old", StringComparison.Ordinal)
+                                                                        && !string.Equals(d.FullName, root, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(d => d.LastWriteTimeUtc).Skip(KeepCopies - 1).ToList();
+            foreach (var d in old)
+                Try(() =>
+                {
+                    string gone = d.FullName + ".old";
+                    Directory.Move(d.FullName, gone);        // fails as a whole while something in it is in use
+                    copies++;
+                    Directory.Delete(gone, true);
+                });
+        });
+        var before = DateTime.UtcNow.AddDays(-14);
+        Try(() =>
+        {
+            string gui = Path.Combine(root, "work", "gui");
+            if (Directory.Exists(gui))
+                foreach (var d in new DirectoryInfo(gui).GetDirectories().Where(d => d.LastWriteTimeUtc < before)) Try(() => d.Delete(true));
+        });
+        Try(() =>
+        {
+            string logs = Path.Combine(root, "logs");
+            if (Directory.Exists(logs))
+                foreach (var f in new DirectoryInfo(logs).GetFiles().Where(f => f.LastWriteTimeUtc < before)) Try(f.Delete);
+        });
+        Try(() =>
+        {
+            // the listener loads its own copy of the module each time it connects (name + 32 hex digits)
+            foreach (var f in new DirectoryInfo(Path.Combine(root, "bin")).GetFiles("lmu-physical-reset-*.dll")
+                         .Where(f => f.LastWriteTimeUtc < before && System.Text.RegularExpressions.Regex.IsMatch(f.Name, "-[0-9a-f]{32}\\.dll$"))) Try(f.Delete);
+        });
+        if (copies > 0) AppInfo.Log($"Removed {copies} old copies of the reset runtime.");
+        // folders of two finished tests (v0.20.4, v0.20.5)
+        foreach (string dir in new[] { "layouts", "launcher-probe" })
+            Try(() => { string d = Path.Combine(BasicReset.Root, "car-state", dir); if (Directory.Exists(d)) Directory.Delete(d, true); });
     }
 
     private static void CopyDir(string from, string to)

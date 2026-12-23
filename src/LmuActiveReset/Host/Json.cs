@@ -60,20 +60,44 @@ public static class J
 
     public static JsonNode? Get(JsonObject o, string key) => o.TryGetPropertyValue(key, out var v) ? v : null;
 
-    public static JsonObject LoadFile(string path)
+    private static readonly object FileLock = new();
+
+    public static JsonObject LoadFile(string path) => TryLoadFile(path) ?? new JsonObject();
+
+    /// <summary>v0.22.8: like LoadFile, but null when the file is there and can't be read right now (another program has
+    /// it open) - so nothing writes a nearly empty file over it.</summary>
+    public static JsonObject? TryLoadFile(string path)
     {
-        try
+        lock (FileLock)
         {
-            if (File.Exists(path)) return JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new JsonObject();
+            for (int i = 0; ; i++)
+                try
+                {
+                    return File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new JsonObject() : new JsonObject();
+                }
+                catch (JsonException) { return new JsonObject(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (i == 3) return null;
+                    Thread.Sleep(30);
+                }
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
-        return new JsonObject();
     }
 
     public static void SaveFile(string path, JsonObject o)
     {
-        try { File.WriteAllText(path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true })); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        // v0.22.8: written next to the file and then moved over it, so a crash never leaves half a file
+        lock (FileLock)
+        {
+            string text = o.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            for (int i = 0; ; i++)
+                try { LmuActiveReset.Reset.ResetSettings.WriteAtomic(path, text); return; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (i == 3) { AppInfo.Log("Not saved: " + Path.GetFileName(path) + ": " + e.Message); return; }
+                    Thread.Sleep(30);
+                }
+        }
     }
 
     /// <summary>Plain object (dictionary / list / string / number) -> JsonNode, for storing in the config file.</summary>

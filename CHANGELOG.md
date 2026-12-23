@@ -2,6 +2,31 @@
 
 Newest first.
 
+## v0.22.8
+
+- **New: Fast restore (test), off by default.** Restore → Options. The exact restore stops LMU's physics for about half
+  a second, mostly for checks that are repeated for every single value. With Fast restore on, the same values are
+  compared, written and read back, but with far fewer repeated checks, so the stop should be much shorter; the app also
+  reacts to the save and restore keys sooner. Off, the restore works exactly as before. Switching it reconnects the
+  reset and drops the current checkpoint.
+- **Copy log: how long each restore took,** with Fast restore on or off.
+- **Clicks no longer get lost while you drive,** and the Activity list and the car and livery lists on the Launch page
+  no longer jump back to the top.
+- **Launch: your last change can't be undone by a late answer from LMU.** Loading a preset now also shows its track and
+  class in the lists.
+- **Launch: says right away why LMU didn't start** (for example Steam not logged in), and stops when LMU runs with Easy
+  Anti-Cheat.
+- **Launch: no more Sticky Keys question from Windows** while the app gets past LMU's intro.
+- **Saved checkpoints: a refused one no longer replaces your current checkpoint** (in the garage, or with a damaged car).
+- **Restore after the pits: no more extra wait** after one slow answer from LMU.
+- **Telemetry logger: closing the app right after leaving the car no longer loses the log.**
+- **Less load on LMU while driving:** the attempt timer reads the car's position from LMU's shared memory instead of
+  asking for the standings of all cars about 30 times a second.
+- **Cleans up after itself:** old copies of the reset files (about 25 MB for most updates), old reset logs and the data of
+  two finished tests are removed; the error log no longer grows without end.
+- Fixed: a possible crash when the reset disconnects, remembered liveries that could get lost, and the update button after
+  installing another version failed. Without a connection at the start, the app looks for updates again after half an hour.
+
 ## v0.22.7
 
 - **Launch: team liveries no longer distorted.** The app now sends a team livery's own id as its paint, as LMU's own

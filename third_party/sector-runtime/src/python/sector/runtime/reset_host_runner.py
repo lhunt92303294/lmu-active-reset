@@ -238,6 +238,9 @@ def run(args):
     from sector.desktop.reset_desktop_session import DesktopSession
     from sector.desktop.reset_feedback import Feedback, report_feedback
 
+    from sector import ar_fast  # Active Reset: the fast restore (off by default)
+
+    fast = ar_fast.enabled()
     desktop = getattr(args, "desktop", None) or DesktopSession(None)
     expected_fields = expected_restore_fields(args.revision)
     hotkeys = HotkeyCommands(expected_fields) if getattr(args, "hotkeys", False) else None
@@ -372,6 +375,8 @@ def run(args):
         ipc.magic, ipc.version, ipc.pid = MAGIC + args.revision - 1, 1, args.pid
         ipc.owner_thread = args.owner_thread
         ipc.heartbeat_ms = KERNEL.GetTickCount64()
+        if fast:
+            ipc.reserved = ar_fast.REQUEST
         load_observer(handle, args.pid, dll, ipc)
         for _ in range(100):
             if ipc.status >= 2:
@@ -380,6 +385,12 @@ def run(args):
             time.sleep(0.05)
         if ipc.status != 2:
             raise RuntimeError(f"Host refused: {ipc.status}/{ipc.error}")
+        if fast:
+            # Active Reset: the app's module took the request over (cleared it); Sector's original module doesn't know it
+            module_fast = ipc.reserved != ar_fast.REQUEST
+            if not module_fast:
+                ipc.reserved = 0
+            print(f"Fast restore: on (module {'fast' if module_fast else 'standard'}).", flush=True)
         if args.revision >= 10:
             from sector.runtime.physical_trace import TraceReader
 
@@ -415,12 +426,21 @@ def run(args):
         host_session = None  # Active Reset: a checkpoint never carries over into another session
         last_completed = sent_id = 0
         prepared_at = 0.0
+        early_keys = None
+
+        def key_pressed():
+            if not hotkeys or not hotkeys.armed or hotkeys.pending:
+                return None
+            keys = keyboard.read()
+            return keys if keys[0] and not keys[3] and (keys[1] or keys[2]) else None
+
         with (
             native_path.open() as incoming,
             Path(str(prefix) + ".reports.jsonl").open("w") as output,
         ):
             while not closing and ipc.status == 2 and native.poll() is None:
                 started = KERNEL.GetTickCount64()
+                keys_now, early_keys = early_keys, None  # only for this round: never a late key press
                 if physical_trace:
                     physical_trace.drain()
                 if process_exit_code(handle) is not None:
@@ -528,7 +548,7 @@ def run(args):
                             keyboard.restore_vk = virtual_key(restore_key)
                             args.save_key, args.restore_key = save_key, restore_key
                             desktop.publish(save_key=save_key, restore_key=restore_key)
-                    focused, save, restore, modifiers = keyboard.read()
+                    focused, save, restore, modifiers = keys_now or keyboard.read()
                     desktop.publish(
                         phase="active" if ipc.allow else "paused",
                         readiness="Connected to LMU" if ipc.allow else "Waiting for driving",
@@ -589,7 +609,15 @@ def run(args):
                     ipc.request_id = request_id  # Publish last.
                     sent_id = request_id
                     desktop.command(action, request_id=sent_id)
-                time.sleep(0.05)
+                if fast:
+                    early_keys = ar_fast.wait_round(
+                        0.05,
+                        lambda: ipc.completed_id > last_completed and not ipc.report_sequence & 1,
+                        key_pressed,
+                        desktop.requested,
+                    )
+                else:
+                    time.sleep(0.05)
     except KeyboardInterrupt:
         outcome = "user_stopped"
         print("Stopping; restoring original hooks.", flush=True)

@@ -293,9 +293,11 @@ public static class Sounds
             {
                 if (!File.Exists(target)) continue;
                 var fi = new FileInfo(target);
-                byte[] want = Current(n);
+                // v0.22.8: nothing changed since the last write: the sound isn't read and scaled again (this runs every second;
+                // a changed sound or volume clears LastSync, see Invalidate)
                 lock (Lock)
-                    if (LastSync.TryGetValue(target, out var t) && fi.LastWriteTimeUtc == t && fi.Length == want.Length) continue;
+                    if (LastSync.TryGetValue(target, out var t) && fi.LastWriteTimeUtc == t) continue;
+                byte[] want = Current(n);
                 string tmp = target + ".ar.tmp";
                 File.WriteAllBytes(tmp, want);
                 File.Move(tmp, target, true);

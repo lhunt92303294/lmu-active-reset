@@ -50,6 +50,7 @@ public sealed class LaunchService
     public LaunchService(ResetController reset) => _reset = reset;
 
     private const int CatalogFormat = 3;
+    private const string EacText = "LMU is running with Easy Anti-Cheat, so Active Reset can't work in it. Close LMU, then press Start session again (the app starts it without Easy Anti-Cheat).";
     private const double IntroKeySeconds = 19, IntroLoadSeconds = 26;   // after LMU's menu screen starts (its intro: 5 + 5 + 12.75 s)
     private static string CatalogFile => Path.Combine(AppInfo.ConfigDir, "launch-catalog.json");
     private static string NamesFile => Path.Combine(AppInfo.ConfigDir, "team-liveries.json");
@@ -174,15 +175,17 @@ public sealed class LaunchService
     private void LearnTeam(LmuSessionClient menu)
     {
         lock (_lock) { if (DateTime.UtcNow - _paintTry < TimeSpan.FromSeconds(20)) return; _paintTry = DateTime.UtcNow; }
-        var known = J.LoadFile(KnownFile);
-        if (known.Count == 0) return;
+        if (J.LoadFile(KnownFile).Count == 0) return;
         var preset = menu.RequestPresetAsync().GetAwaiter().GetResult();
         var cl = At(At(preset, "Player"), "CUSTOMLIVERY") as JsonObject;
         string paint = cl == null ? "" : S(cl, "paintBlobID"), team = cl == null ? "" : S(cl, "teamName").Trim();
-        if (paint.Length == 0 || team.Length is 0 or > 80 || known[paint] is not JsonObject k || S(k, "team") == team) return;
-        k["team"] = team;
-        J.SaveFile(KnownFile, known);
-        AppInfo.Log($"Launch: team livery {paint} (#{S(k, "number")}) is from team {team}.");
+        lock (_lock)
+        {
+            if (paint.Length == 0 || team.Length is 0 or > 80 || J.TryLoadFile(KnownFile) is not { } known || known[paint] is not JsonObject k || S(k, "team") == team) return;
+            k["team"] = team;
+            J.SaveFile(KnownFile, known);
+            AppInfo.Log($"Launch: team livery {paint} (#{S(k, "number")}) is from team {team}.");
+        }
     }
 
     /// <summary>The paint LMU's car picker sends for a team livery (paintBlobID = the livery id, team name, number), or null
@@ -317,6 +320,7 @@ public sealed class LaunchService
                 json = sr.ReadToEnd();
             var store = JsonNode.Parse(json) as JsonObject;
             var names = J.LoadFile(NamesFile);
+            JsonObject? known = null;
             var seenNow = new List<string>();
             foreach (var (suffix, source) in LiveryKeys)
             {
@@ -342,11 +346,13 @@ public sealed class LaunchService
                     ["replaced"] = _plainPick != null && string.Equals(_plainPick, vehicle, StringComparison.OrdinalIgnoreCase),
                 });
                 Remember(livery, vehicle, number);
+                known = null;
                 ((JsonObject)list[^1]!)["pickable"] = true;
-                ((JsonObject)list[^1]!)["team"] = OwnTeam(J.LoadFile(KnownFile), livery);
+                ((JsonObject)list[^1]!)["team"] = OwnTeam(known ??= J.LoadFile(KnownFile), livery);
             }
             // the team liveries seen before (not LMU's current choice): still listed, to be picked in LMU's car picker
-            foreach (var (livery, info) in J.LoadFile(KnownFile))
+            known ??= J.LoadFile(KnownFile);
+            foreach (var (livery, info) in known)
             {
                 if (info is not JsonObject k || list.OfType<JsonObject>().Any(o => S(o, "livery_id") == livery)) continue;
                 string vehicle = S(k, "vehicle");
@@ -355,7 +361,7 @@ public sealed class LaunchService
                 {
                     ["source"] = "seen", ["vehicle"] = vehicle, ["livery_id"] = livery, ["number"] = S(k, "number"), ["current"] = false,
                     ["model"] = car == null ? null : S(car, "model"), ["name"] = names[livery]?.DeepClone(), ["replaced"] = false,
-                    ["pickable"] = vehicle.Length > 0, ["team"] = OwnTeam(J.LoadFile(KnownFile), livery),
+                    ["pickable"] = vehicle.Length > 0, ["team"] = OwnTeam(known, livery),
                 });
             }
             string summary = seenNow.Count == 0 ? "none" : string.Join(", ", seenNow);
@@ -370,7 +376,7 @@ public sealed class LaunchService
 
     private static void Remember(string livery, string vehicle, string number)
     {
-        var known = J.LoadFile(KnownFile);
+        if (J.TryLoadFile(KnownFile) is not { } known) return;      // not readable now: kept as it is, seen again next time
         if (known[livery] is JsonObject k && S(k, "vehicle") == vehicle && S(k, "number") == number) return;
         var entry = new JsonObject { ["vehicle"] = vehicle, ["number"] = number, ["seen"] = DateTime.UtcNow.ToString("O") };
         if (OwnTeam(known, livery) is string team) entry["team"] = team;   // same livery: same team
@@ -381,10 +387,11 @@ public sealed class LaunchService
     /// <summary>Removes a remembered team livery (and its name) from the app's list.</summary>
     public JsonObject ForgetLivery(string liveryId)
     {
-        var known = J.LoadFile(KnownFile);
-        if (known.Remove(liveryId)) J.SaveFile(KnownFile, known);
-        var names = J.LoadFile(NamesFile);
-        if (names.Remove(liveryId)) J.SaveFile(NamesFile, names);
+        lock (_lock)
+        {
+            if (J.TryLoadFile(KnownFile) is { } known && known.Remove(liveryId)) J.SaveFile(KnownFile, known);
+            if (J.TryLoadFile(NamesFile) is { } names && names.Remove(liveryId)) J.SaveFile(NamesFile, names);
+        }
         return View(false);
     }
 
@@ -415,10 +422,13 @@ public sealed class LaunchService
     public JsonObject NameLivery(string liveryId, string name)
     {
         if (liveryId.Length is 0 or > 64) throw new ArgumentException("Unknown livery.");
-        var names = J.LoadFile(NamesFile);
         name = name.Trim();
-        if (name.Length == 0) names.Remove(liveryId); else names[liveryId] = name.Length > 60 ? name[..60] : name;
-        J.SaveFile(NamesFile, names);
+        lock (_lock)
+        {
+            var names = J.TryLoadFile(NamesFile) ?? throw new InvalidOperationException("The list of livery names can't be read right now. Try again.");
+            if (name.Length == 0) names.Remove(liveryId); else names[liveryId] = name.Length > 60 ? name[..60] : name;
+            J.SaveFile(NamesFile, names);
+        }
         return View(false);
     }
 
@@ -585,6 +595,7 @@ public sealed class LaunchService
                 // its main menu stays hidden behind it. The screen's start is seen live: it loads its files from LMU's menu
                 // interface on this PC, so LMU's own connections to port 6397 appear. From there: Shift (no function in
                 // LMU's menus) from 19 s, the session loaded at 26 s - on any PC, however long LMU takes to get there.
+                if (_reset.LmuWithEac) throw new GateException(EacText);
                 bool launched = !_reset.LmuRunning;
                 if (launched)
                 {
@@ -608,6 +619,9 @@ public sealed class LaunchService
                     else
                     {
                         if (st == "starting" && firstSeen < 0) firstSeen = LmuInput.MenuScreenConnections();
+                        // v0.22.8: why LMU didn't start (Steam not logged in, restarted with Easy Anti-Cheat...) - at once, not after 6 minutes
+                        if (_reset.LmuWithEac) throw new GateException(EacText);
+                        if (launched && _reset.LaunchProblem is { } problem) throw new GateException(problem);
                         if (DateTime.UtcNow > until) throw new GateException("LMU did not reach its main menu within 6 minutes.");
                         Progress(st is "session" or "loading" ? "LMU is in a session: go back to its main menu…" : st == "other" ? "Waiting for LMU's single-player menu…"
                             : _reset.LmuRunning ? "Waiting for LMU's main menu…" : "Waiting for LMU to start…");
@@ -625,13 +639,18 @@ public sealed class LaunchService
                     else if (launched && menuAt != null) { from = menuAt.Value.AddSeconds(0.4); how = "LMU's menu answered (screen start not seen)"; }
                     else { from = (started ?? DateTime.UtcNow).AddSeconds(12); how = "LMU was started shortly before (estimated)"; }
                     var loadAt = from.AddSeconds(IntroLoadSeconds);
-                    int pressed = 0;
+                    int pressed = 0, typed = 0;
                     while (DateTime.UtcNow < loadAt)
                     {
                         double left = (loadAt - DateTime.UtcNow).TotalSeconds;
                         Progress($"Getting past LMU's intro… {Math.Ceiling(left):0} s");
                         if ((DateTime.UtcNow - from).TotalSeconds >= IntroKeySeconds)
-                            try { if (LmuInput.PressShift()) pressed++; }
+                            // the real key at most 4 times, in the last seconds (five Shift presses open Windows' Sticky Keys question)
+                            try
+                            {
+                                bool type = typed < 4 && left <= 3.6 - typed * 0.9;
+                                if (LmuInput.PressShift(type)) { pressed++; if (type) typed++; }
+                            }
                             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
                         await Task.Delay(300);
                     }
