@@ -72,3 +72,7 @@ v0.22.8: ar_fast.py, reset_host_runner.py, reset_desktop_session.py - the fast r
 
 v0.22.9: physical_reset_hotkeys.py - 93008 with check 9311..9325 (9310 + the failure LMU has marked on the car) names the
   failure; 9319 = out of fuel.
+
+v0.22.11: resident_identity.py - a module loaded by an earlier version of the app (a sibling of the runtime copy in use) is
+  recognised, so updating the app does not need a restart of LMU. Its file hash, its clean stop and LMU's restored code
+  are still checked.

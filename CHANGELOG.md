@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.22.11
+
+- **Updating the app no longer needs a restart of LMU.** After an update with LMU still running, Active Reset refused to
+  connect ("Unrecognized resident location ... Restart LMU"). It now recognises the part an earlier version left in LMU,
+  checks that it has stopped and that LMU's own code is back in place, and connects. The checkpoint you had is gone after
+  an update: save a new one.
+
 ## v0.22.10
 
 - **Fixed: virtual energy and battery were not restored after the virtual energy had run out.** LMU keeps counting below

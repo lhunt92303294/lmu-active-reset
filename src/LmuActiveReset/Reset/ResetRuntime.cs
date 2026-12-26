@@ -233,6 +233,10 @@ public static class ResetRuntime
             foreach (var d in old)
                 Try(() =>
                 {
+                    // v0.22.11: LMU may still hold a module of this copy (the app was updated while it ran), and the listener
+                    // checks that module's files. Opening it for writing fails while it is loaded, so the copy stays.
+                    foreach (string f in Directory.GetFiles(Path.Combine(d.FullName, "bin"), "lmu-*.dll"))
+                        using (File.Open(f, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
                     string gone = d.FullName + ".old";
                     Directory.Move(d.FullName, gone);        // fails as a whole while something in it is in use
                     copies++;

@@ -25,6 +25,36 @@ def physical_host_identity(name):
     )
 
 
+# Active Reset (v0.22.11): the app keeps one runtime copy per release next to each other, "sector-1.0.0-[pack-]<hash>".
+APP_RELEASE = re.compile(r"sector-\d+\.\d+\.\d+-(?:[A-Za-z0-9_.]+-)*[0-9a-f]{16}")
+
+
+def app_release_profile(resident, manifest, project):
+    """The profile of a module loaded by an earlier version of the app (updated while LMU kept running), or None.
+
+    Only a sibling of the runtime copy in use counts. The caller still checks the file against the profile's hash, that
+    the module stopped cleanly and that every one of its targets holds LMU's own code again."""
+    root = resident.parent.parent
+    if (
+        resident.parent.name != "bin"
+        or root.parent != project.parent
+        or not APP_RELEASE.fullmatch(root.name)
+        or not APP_RELEASE.fullmatch(project.name)
+    ):
+        return None
+    try:
+        profile = json.loads((root / "compatibility" / manifest).read_text())
+        current = json.loads((project / "compatibility" / manifest).read_text())
+        resident.stat()
+    except (OSError, ValueError):
+        raise ValueError(
+            "The files of the app version that was connected before are gone. Restart LMU."
+        ) from None
+    if profile.get("build") != current.get("build") or not profile.get("targets"):
+        raise ValueError("The reset module in LMU was made for another LMU version. Restart LMU.")
+    return profile
+
+
 def resident_profile(entry, manifest, project, runtime_store=None):
     """Never confuse a stopped older release with the current release's DLL path."""
     name = entry["name"].lower()
@@ -34,7 +64,10 @@ def resident_profile(entry, manifest, project, runtime_store=None):
     if runtime_store is None:
         runtime_store = Path(os.environ.get("APPDATA", "")) / "Sector" / "runtime"
     runtime_store = Path(runtime_store).resolve()
-    if resident.parent != project / "bin":
+    earlier = None if resident.parent == project / "bin" else app_release_profile(resident, manifest, project)
+    if earlier is not None:
+        profile = earlier
+    elif resident.parent != project / "bin":
         # Only a content-addressed Sector installation may supply an older profile.
         release = re.fullmatch(r"\d+\.\d+\.\d+-([0-9a-f]{16})", root.name)
         if resident.parent.name != "bin" or root.parent != runtime_store or not release:
