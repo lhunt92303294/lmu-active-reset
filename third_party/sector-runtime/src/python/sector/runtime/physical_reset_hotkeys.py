@@ -61,7 +61,16 @@ def rejection_reason(report):
         check = report.get("flow_result") if report.get("action") == 1 else 0
         code = f"{cause}, check {check}" if cause == 93008 and check else f"{cause}"
         # Active Reset (v0.19.13): the basic check names what it refused
-        if cause == 93008 and check in (931, 932, 933):
+        # v0.22.9: 9311..9325 = 9310 + the reason LMU has marked on the car
+        if cause == 93008 and check == 9319:
+            reason = ("Save rejected: the car is out of fuel. Refuel it (or restore an earlier checkpoint), then save again.")
+        elif cause == 93008 and 9311 <= check <= 9325:
+            what = {9311: "an engine failure", 9312: "a gearbox failure", 9313: "a clutch failure",
+                    9314: "suspension damage", 9315: "a brake failure", 9316: "an accident",
+                    9318: "an electronics failure"}.get(check, "a failure")
+            reason = (f"Save rejected: LMU has marked {what} on this car, which the exact restore can't save. Repair the car "
+                      "in the pits. If it is already repaired, restart the session: LMU can keep the mark until then.")
+        elif cause == 93008 and check in (931, 932, 933):
             reason = ("Save rejected: the car has damage or a mechanical failure that the exact restore can't save "
                       "(LMU marks the car as failed). Repair the car in the pits (or restart the session), then save again.")
             if check == 932:

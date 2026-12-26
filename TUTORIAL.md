@@ -1,4 +1,4 @@
-# LMU Active Reset v0.22.8 – Tutorial
+# LMU Active Reset v0.22.9 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -236,8 +236,10 @@ Active Reset checks the whole car before it saves a checkpoint, and refuses when
 safety check, not a crash - Active Reset keeps running. The most
 common one is **Code 93008**; its check number says why:
 
-- **check 931 or 933** - LMU has marked damage or a mechanical failure on the car; **check 932** - the suspension
-  geometry is out. Repair the car in the pits (or restart the session), then save again.
+- **check 9319** - the car is out of fuel. Refuel it (or restore an earlier checkpoint), then save again.
+- **check 9311-9325, 931 or 933** - LMU has marked damage or a mechanical failure on the car (the message names it);
+  **check 932** - the suspension geometry is out. Repair the car in the pits, then save again. LMU can keep the mark on a
+  repaired car - restarting the session clears it.
 - **check 934-936**, or no check number - the car's state could not be read consistently at that moment (for example
   just after leaving the garage or the pits). Drive on for a moment and press save again.
 

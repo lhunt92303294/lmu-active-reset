@@ -266,11 +266,20 @@ struct VehicleCheckpointWorkspace {
     }
 };
 
+// Active Reset (v0.22.9): LMU's failure latch holds the reason a car would retire with. It keeps 9 (out of fuel) after
+// the car was refuelled in the garage - LMU only clears it at a pit stop with refuelling or in a new session. With fuel
+// in the car that mark says nothing about the car, so it does not refuse a checkpoint. Every other reason still does.
+static constexpr uint32_t FAILURE_OUT_OF_FUEL = 9;
+static bool failure_blocks(const SnapshotFrame *frame) {
+    return frame->terminal_failure &&
+           !(frame->terminal_failure == FAILURE_OUT_OF_FUEL && frame->dependencies.fuel.quantity > 0.0);
+}
+
 static bool valid_shape(const SnapshotFrame *frame, bool checkpoint = true) {
     return frame && frame->root_count > 0 && frame->root_count <= 28 && frame->total_count > 0 &&
            frame->total_count <= 32 && frame->root_count + 4 == frame->total_count &&
            frame->constraint_count > 0 && frame->constraint_count <= 64 && frame->topology_token &&
-           (!checkpoint || !frame->terminal_failure) && !frame->geometry_status &&
+           (!checkpoint || !failure_blocks(frame)) && !frame->geometry_status &&
            !frame->mechanical_status && frame->memory_valid &&
            native_cache_valid(&frame->native_cache, frame->bodies, frame->total_count);
 }
@@ -297,8 +306,9 @@ static int shape_fail(const SnapshotFrame *frame) {
         frame->total_count > 32 || frame->root_count + 4 != frame->total_count || frame->constraint_count <= 0 ||
         frame->constraint_count > 64 || !frame->topology_token)
         return checkpoint_fail(936, CHECKPOINT_INVALID_STATE);
-    if (frame->terminal_failure)
-        return checkpoint_fail(931, CHECKPOINT_INVALID_STATE);
+    if (failure_blocks(frame)) // v0.22.9: 9310 + LMU's reason (1..15), 931 for anything else
+        return checkpoint_fail(frame->terminal_failure <= 15 ? 9310 + static_cast<int>(frame->terminal_failure) : 931,
+                               CHECKPOINT_INVALID_STATE);
     if (frame->geometry_status)
         return checkpoint_fail(932, CHECKPOINT_INVALID_STATE);
     if (frame->mechanical_status)

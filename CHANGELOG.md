@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.22.9
+
+- **Fixed: every save was refused after the car had run out of fuel.** LMU marks a car that runs dry as failed and keeps
+  that mark after you refuel it in the garage, so each save was refused with "the car has damage or a mechanical
+  failure" (Code 93008, check 931) until the session was restarted. With fuel in the car that mark no longer blocks a
+  save. Real failures are still refused.
+- **A refused save now names the failure** LMU has marked on the car (engine, gearbox, clutch, suspension, brakes,
+  accident, electronics or no fuel).
+
 ## v0.22.8
 
 - **New: Fast restore (test), off by default.** Restore → Options. The exact restore stops LMU's physics for about half
