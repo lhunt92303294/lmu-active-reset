@@ -106,6 +106,8 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   v0.22.9: vehicle_checkpoint.cpp - LMU's failure latch 9 (out of fuel) does not refuse a checkpoint when the car has
   fuel: LMU keeps it after a refuel in the garage. The latch is reported as 9310 + its value (1 engine, 2 gearbox,
   3 / 7 clutch, 4 suspension, 5 brakes, 6 accident, 8 electronics, 9 fuel, 10 stopped on track).
+  v0.22.10: checkpoint_energy_store.c - battery and virtual energy may be below zero (LMU counts on after the virtual
+  energy is used up); the check for >= 0 left out the energy restore.
   v0.22.8: fast restore (off by default; the listener sets ipc.reserved = 0xFA57 before loading the module).
   native_lock_witness.cpp reads a lock's owner straight from memory instead of through ReadProcessMemory;
   physical_reset_host.cpp follows the car's root pointers at every stage and every 64 ownership checks instead of at

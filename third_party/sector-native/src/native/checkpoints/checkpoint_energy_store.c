@@ -12,7 +12,9 @@ int energy_store_valid(const EnergyStoreState *s) {
     for (unsigned i = 0; i < 4; i++)
         if (!isfinite(v[i]))
             return 0;
-    return v[0] >= 0 && v[0] <= 1e9 && fabs(v[1]) <= 1e9 && v[2] >= 0 && v[2] <= 1e11 && fabs(v[3]) <= 1e11;
+    /* Active Reset (v0.22.10): no lower limit of 0. LMU keeps counting below zero once the virtual energy is used up
+     * (its telemetry shows 0 %), and a check for >= 0 left out the whole energy restore from that moment on. */
+    return fabs(v[0]) <= 1e9 && fabs(v[1]) <= 1e9 && fabs(v[2]) <= 1e11 && fabs(v[3]) <= 1e11;
 }
 
 int energy_store_save(EnergyStoreBank *bank, uint64_t sequence, const EnergyStoreState *state) {

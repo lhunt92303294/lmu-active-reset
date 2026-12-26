@@ -374,6 +374,16 @@ public sealed class CarStateLearner
         return memory >= a - tol && memory <= b + tol;
     }
 
+    /// <summary>v0.22.10: does a place that was learned before still hold LMU's value? LMU keeps counting below zero once the
+    /// virtual energy is used up, while its telemetry stays at 0 - so at 0 an energy place may also be (a little) negative.</summary>
+    internal static bool FitsLearned(CarQuantity q, CarSlot s, double memory, double lo, double hi, double minTolerance = 0)
+    {
+        if (Fits(q, s, memory, lo, hi, minTolerance)) return true;
+        if (q.Id != "energy" || lo > 0 || s.Scale == 0) return false;
+        double fraction = (memory - s.Bias) / s.Scale;
+        return fraction < 0 && fraction > -1;
+    }
+
     /// <summary>One learning step: a read of the car's memory between two telemetry reads (all read-only).</summary>
     internal void Step(CarMemory memory, CarTelemetry before, CarTelemetry after)
     {
@@ -944,7 +954,7 @@ public sealed partial class CarStateService : IDisposable
                 bool hasPhysics = slots.Any(x => x.Region == 1);
                 foreach (var s in slots)
                 {
-                    if (!memory.TryValue(s, out var v) || !CarStateLearner.Fits(q, s, v, lo, hi))
+                    if (!memory.TryValue(s, out var v) || !CarStateLearner.FitsLearned(q, s, v, lo, hi))
                     {
                         if (hasPhysics && s.Region == 0) continue;      // v0.10.1: a copy in the vehicle may lag; the physics may not
                         values = null;
@@ -1292,7 +1302,7 @@ public sealed class CarStateRestore : IDirectResetExtension
                 // v0.13.2: the places were proven at the save; here they only have to still hold this value. The virtual
                 // energy gets 0.002 (0.2 %): an empty battery reads 0 in the telemetry while its place stops just above,
                 // and the burn rate between the reads - both made the proof fail after the pits.
-                if (!memory.TryValue(s, out var v) || !CarStateLearner.Fits(q, s, v, lo, hi, q.Id == "energy" ? 0.002 : 0))
+                if (!memory.TryValue(s, out var v) || !CarStateLearner.FitsLearned(q, s, v, lo, hi, q.Id == "energy" ? 0.002 : 0))
                 {
                     // v0.10.1: a copy in the vehicle that does not match is left out; a place in the physics never is
                     if (hasPhysics && s.Region == 0) continue;
@@ -1607,7 +1617,7 @@ public sealed class CarStateRestore : IDirectResetExtension
             if (w.PointerAt != 0 && _game.Memory.ReadUInt64(w.PointerAt) != w.PointerValue) return false;
             var bytes = _game.Memory.ReadBytes(w.Address, w.Slot.Width);
             double v = w.Slot.Width == 8 ? BitConverter.ToDouble(bytes, 0) : w.Slot.Width == 1 ? bytes[0] : BitConverter.ToSingle(bytes, 0);
-            if (!double.IsFinite(v) || !CarStateLearner.Fits(i.Q, w.Slot, v, current, current)) return false;
+            if (!double.IsFinite(v) || !CarStateLearner.FitsLearned(i.Q, w.Slot, v, current, current)) return false;
         }
         List<(ulong Address, byte[] Bytes)>? mass = null;
         if (i.Q.Id == "fuel" && i.Writes.FirstOrDefault(w => w.Slot.Region == 1 && w.Slot.Pointer < 0 && w.Slot.Width == 8 &&

@@ -2,6 +2,13 @@
 
 Newest first.
 
+## v0.22.10
+
+- **Fixed: virtual energy and battery were not restored after the virtual energy had run out.** LMU keeps counting below
+  zero when a car runs out of virtual energy, and the restore left out the energy values from then on: the car came back
+  with its fuel but with 0 % energy, on every restore after it. They now go back to the checkpoint's values, also with
+  the position restore.
+
 ## v0.22.9
 
 - **Fixed: every save was refused after the car had run out of fuel.** LMU marks a car that runs dry as failed and keeps
