@@ -37,7 +37,8 @@ $minhook = Join-Path $here 'third_party\minhook'
 $hook = @('src\buffer.c', 'src\hook.c', 'src\trampoline.c', 'src\hde\hde64.c') | ForEach-Object { Join-Path $minhook $_ }
 $work = Join-Path $here 'work-pit-probe'
 New-Item -ItemType Directory -Force -Path $work | Out-Null
-$env:ZIG_GLOBAL_CACHE_DIR = Join-Path $work 'zig-cache'
+# Zig's own libraries: shared with Build-SectorPack.ps1, so they are compiled once
+$env:ZIG_GLOBAL_CACHE_DIR = Join-Path $here 'work\zig-cache'
 $env:ZIG_LOCAL_CACHE_DIR = Join-Path $work 'zig-local-cache'
 $options = @('-O2', '-Wall', '-Wextra', '-Wno-deprecated', '-target', 'x86_64-windows-gnu')
 

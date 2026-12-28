@@ -39,17 +39,24 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Zig rebuilds Sector's build packs for other LMU builds (third_party/sector-native/layouts), like on a PC with Zig
+      # Zig builds Sector's build packs. It moves to a fixed folder: its cache only works when the path stays the same
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.16.0
-
-      - name: Find Zig
+          use-cache: false
+      - name: Put Zig in a fixed folder
         shell: pwsh
         run: |
-          $zig = (Get-Command zig).Source
-          & $zig version
-          "ZIG=$zig" >> $env:GITHUB_ENV
+          Move-Item (Split-Path (Get-Command zig).Source) "$env:RUNNER_TEMP/zig"
+          "ZIG=$env:RUNNER_TEMP\zig\zig.exe" >> $env:GITHUB_ENV
+
+      # Only Zig's own C/C++ libraries are kept between runs. Our code is always compiled again.
+      - name: Get Zig's compiled libraries
+        id: ziglibs
+        uses: actions/cache/restore@v4
+        with:
+          path: third_party/sector-native/work/zig-cache
+          key: zig-libs-0.16.0-${{ hashFiles('third_party/sector-native/Build-*.ps1') }}
 
       - name: Read the version
         id: ver
@@ -75,6 +82,14 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File third_party/sector-native/Build-PitProbe.ps1 -ZigPath $env:ZIG
 
+      # saved before the extras are built, so nothing of them can end up in it
+      - name: Keep Zig's compiled libraries
+        if: steps.ziglibs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: third_party/sector-native/work/zig-cache
+          key: ${{ steps.ziglibs.outputs.cache-primary-key }}
+
       # Extra build packs from the EXTRA_LAYOUTS secret: built quietly (their output goes into the encrypted file only)
       - name: Build the extras
         id: extras
@@ -85,7 +100,7 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:EXTRA_LAYOUTS -or -not $env:EXTRA_KEY) { 'No extras configured.'; "ok=true" >> $env:GITHUB_OUTPUT; exit 0 }
+          if (-not $env:EXTRA_LAYOUTS -or -not $env:EXTRA_KEY) { 'No extras configured.'; exit 0 }
           $x = Join-Path $env:RUNNER_TEMP 'x'; $lay = Join-Path $x 'layouts'; $plain = Join-Path $x 'plain'; $packs = Join-Path $plain 'packs'
           New-Item -ItemType Directory -Force $lay, $packs | Out-Null
           $log = Join-Path $plain 'build-log.txt'
@@ -103,11 +118,12 @@ jobs:
           [IO.File]::WriteAllText((Join-Path $plain 'manifest.json'), (@{ app_version = $env:VERSION; ok = $ok; packs = $ids } | ConvertTo-Json))
           $zip = Join-Path $x 'plain.zip'
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [IO.Compression.ZipFile]::CreateFromDirectory($plain, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+          [IO.Compression.ZipFile]::CreateFromDirectory($plain, $zip)
           # format "ARX1": magic, salt (16), PBKDF2-SHA256 iterations (int32), nonce (12), tag (16), AES-256-GCM ciphertext
           $data = [IO.File]::ReadAllBytes($zip)
-          $salt = [byte[]]::new(16); $nonce = [byte[]]::new(12); $tag = [byte[]]::new(16); $cipher = [byte[]]::new($data.Length)
-          [Security.Cryptography.RandomNumberGenerator]::Fill($salt); [Security.Cryptography.RandomNumberGenerator]::Fill($nonce)
+          $salt = [Security.Cryptography.RandomNumberGenerator]::GetBytes(16)
+          $nonce = [Security.Cryptography.RandomNumberGenerator]::GetBytes(12)
+          $tag = [byte[]]::new(16); $cipher = [byte[]]::new($data.Length)
           $iterations = 300000
           $key = [Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2([Text.Encoding]::UTF8.GetBytes($env:EXTRA_KEY.Trim()), $salt, $iterations,
                    [Security.Cryptography.HashAlgorithmName]::SHA256, 32)
@@ -119,24 +135,17 @@ jobs:
           New-Item -ItemType Directory -Force dist-x | Out-Null
           [IO.File]::WriteAllBytes((Join-Path $PWD "dist-x/extras-$env:VERSION.bin"), $out.ToArray())
           Remove-Item -LiteralPath $x -Recurse -Force
-          if ($ok) { 'Extras: ready.' } else { 'Extras: the build failed - the details are inside the encrypted file.' }
-          "ok=$($ok.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          exit 0   # the file is kept either way; the step after the upload stops the release when the build failed
+          if (-not $ok) { throw 'The extras did not build. Import the extras file in the app (Restore -> Build packs) to read why.' }
+          'Extras: ready.'
 
       # only when they failed: the encrypted file holds the build log (import it in the app with the key to read it)
       - name: Keep the extras log
-        if: steps.extras.outputs.ok != 'true' && hashFiles('dist-x/*.bin') != ''
+        if: failure() && steps.extras.conclusion == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: extras-${{ steps.ver.outputs.version }}
           path: dist-x/*.bin
           retention-days: 7
-
-      - name: Stop when the extras failed
-        if: steps.extras.outputs.ok != 'true'
-        shell: pwsh
-        run: throw 'The extras did not build. Import the extras file in the app (Restore -> Build packs) to read why.'
-
 
       - name: Build the program and the installer
         shell: pwsh
@@ -147,12 +156,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $name = 'LMU Active Reset'
           $dist = Join-Path $PWD 'dist'; $out = Join-Path $dist $name; $work = Join-Path $PWD 'obj-setup'
-          $zip = Join-Path $work 'payload.zip'; $unexe = Join-Path $work 'uninstall\Setup.exe'
+          $zip = Join-Path $work 'payload.zip'
           if (-not (Test-Path third_party/sector-runtime/bin/lmu-physical-reset-v28-25661166.dll)) { throw 'The reset runtime is missing.' }
           New-Item -ItemType Directory -Force $dist | Out-Null
           function Check($what) { if ($LASTEXITCODE) { throw "$what failed" } }
-          # the program folder (self-contained, starts from empty so no old files end up in the installer)
-          if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+          # the program folder (self-contained)
           # the extras (if any) come with the app: the encrypted file, and its key given to the program at build time
           $extras = "dist-x/extras-$env:VERSION.bin"
           $keyArg = @(); if ((Test-Path $extras) -and $env:EXTRA_KEY) { $keyArg = @("-p:ExtrasKey=$($env:EXTRA_KEY.Trim())") }
@@ -161,13 +169,11 @@ jobs:
           # the .exe stores the name of its .dll, so it can carry the friendly name
           Rename-Item (Join-Path $out 'LmuActiveReset.exe') "$name.exe"
           # 1) the uninstaller (same project, no program inside)
-          if (Test-Path $work) { Remove-Item -Recurse -Force $work }
           dotnet build src/Setup/Setup.csproj -c Release --no-incremental -o "$work\uninstall"; Check 'uninstaller'
-          # 2) zip of the program folder + the uninstaller
+          Copy-Item "$work\uninstall\Setup.exe" (Join-Path $out "Uninstall $name.exe")
+          # 2) zip of the program folder
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [IO.Compression.ZipFile]::CreateFromDirectory($out, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
-          $z = [IO.Compression.ZipFile]::Open($zip, 'Update')
-          [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $unexe, "Uninstall $name.exe"); $z.Dispose()
+          [IO.Compression.ZipFile]::CreateFromDirectory($out, $zip)
           # 3) the setup with the zip inside
           dotnet build src/Setup/Setup.csproj -c Release --no-incremental "-p:Payload=$zip" -o "$work\setup"; Check 'installer'
           Copy-Item (Join-Path $work 'setup\Setup.exe') (Join-Path $dist "$name Setup $env:VERSION.exe")
@@ -189,23 +195,13 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           $v = '${{ steps.ver.outputs.version }}'
-          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$v" }
+          $tag = "v$v"
           $exe = "dist/LMU Active Reset Setup $v.exe"
-          # release notes = this version's section of CHANGELOG.md
-          $lines = Get-Content CHANGELOG.md
-          $start = [Array]::IndexOf($lines, "## v$v")
-          $notes = 'LMU Active Reset ' + $v
-          if ($start -ge 0) {
-            $end = $start + 1
-            while ($end -lt $lines.Count -and -not $lines[$end].StartsWith('## ')) { $end++ }
-            # CHANGELOG.md wraps at 120 characters; GitHub shows every line break, so join wrapped lines again
-            $joined = New-Object System.Collections.Generic.List[string]
-            foreach ($l in $lines[($start + 1)..($end - 1)]) {
-              if ($l -match '^\s{2,}\S' -and $joined.Count -gt 0 -and $joined[$joined.Count - 1] -ne '') { $joined[$joined.Count - 1] += ' ' + $l.Trim() }
-              else { $joined.Add($l) }
-            }
-            $notes = ($joined -join "`n").Trim()
-          }
+          # release notes = this version's section of CHANGELOG.md, with its wrapped lines joined (GitHub shows every line break)
+          $all = (Get-Content CHANGELOG.md -Raw) -replace '\r', ''
+          $section = [regex]::Match($all, "(?ms)^## $([regex]::Escape($tag))\n(.*?)(?=^## |\z)").Groups[1].Value
+          $notes = ($section -replace '(?<=[^\n])\n[ \t]{2,}(?=\S)', ' ').Trim()
+          if (-not $notes) { $notes = "LMU Active Reset $v" }
           $notes += "`n`n**Install:** download ``LMU Active Reset Setup $v.exe`` below and run it (Windows may say `"Windows protected your PC`" - More info -> Run anyway)."
           Set-Content -Path notes.md -Value $notes -Encoding utf8
           gh release view $tag 2>$null
