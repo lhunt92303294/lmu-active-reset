@@ -954,12 +954,14 @@ public sealed class ResetController : IDisposable
             return null;
         }
         var st = SectorCarry.Read(pid);
+        bool ownSave = true;
         // v0.20.3: the section holds a newer save than the paired one: Sector saved without the app pairing it. That newest
         // exact copy is Sector's own checkpoint (the one an on-track restore goes to), so it is the one to restore.
         if (!saved && seq > 0 && st is { Ready: true } && st.Sequence > seq)
         {
             AppInfo.Log($"Exact restore after the pits: the app had not paired your last save (paired {seq}, section {st.Sequence}) - restoring that last save, Sector's own checkpoint.");
             seq = st.Sequence;
+            ownSave = false;
         }
         if (seq <= 0 || st == null || !st.Ready || st.Sequence != seq)
         {
@@ -975,7 +977,9 @@ public sealed class ResetController : IDisposable
                 if (_child != null && !_stopping && Str(_state["phase"]) == "active" && _session != null) { session = _session; break; }
             await Task.Delay(100);
         }
-        if (session == null || !SectorCarry.Arm(pid, seq))
+        // v0.23.1: LMU's "in the pits" state ends with this restore (otherwise: a pit speeding penalty on track)
+        var pit = _basic.PitStatePlace(ownSave, out string pitWhy);
+        if (session == null || !SectorCarry.Arm(pid, seq, pit?.CountAddress ?? 0, pit?.StateAddress ?? 0))
         {
             lock (_lock) _state["readiness"] = null;
             AppInfo.Log("Exact restore after the pits: the listener was not ready or the carried checkpoint changed.");
@@ -1014,6 +1018,7 @@ public sealed class ResetController : IDisposable
             if (ok) AppInfo.Log($"Exact restore after the pits: the request ended with \"{r.GetValueOrDefault("error")}\", but the restore completed.");
         }
         AppInfo.Log($"Exact restore after the pits: {(ok ? "done" : "refused")} - {why}" + (ok ? "" : $" ({r.GetValueOrDefault("error")})"));
+        AppInfo.Log("Exact restore after the pits: LMU's pit state " + (pit == null ? $"left alone ({pitWhy})" : ok ? SectorCarry.PitText(pid) : "not changed (the restore was refused)") + ".");
         lock (_lock) { _state["readiness"] = null; _carryLast = (ok ? "done: " : "refused: ") + why; }
         if (!ok) return null;
         _ = Task.Run(async () =>

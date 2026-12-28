@@ -1,4 +1,4 @@
-# LMU Active Reset v0.23.0 – Tutorial
+# LMU Active Reset v0.23.1 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -195,6 +195,9 @@ When you leave the garage, LMU rebuilds the car with the new setup, and an exact
 car. So with every save the app also keeps a position-restore copy of the checkpoint, taken at the same moment; after
 the pits Restore uses that copy. The car values come back as they were when you saved, not what you changed in the
 pits. Save again on track to get the exact restore from then on.
+
+An exact restore from the pits also ends LMU's "in the pits" state, so LMU does not give a pit speeding penalty on track.
+A checkpoint you saved in the pit lane keeps that state.
 
 Offline Practice only. The copy belongs to the session, track and car it was saved in. You can switch it off under
 **Restore → Keep the checkpoint through the garage**.

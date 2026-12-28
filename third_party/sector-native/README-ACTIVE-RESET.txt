@@ -114,3 +114,9 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   every one (87 Windows calls per restored value became 5) and leaves out the development trace; the adapter's stages
   force a complete check (stage_owner). The transaction itself (compare, write, read back, roll back) is unchanged.
   reset_timing.h: how long the last save, preparation and restore held LMU's physics, for the app's Copy log.
+  v0.23.1: restore/pit_state.h - a carried restore (after the garage) also clears LMU's pit state (int32) and pit flag
+  (byte, +0x10) of the player's car, as the last two fields of the same transaction (compare, write, read back, roll
+  back). The app passes the addresses in the carry header (offsets 72 / 80) before it arms, 0 = leave it alone. Used only
+  when the app's address of the lap-count state equals this module's own (scoring +0x160) and the values are ones LMU
+  uses (state 0-6, flag 0/1); otherwise not planned, never a reason to refuse. New slot RESTORE_PIT_SLOT, whitelisted
+  for these two fields only. Outcome in the header at 88 / 96 (sector_pit::Result), shown in the Copy log.

@@ -7,6 +7,7 @@
 #include "../runtime/native_lock_witness.h"
 #include "../runtime/lmu_build_layout.h" // Active Reset: per-build offsets
 #include "sector_carry.h"                     // Active Reset: checkpoint carried across a car rebuild
+#include "pit_state.h"                        // Active Reset: LMU's "in the pits" state ends with a carried restore
 #include <cmath>
 #include <cstring>
 #include <new>
@@ -805,6 +806,21 @@ static int prepare(void *user, const ResetIdentity *identity, RestorePlan *plan,
             plan->count = 0;
             return capture_failed(adapter, VehicleCaptureCause::attachment_registry);
         }
+    }
+    if (adapter->carried && adapter->carry) {
+        // Active Reset: the car left the garage for this restore: LMU's "in the pits" state ends with it. Never a
+        // reason to refuse the restore: with any doubt it is left alone.
+        auto &h = adapter->carry->header;
+        uint64_t detail = 0;
+        const auto pit = sector_pit::plan(
+            adapter->scoring, h.pit_count_address, h.pit_state_address, *bindings, *plan, detail,
+            [](uintptr_t address, void *out, size_t size) {
+                SIZE_T got = 0;
+                return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(address), out, size, &got) &&
+                       got == size;
+            });
+        h.pit_detail = detail;
+        h.pit_result = pit;
     }
     if (adapter->carried) {
         sector_carry::set_result(adapter->carry, sector_carry::planned, plan->count);

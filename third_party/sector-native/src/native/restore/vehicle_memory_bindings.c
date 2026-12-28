@@ -15,6 +15,8 @@ int restore_binding_field(const RestoreBindings *b, uint32_t slot, uint32_t off,
         address > UINT64_C(0x800000000000) - off - n)
         return 0;
 #define F(offset, bytes) field(off, n, (offset), (bytes))
+    if (slot == RESTORE_PIT_SLOT) /* Active Reset: the pit state and its flag, nothing else there */
+        return F(0, 4) || F(RESTORE_PIT_FLAG_OFFSET, 1);
     if (slot >= RESTORE_PUNCTURE_POOL_BASE) {
         const uint32_t node = off / LMU_NODE_STRIDE, member = off % LMU_NODE_STRIDE;
         const uint32_t count = b->puncture_nodes[slot - RESTORE_PUNCTURE_POOL_BASE];

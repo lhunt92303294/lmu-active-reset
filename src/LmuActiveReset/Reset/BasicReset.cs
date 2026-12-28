@@ -230,6 +230,32 @@ public sealed class BasicReset
         catch (Exception e) when (e is not OutOfMemoryException) { service?.LapNote("restore did not happen; lap count not put back: " + e.Message); }
     }
 
+    /// <summary>A checkpoint at least this fast was not saved in a pit lane (LMU's pit limits are well below it).</summary>
+    private const double SurelyOnTrackKmh = 120;
+
+    /// <summary>v0.23.1: where LMU keeps its "in the pits" state, for an exact restore after the pits: the module clears it
+    /// with the car, otherwise LMU gives a pit speeding penalty on track. Null (with the reason) when the checkpoint is not
+    /// known to be on track or the place is not certain: then nothing is cleared.</summary>
+    /// <param name="ownSave">The checkpoint to restore is the one this copy belongs to (not a newer save).</param>
+    public PitPlace? PitStatePlace(bool ownSave, out string why)
+    {
+        bool? inPits;
+        double speed;
+        lock (_lock)
+        {
+            inPits = ownSave ? _lapMark?.InPits : null;
+            speed = ownSave ? _checkpoint?.SpeedKmh ?? 0 : 0;
+        }
+        if (inPits == true) { why = "the checkpoint was saved in the pits"; return null; }
+        if (inPits == null && !(speed >= SurelyOnTrackKmh)) { why = "it is not known whether the checkpoint was saved on track"; return null; }
+        try
+        {
+            using var session = GameSession.Attach(Offsets, forWriting: false);
+            return PitPlace.Find(session, out why);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { why = e.Message; return null; }
+    }
+
     /// <summary>The exact restore (Sector) restored the car: put the lap count back the same way.</summary>
     public void FixLapsAfterExact()
     {

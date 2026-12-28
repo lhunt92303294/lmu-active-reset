@@ -74,7 +74,12 @@ struct Header {
     uint32_t pid, reserved;            // 48
     uint64_t data_size;                // 56
     volatile uint64_t adoptions;       // 64: carried restores planned
-    uint64_t pad[7];                   // to 128
+    // LMU's pit state of the player's car, found by the app before it arms (0 = leave it alone), see pit_state.h
+    volatile uint64_t pit_count_address; // 72: the lap-count state, to prove it is this car
+    volatile uint64_t pit_state_address; // 80
+    volatile uint64_t pit_result;        // 88: sector_pit::Result of the last planning
+    volatile uint64_t pit_detail;        // 96
+    uint64_t pad[3];                     // to 128
 };
 static_assert(sizeof(Header) == 128, "carry header ABI");
 

@@ -108,7 +108,7 @@ public sealed partial class CarStateService
 }
 
 /// <summary>The game's lap at the moment a checkpoint was saved.</summary>
-public sealed record LapMark(int LapNumber, double LapStartEt, double Et, string Vehicle, double LapDistance);
+public sealed record LapMark(int LapNumber, double LapStartEt, double Et, string Vehicle, double LapDistance, bool? InPits = null);
 
 public static class LapFix
 {
@@ -120,7 +120,7 @@ public static class LapFix
         if (scoring == null || car == null) return null;
         var slot = new LiveStateReader(session).ResolveSlotIndex();
         var game = new LapValidityController(session).Read(slot);
-        return new LapMark(game.LapNumber, game.LapStartEt, scoring.CurrentEt, car.VehicleName, scoring.LapDistance);
+        return new LapMark(game.LapNumber, game.LapStartEt, scoring.CurrentEt, car.VehicleName, scoring.LapDistance, game.PitFlag);
     }
 
     /// <summary>What LapFix.Before changed, to put it back when the restore does not happen.</summary>

@@ -352,3 +352,8 @@ Active Reset patch 47 (v0.23.0) - position restore: shorter, with a second look
   ProcessMemory.ReadMany (neighbouring tyre nodes in one read, single reads when that fails) and
     RequireWritableDataPages (one question per memory region while preparing; every write still makes its own check).
   The idea of a retry on a fresh frame is from Inactive Reset v0.6.0.
+
+Active Reset patch 48 (v0.23.1) - LMU's pit state for the exact restore (read only)
+  Core/ActiveResetPitState.cs (PitPlace.Find): the addresses of pitState / pitFlag and countLapFlag of the player's car,
+    from the same resolver the position restore uses. Sector's module clears them (sector-native restore/pit_state.h).
+  LapMark.InPits: LMU's pit flag at the save. Nothing changes in the position restore.

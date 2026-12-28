@@ -9,7 +9,8 @@ namespace LmuActiveReset.Reset;
 /// (third_party\sector-native\src\native\restore\sector_carry.h); the app arms it for one restore, the next module copy
 /// adopts it and restores everything except the suspension joints. Header layout (128 bytes): magic u32 @0, version u32
 /// @4, sequence i64 @8, ready i32 @16, armed i32 @20, armed_tick u64 @24, result u64 @32, detail u64 @40, pid u32 @48,
-/// data size u64 @56, adoptions u64 @64.
+/// data size u64 @56, adoptions u64 @64, pit state: lap-count address u64 @72, state address u64 @80, result u64 @88,
+/// detail u64 @96 (sector_pit::Result, restore\pit_state.h).
 /// </summary>
 public static class SectorCarry
 {
@@ -148,9 +149,15 @@ public static class SectorCarry
     }
 
     /// <summary>Arms one restore of the carried checkpoint (the module accepts it for 15 s).</summary>
-    public static bool Arm(int pid, long sequence) => With(pid, v =>
+    /// <param name="pitCount">v0.23.1: where LMU's lap-count state is (proves the car), 0 = leave the pit state alone.</param>
+    /// <param name="pitState">Where LMU's pit state of the car is, 0 = leave it alone.</param>
+    public static bool Arm(int pid, long sequence, ulong pitCount = 0, ulong pitState = 0) => With(pid, v =>
     {
         if (v.ReadInt32(16) != 1 || v.ReadInt64(8) != sequence) return null;
+        v.Write(72, pitCount);
+        v.Write(80, pitState);
+        v.Write(88, 0UL);
+        v.Write(96, 0UL);
         v.Write(32, 0UL);
         v.Write(40, 0UL);
         v.Write(24, (ulong)Environment.TickCount64);
@@ -159,6 +166,30 @@ public static class SectorCarry
     }) != null;
 
     public static void Disarm(int pid) => With(pid, v => { v.Write(20, 0); return new object(); });
+
+    /// <summary>v0.23.1: what the module did with LMU's "in the pits" state (sector_pit::Result), in plain words.</summary>
+    public static string PitText(int pid)
+    {
+        string text = "not known";
+        With(pid, v =>
+        {
+            ulong detail = v.ReadUInt64(96);
+            string was = $"state {detail & 0xff}, flag {detail >> 8 & 0xff}";
+            text = v.ReadUInt64(88) switch
+            {
+                0 => "not looked at",
+                1 => "left alone",
+                2 => "was already clear",
+                3 => $"cleared with the restore (was {was})",
+                4 => "left alone: the place found does not belong to this car",
+                5 => $"left alone: unexpected values ({was})",
+                6 => "left alone: not readable",
+                _ => "left alone",
+            };
+            return new object();
+        });
+        return text;
+    }
 
     /// <summary>Plain words for the module's result (sector_carry::Result).</summary>
     public static string Describe(ulong result, ulong detail) => result switch

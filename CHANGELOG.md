@@ -2,6 +2,15 @@
 
 Newest first.
 
+## v0.23.1
+
+- **No more false pit speeding penalty after a restore from the pits.** After an exact restore from the garage LMU still
+  had the car marked as in the pits, and gave "Speeding In Pitlane" on track a moment later. The exact restore now
+  clears that mark together with the car, as the position restore already did. Everything else it writes is unchanged.
+  If the mark is not exactly where and what the app expects, it is left alone. For a checkpoint you load from your list
+  this works when it was saved at 120 km/h or more: otherwise the app can't tell that it was not saved in the pit lane.
+- The Copy log says what was done with the pit mark.
+
 ## v0.23.0
 
 - **Car setup from an LMU recording.** LMU stores the setup you drove with in its own recordings (.duckdb). After a
