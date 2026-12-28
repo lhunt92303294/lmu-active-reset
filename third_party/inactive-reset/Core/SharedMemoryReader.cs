@@ -177,19 +177,25 @@ public sealed partial class SharedMemoryReader : IDisposable
     /// Sample the player's car. Returns null when there is no player vehicle,
     /// which is the normal state in menus.
     /// </summary>
-    public TelemetrySnapshot? Read()
+    public TelemetrySnapshot? Read() => ReadFrame(details: true);
+
+    /// <summary>Active Reset patch 47: the same frame under the same lock, without decoding the tyres and the detail tables -
+    /// for the check before each write of a restore, which only needs the clock, the track and the car.</summary>
+    internal TelemetrySnapshot? ReadBoundary() => ReadFrame(details: false);
+
+    private TelemetrySnapshot? ReadFrame(bool details)
     {
         lock (_readLock)
         {
             ObjectDisposedException.ThrowIf(_view == 0, this);
             _gate.Copy(() => Marshal.Copy(_view, _copy, 0, _copy.Length));
-            return Decode();
+            return Decode(details);
         }
     }
 
     public bool WaitForFrame(uint timeoutMilliseconds = 20) => _gate.WaitForFrame(timeoutMilliseconds);
 
-    private TelemetrySnapshot? Decode()
+    private TelemetrySnapshot? Decode(bool details)
     {
         if (ReadByte(_offsets.PlayerHasVehicle) == 0)
         {
@@ -219,10 +225,10 @@ public sealed partial class SharedMemoryReader : IDisposable
             LapDistance: lapDistance,
             Gear: ReadInt32(telem + _offsets.TelemGear),
             ElapsedTime: ReadDouble(telem + _offsets.TelemElapsedTime),
-            Tyres: ReadTyres(telem),
+            Tyres: details ? ReadTyres(telem) : null,
             LocalVelocityMetresPerSecond: _offsets.TelemLocalVelocity is { } velocity
                 ? MotionCapture.ReadLocalVelocity(telem + velocity, ReadDouble) : null)
-        { Details = TelemetryDetails.Decode(_offsets, telem, _copy) };
+        { Details = details ? TelemetryDetails.Decode(_offsets, telem, _copy) : null };
     }
 
     private TyreState? ReadTyres(int telem)

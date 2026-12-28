@@ -2,6 +2,21 @@
 
 Newest first.
 
+## v0.23.0
+
+- **Car setup from an LMU recording.** LMU stores the setup you drove with in its own recordings (.duckdb). After a
+  conversion the Telemetry page shows it, and **Save setup (.svm)** writes it as a setup file. The tyre compound is not
+  in it: LMU numbers it differently there.
+- **All channels.** A new switch in the LMU-recording-to-MoTeC converter adds everything else LMU recorded, such as
+  virtual energy, battery, regen, force feedback and tyre rim temperature (96 more channels). Without it the file is
+  the same as before.
+- **The position restore starts sooner**: it waits until LMU's clock moves instead of a fixed 0.05 s, and prepares with
+  fewer reads. What it writes, the order and the checks before each value are unchanged.
+- **The position restore tries again when a value doesn't match.** LMU's telemetry can be a step behind at the moment of
+  the restore, and a value such as fuel was then left out. As long as nothing has been written, it now takes a fresh
+  moment and tries again, up to two times.
+- The Copy log shows how long LMU's physics stood still in a position restore.
+
 ## v0.22.11
 
 - **Updating the app no longer needs a restart of LMU.** After an update with LMU still running, Active Reset refused to

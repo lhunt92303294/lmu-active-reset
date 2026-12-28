@@ -813,6 +813,7 @@ public sealed class BasicReset
                 if (lapUndo != null) UndoLaps(session, lapUndo);
                 throw;
             }
+            if (reset.Timing.Length > 0) AppInfo.Log("Position restore: " + reset.Timing + ".");
             LapEvent("restore done (position restore)", now: true);
             if (!fromDisk) FixLaps(session);
             double? kmh = reset.Motion?.ObservedSpeedKmh;

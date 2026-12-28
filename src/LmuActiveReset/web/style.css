@@ -578,6 +578,16 @@ body.dragging-files::after { content: ''; position: fixed; inset: 6px; border: 2
 .tel-laps .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tel-res-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
 .tel-res-foot .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tel-opt { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; font-size: 13px; cursor: pointer; }
+.tel-opt input { margin-top: 2px; accent-color: var(--accent); }
+.tel-opt span span { display: block; margin-top: 2px; }
+.tel-setup { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.tel-setup summary { cursor: pointer; font-size: 13px; font-weight: 700; }
+.tel-setup-grid { columns: 260px; column-gap: 28px; margin-top: 10px; font-size: 13px; }
+.tel-setup-sec { break-inside: avoid; margin-bottom: 14px; }
+.tel-setup-sec > b { display: block; margin-bottom: 4px; }
+.tel-setup-sec .kv { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.tel-setup-sec .kv span:last-child { text-align: right; }
 .tel-info .card-title .muted.small, .tel-res-head .muted { text-transform: none; letter-spacing: 0; font-weight: 600; }
 
 /* v0.17.3: the narrow rail (icons only) - the logo alone, the reset badge as a dot on its icon, Copy log as an icon */

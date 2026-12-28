@@ -340,3 +340,15 @@ Active Reset patch 46 (v0.22.5) - LMU's own start order
     menu; the menu-unchanged check is skipped then), and beforeApply runs between refreshsetups and applyPreset - where
     LMU's own singleplayer start sends the car with its team livery paint (SetCurrentVehicle). Order: refreshsetups,
     beforeApply, applyPreset, generateSaveFileFromSessionPreset, loadGame.
+
+Active Reset patch 47 (v0.23.0) - position restore: shorter, with a second look
+  DirectReset.Restore: waits until LMU's clock moves (at most 100 ms) instead of a fixed 50 ms; the checks at every
+    boundary read the shared memory without decoding tyres and details (SharedMemoryReader.ReadBoundary). Up to two more
+    tries, each in a pause of its own, when the state is not stable or IDirectResetExtension.WantsAnotherFrame says that
+    a value did not match - only while nothing has been written. Both 25 ms waits, the stability check, the writes and
+    their order are unchanged. DirectResetResult.Timing has the times for the log.
+  CarStateRestore.Prepare can run again: every try starts from nothing. A value that fails in all three tries is not
+    asked for again until a restore finds it.
+  ProcessMemory.ReadMany (neighbouring tyre nodes in one read, single reads when that fails) and
+    RequireWritableDataPages (one question per memory region while preparing; every write still makes its own check).
+  The idea of a retry on a fresh frame is from Inactive Reset v0.6.0.

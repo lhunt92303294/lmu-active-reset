@@ -23,7 +23,7 @@ public static class MotecConvert
     public sealed record Lap(int Number, double Start, double Length, bool Full, string Source, int LmuLap = 0);
 
     public sealed record Result(string Output, int Channels, double Duration, List<Lap> Laps, int Restores, int Splits,
-        int Exact, int Estimated, bool LapRecord, string Fastest);
+        int Exact, int Estimated, bool LapRecord, string Fastest, SetupExport.Setup? Setup = null);
 
     private static readonly string[] Wheels = ["FL", "FR", "RL", "RR"];
     private const int EventStepFreq = 10;
@@ -69,6 +69,8 @@ public static class MotecConvert
         public int? ChanId;
         public bool Int16;
         public double[] Data = [];
+        public float[]? Real;           // instead of Data: the extra channels, already in the file's 32-bit form (half the memory)
+        public int Length => Real?.Length ?? Data.Length;
     }
 
     private sealed class Session
@@ -86,16 +88,17 @@ public static class MotecConvert
         yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Le Mans Ultimate", "UserData", "Telemetry");
     }
 
-    public static Result Convert(string path)
+    /// <param name="allChannels">v0.23.0: also every other table of the recording, after the usual channels, under LMU's own
+    /// names and units (the usual channels stay exactly as they are).</param>
+    public static Result Convert(string path, bool allChannels = false)
     {
         if (!File.Exists(path)) throw new UserError("That file does not exist.");
         if (!path.EndsWith(".duckdb", StringComparison.OrdinalIgnoreCase)) throw new UserError("This is not an LMU telemetry recording (.duckdb).");
         Session session;
-        try { session = ReadSession(path); }
+        try { session = ReadSession(path, allChannels); }
         catch (DbException e) { throw new UserError("This recording can't be read: " + e.Message); }
 
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MoTeC");
-        if (!Directory.Exists(dir)) dir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
+        string dir = OutputFolder(path);
         string baseName = Path.GetFileNameWithoutExtension(path);
         string ldPath = Path.Combine(dir, baseName + ".ld"), ldxPath = Path.Combine(dir, baseName + ".ldx");
         try
@@ -116,28 +119,68 @@ public static class MotecConvert
         double? fastest = FastestLapSeconds(l);
         AppInfo.Log($"MoTeC convert: {Path.GetFileName(path)} -> {Path.GetFileName(ldPath)} - {session.Channels.Count} channels, " +
                     $"{session.Duration:0.0} s, {l.Count} laps, fastest {FormatLapTime(fastest) ?? "-"}.");
-        return new Result(ldPath, session.Channels.Count, session.Duration, laps, 0, 0, 0, 0, false, FormatLapTime(fastest) ?? "");
+        return new Result(ldPath, session.Channels.Count, session.Duration, laps, 0, 0, 0, 0, false, FormatLapTime(fastest) ?? "", SetupExport.Read(session.Meta));
+    }
+
+    private static string OutputFolder(string path)
+    {
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MoTeC");
+        return Directory.Exists(dir) ? dir : Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
+    }
+
+    /// <summary>v0.23.0: saves the car setup of a recording as a setup file, next to where its MoTeC log goes (never in LMU's
+    /// own folders). CarFound: the first lines came from one of the player's setups for the same car.</summary>
+    public static (string Output, bool CarFound) SaveSetup(string path, string? lmuFolder)
+    {
+        if (!File.Exists(path)) throw new UserError("That file does not exist.");
+        SetupExport.Setup? setup;
+        try
+        {
+            using var con = Open(path);
+            setup = SetupExport.Read(ReadMeta(con));
+        }
+        catch (DbException e) { throw new UserError("This recording can't be read: " + e.Message); }
+        if (setup == null) throw new UserError("LMU did not store a car setup in this recording.");
+        string name = Path.GetFileNameWithoutExtension(path), output = Path.Combine(OutputFolder(path), name + ".svm");
+        bool found;
+        try { found = SetupExport.Write(setup, output, name, SetupExport.SettingsFolder(path, lmuFolder)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UserError("The setup file can't be written: " + e.Message); }
+        AppInfo.Log($"Setup export: {Path.GetFileName(path)} -> {Path.GetFileName(output)} - {setup.Sections.Sum(s => s.Items.Count)} settings, car lines {(found ? "from a setup of the same car" : "not found")}.");
+        return (output, found);
     }
 
     // ------------------------------------------------------------------------------------------------ reading
 
-    private static Session ReadSession(string dbPath)
+    private static Dictionary<string, string> ReadMeta(DuckDBConnection con)
     {
-        using var con = new DuckDBConnection("DataSource=:memory:");
-        con.Open();
+        var meta = new Dictionary<string, string>();
+        foreach (var r in Query(con, "SELECT key, value FROM metadata")) meta[Str(r[0])] = Str(r[1]);
+        return meta;
+    }
+
+    private static DuckDBConnection Open(string dbPath)
+    {
+        var con = new DuckDBConnection("DataSource=:memory:");
         try
         {
+            con.Open();
             Run(con, $"ATTACH '{Esc(dbPath.Replace('\\', '/'))}' AS src (READ_ONLY)");
             Run(con, "USE src");
+            return con;
         }
         catch (DbException e)
         {
+            con.Dispose();
             string m = e.Message;
             if (m.Contains("lock", StringComparison.OrdinalIgnoreCase) || m.Contains("being used", StringComparison.OrdinalIgnoreCase))
                 throw new UserError("LMU is still writing this recording. Convert it after the session (or after LMU stops recording).");
             throw new UserError("This recording can't be opened: " + m);
         }
+    }
 
+    private static Session ReadSession(string dbPath, bool allChannels)
+    {
+        using var con = Open(dbPath);
         var gps = Query(con, "SELECT value FROM \"GPS Time\" ORDER BY rowid LIMIT 1");
         if (gps.Count == 0) throw new UserError("This recording has no session clock (\"GPS Time\" is empty).");
         double sessionStart = Num(gps[0][0]);
@@ -163,8 +206,7 @@ public static class MotecConvert
         long total100 = (long)Num(Query(con, "SELECT COUNT(*) as n FROM \"GPS Time\"")[0][0]);
         double duration = total100 / 100.0;
 
-        var meta = new Dictionary<string, string>();
-        foreach (var r in Query(con, "SELECT key, value FROM metadata")) meta[Str(r[0])] = Str(r[1]);
+        var meta = ReadMeta(con);
         var freqMap = new Dictionary<string, int>();
         foreach (var r in Query(con, "SELECT channelName, frequency FROM channelsList")) freqMap[Str(r[0])] = (int)Num(r[1]);
 
@@ -232,7 +274,52 @@ public static class MotecConvert
         channels.Add(new Chan { Name = "Beacon (Internal)", Freq = 1, Data = beacon, Int16 = true, ChanId = 110 });
         channels.Add(new Chan { Name = "Marker", Freq = 1, Data = new double[nBeacon], Int16 = true, ChanId = 310, Flag100 = 0x0100 });
 
+        if (allChannels) AddOtherChannels(con, channels, freqMap, sessionStart, duration);
+
         return new Session { Start = sessionStart, Duration = duration, Laps = laps, Meta = meta, Channels = channels };
+    }
+
+    // the session clock (too fine for a MoTeC channel's 32-bit numbers) and the lap number (its own channel above)
+    private static readonly HashSet<string> NotAsChannel = new(StringComparer.Ordinal) { "GPS Time", "Lap" };
+
+    /// <summary>Every table LMU lists (channelsList, eventsList) that the usual channels don't use.</summary>
+    private static void AddOtherChannels(DuckDBConnection con, List<Chan> channels, Dictionary<string, int> freqMap, double sessionStart, double duration)
+    {
+        var units = new List<(string Table, string Unit)>();
+        foreach (var (list, name) in new[] { ("channelsList", "channelName"), ("eventsList", "eventName") })
+            try { units.AddRange(Query(con, $"SELECT {name}, unit FROM {list} ORDER BY {name}").Select(r => (Str(r[0]), Str(r[1])))); }
+            catch (DbException) { }                     // an older recording without this list
+        var used = Map.Select(m => m.Table).ToHashSet(StringComparer.Ordinal);
+        var names = channels.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (table, unit) in units)
+        {
+            if (NotAsChannel.Contains(table) || !used.Add(table)) continue;
+            try
+            {
+                var cols = Query(con, $"SELECT column_name FROM information_schema.columns WHERE table_name = '{Esc(table)}'").Select(r => Str(r[0])).ToHashSet(StringComparer.Ordinal);
+                bool wheels = cols.Contains("value1") && cols.Contains("value4"), isEvent = cols.Contains("ts");
+                if (!wheels && !cols.Contains("value")) continue;
+                if (!isEvent && (!freqMap.TryGetValue(table, out var f) || f <= 0)) continue;   // no rate, no time axis
+                string[] values = wheels ? ["value1", "value2", "value3", "value4"] : ["value"];
+                var rows = Query(con, "SELECT " + (isEvent ? "ts, " : "") + string.Join(", ", values.Select(v => $"TRY_CAST({v} AS DOUBLE)")) +
+                                      $" FROM \"{table.Replace("\"", "\"\"")}\"" + (isEvent ? " ORDER BY ts" : ""));
+                if (rows.Count == 0) continue;
+                int at = isEvent ? 1 : 0;
+                for (int w = 0; w < values.Length; w++)
+                {
+                    string name = wheels ? $"{table} {Wheels[w]}" : table;
+                    if (name.Length > 31 || !names.Add(name)) continue;
+                    var data = rows.Select(r => Num(r[at + w])).ToArray();
+                    channels.Add(new Chan
+                    {
+                        Name = name, Short = "", Unit = unit, Freq = isEvent ? EventStepFreq : freqMap[table],
+                        Real = (isEvent ? StepHold(rows.Select(r => Num(r[0]) - sessionStart).ToArray(), data, EventStepFreq, duration) : data).Select(v => (float)v).ToArray(),
+                    });
+                }
+            }
+            catch (Exception e) when (e is DbException or InvalidCastException or FormatException or OverflowException)
+            { AppInfo.Log($"MoTeC convert: {table} left out - {e.Message}"); }
+        }
     }
 
     /// <summary>Step-hold of an event stream onto a fixed rate: each sample carries the last value at or before its time.</summary>
@@ -260,8 +347,8 @@ public static class MotecConvert
         var chans = s.Channels;
         var meta = s.Meta;
         int n = chans.Count;
-        var sizes = chans.Select(c => c.Data.Length * (c.Int16 ? 2 : 4)).ToArray();
-        long fileSize = ChanMetaStart + (long)n * ChanHeadSize + sizes.Sum(x => (long)x);
+        var sizes = chans.Select(c => (long)c.Length * (c.Int16 ? 2 : 4)).ToArray();
+        long fileSize = ChanMetaStart + (long)n * ChanHeadSize + sizes.Sum();
         if (fileSize > int.MaxValue) throw new UserError("This recording is too long for one MoTeC file.");
         var buf = new byte[fileSize];
         int metaPtr = ChanMetaStart, dataPtr = ChanMetaStart + n * ChanHeadSize;
@@ -287,7 +374,7 @@ public static class MotecConvert
         Str(buf, meta.GetValueOrDefault("SessionType", ""), EventPtr + 64, 64);
         U16(buf, EventPtr + 1152, VenuePtr);
 
-        int cur = dataPtr;
+        long cur = dataPtr;
         for (int i = 0; i < n; i++)
         {
             var c = chans[i];
@@ -295,7 +382,7 @@ public static class MotecConvert
             U32(buf, off, i == 0 ? 0 : ChanMetaStart + (i - 1) * ChanHeadSize);
             U32(buf, off + 4, i == n - 1 ? 0 : ChanMetaStart + (i + 1) * ChanHeadSize);
             U32(buf, off + 8, cur);
-            U32(buf, off + 12, c.Data.Length);
+            U32(buf, off + 12, c.Length);
             U16(buf, off + 16, c.ChanId ?? 0x2EE1 + i);
             U16(buf, off + 18, c.Int16 ? 0x03 : 0x07);
             U16(buf, off + 20, c.Int16 ? 2 : 4);
@@ -323,6 +410,7 @@ public static class MotecConvert
         foreach (var c in chans)
         {
             if (c.Int16) foreach (var v in c.Data) { BinaryPrimitives.WriteInt16LittleEndian(buf.AsSpan(d, 2), unchecked((short)(long)v)); d += 2; }
+            else if (c.Real != null) foreach (var v in c.Real) { BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(d, 4), v); d += 4; }
             else foreach (var v in c.Data) { BinaryPrimitives.WriteSingleLittleEndian(buf.AsSpan(d, 4), (float)v); d += 4; }
         }
         return buf;

@@ -1194,7 +1194,7 @@ function renderResetRestore() {
    Logger: the app's own telemetry logger - every run in LMU becomes a MoTeC log with the channel names of the team's logs;
    Advanced sets the rate of each channel. MoTeC tools: the lap fix (a log recorded with restores) and the converter for
    LMU's own recordings (.duckdb). Files can be picked or dropped anywhere on the window (see wireDrop). */
-const TEL = { results: [], running: false, queue: [] };
+const TEL = { results: [], running: false, queue: [], all: (() => { try { return localStorage.getItem('ar.telAll') === '1'; } catch (_) { return false; } })() };
 const telKind = path => /\.ld$/i.test(path) ? 'fix' : /\.duckdb$/i.test(path) ? 'convert' : '';
 const baseName = p => String(p || '').split(/[\\/]/).pop();
 function fmtLogTime(v) {
@@ -1251,7 +1251,10 @@ function renderTelemetry() {
         h('p', { class: 'hint', style: { marginTop: 0 } }, 'LMU can record telemetry itself (a .duckdb file in LMU\'s UserData\\Telemetry folder). The converter writes a ',
           'MoTeC log (.ld with its .ldx) with the channel names MoTeC workbooks for LMU recordings use, and a lap at every line crossing. ',
           'It is saved in Documents\\MoTeC (or next to the recording). Convert after the session: LMU keeps the file open while it records.'),
-        h('div', { class: 'rs-actions' }, ibtn('btn primary', 'file', 'Convert an LMU recording…', () => pickTelemetry('duckdb'))))),
+        h('div', { class: 'rs-actions' }, ibtn('btn primary', 'file', 'Convert an LMU recording…', () => pickTelemetry('duckdb'))),
+        h('label', { class: 'tel-opt' },
+          h('input', { type: 'checkbox', checked: TEL.all, onchange: e => { TEL.all = e.target.checked; try { localStorage.setItem('ar.telAll', TEL.all ? '1' : '0'); } catch (_) { /* not kept */ } } }),
+          h('span', null, h('b', null, 'All channels'), h('span', { class: 'muted small' }, 'Adds everything else LMU recorded, such as virtual energy, battery, regen, force feedback and tyre rim temperature. The usual channels stay the same; the file gets bigger.'))))),
     h('p', { class: 'hint tel-note' }, 'The lap fix uses LMU\'s lap start times, which this app keeps while it runs: with the app running during the session ',
       'every lap start is exact.'),
     TEL.results.length ? h('section', { class: 'card tel-results' },
@@ -1282,9 +1285,35 @@ function telResult(x) {
         h('span', { class: 'muted' }, fmtLogTime(l.start)),
         h('span', { class: 'num' }, fmtLap(l.length), (l.source || '').startsWith('estimated') ? h('span', { class: 'muted small' }, ' est.') : null)])) : null,
     (r.notes || []).map(t => h('p', { class: 'hint' }, t)),
+    r.setup ? telSetup(x) : null,
     h('div', { class: 'tel-res-foot' },
       h('span', { class: 'muted small', title: r.output }, 'Saved as ' + baseName(r.output)),
       ibtn('btn small', 'folder', 'Show in folder', () => api('telemetry/reveal', { path: r.output }).catch(e => toast(e.message, 'error')))));
+}
+
+/* v0.23.0: the car setup LMU stored in the recording */
+const SETUP_NAMES = { GENERAL: 'General', LEFTFENDER: 'Left fender', RIGHTFENDER: 'Right fender', FRONTWING: 'Front wing', REARWING: 'Rear wing', BODYAERO: 'Body and ducts',
+  SUSPENSION: 'Suspension', CONTROLS: 'Controls', ENGINE: 'Engine', DRIVELINE: 'Driveline', FRONTLEFT: 'Front left', FRONTRIGHT: 'Front right', REARLEFT: 'Rear left', REARRIGHT: 'Rear right' };
+const SETUP_ITEMS = { FWSetting: 'Front wing', RWSetting: 'Rear wing', TCSetting: 'TC', ABSSetting: 'ABS', RearBrakeSetting: 'Brake balance', PackerSetting: 'Packers',
+  TractionControlMapSetting: 'TC map', TCPowerCutMapSetting: 'TC power cut', TCSlipAngleMapSetting: 'TC slip angle', AntilockBrakeSystemMapSetting: 'ABS map', RearSplitSetting: 'Torque split' };
+const setupLabel = n => { if (SETUP_ITEMS[n]) return SETUP_ITEMS[n]; const t = n.replace(/Setting$/, '').replace(/3rd/, ' 3rd ').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/ +/g, ' ').trim().toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
+function telSetup(x) {
+  const secs = x.result.setup.sections.map(s => ({ name: s.name, items: s.items.filter(i => !/^(N\/A|Non-adjustable|Detached)$/.test(i[1].trim())) })).filter(s => s.items.length);
+  return h('div', { class: 'tel-setup' },
+    h('details', { open: x.setupOpen, ontoggle: e => { x.setupOpen = e.target.open; } },
+      h('summary', null, 'Car setup', h('span', { class: 'muted small' }, ' ' + x.result.setup.car)),
+      h('div', { class: 'tel-setup-grid' }, secs.map(s => h('div', { class: 'tel-setup-sec' }, h('b', null, SETUP_NAMES[s.name] || s.name),
+        s.items.map(i => h('div', { class: 'kv' }, h('span', { class: 'muted' }, setupLabel(i[0])), h('span', null, i[1]))))))),
+    x.svm ? h('p', { class: 'hint' }, 'Saved as ' + baseName(x.svm.output) + '. ',
+      x.svm.car_found ? '' : 'No setup of this car was found on this PC, so the file only names the car class; LMU may not accept it for this car. ',
+      'To load it in LMU, copy it into the track\'s folder in LMU\'s UserData\\player\\Settings. The tyre compound is not in it: choose the tyres in LMU.') : null,
+    h('div', { class: 'tel-res-foot' },
+      h('span', { class: 'muted small' }, 'As LMU stored it in the recording.'),
+      x.svm ? ibtn('btn small', 'folder', 'Show in folder', () => api('telemetry/reveal', { path: x.svm.output }).catch(e => toast(e.message, 'error')))
+        : ibtn('btn small', 'file', 'Save setup (.svm)', async () => {
+          try { x.svm = await api('motec/setup', { path: x.path }); } catch (e) { toast(e.message, 'error'); return; }
+          renderTelemetry();
+        })));
 }
 
 async function pickTelemetry(mode) {
@@ -1308,7 +1337,7 @@ async function runTelemetry(paths) {
     const x = { ...job, state: 'busy' };
     TEL.results.unshift(x);
     renderTelemetry();
-    try { x.result = await api(job.kind === 'fix' ? 'motec/fix' : 'motec/convert', { path: job.path }); x.state = 'done'; }
+    try { x.result = await api(job.kind === 'fix' ? 'motec/fix' : 'motec/convert', { path: job.path, all_channels: TEL.all }); x.state = 'done'; }
     catch (e) { x.state = 'error'; x.error = e.message; }
     renderTelemetry();
   }

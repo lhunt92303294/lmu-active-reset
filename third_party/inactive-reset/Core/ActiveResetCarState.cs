@@ -1259,11 +1259,33 @@ public sealed class CarStateRestore : IDirectResetExtension
     public CarStateRestore(GameSession game, CarStateSnapshot snapshot, SharedMemoryReader telemetry, bool newTyres = false)
     { _game = game; _snapshot = snapshot; _telemetry = telemetry; _newTyres = newTyres; Skipped.AddRange(snapshot.Skipped); }
 
+    // Active Reset patch 47 (v0.23.0): values whose place did not hold LMU's value at this moment. LMU's telemetry can be a step
+    // behind the physics when the pause starts, so the restore may prepare once more on a fresh frame (nothing is written yet).
+    // A value that fails in all three tries fails for another reason: it is not asked for again (per car, while the app runs)
+    // until a restore finds it again.
+    private readonly HashSet<string> _unproven = [];
+    private readonly Dictionary<string, int> _misses = [];
+    private static readonly HashSet<string> Hopeless = [];
+    public bool WantsAnotherFrame { get; private set; }
+
     public void Prepare()
     {
+        // every try starts clean: nothing of an earlier try may reach the writes
+        _unproven.Clear(); _plan.Clear(); _guarded.Clear(); _gas.Clear(); _rim.Clear();
+        _gasIssue = null; CarRebuilt = false; _before = null; _slot = -1;
+        Skipped.Clear(); Skipped.AddRange(_snapshot.Skipped);
         try { PrepareCore(); }
         catch (Exception e) when (e is not OperationCanceledException)
         { _plan.Clear(); Skipped.Add("car state (" + e.Message + ")"); }
+        lock (Hopeless)
+        {
+            string Key(string id) => _snapshot.Telemetry.VehicleName + "|" + id;
+            foreach (var (label, _) in _plan)
+                if (_snapshot.Values.FirstOrDefault(v => v.Quantity.Label == label) is { } found) Hopeless.Remove(Key(found.Quantity.Id));
+            foreach (var id in _unproven)
+                if ((_misses[id] = _misses.GetValueOrDefault(id) + 1) >= 3) Hopeless.Add(Key(id));
+            WantsAnotherFrame = _unproven.Any(id => !Hopeless.Contains(Key(id)));
+        }
     }
 
     private void PrepareCore()
@@ -1317,7 +1339,7 @@ public sealed class CarStateRestore : IDirectResetExtension
                     : new GuardWrite(s, address, bytes, memory.Base[s.Region] + (ulong)s.Pointer, memory.Objects[(s.Region, s.Pointer)].Address));
             }
             if (writes is { Count: 0 }) writes = null;
-            if (writes == null) Skipped.Add(q.Label + " (location could not be proven again)");
+            if (writes == null) { Skipped.Add(q.Label + " (location could not be proven again)"); _unproven.Add(q.Id); }
             else
             {
                 if (q.Id == "fuel")
@@ -1388,8 +1410,10 @@ public sealed class CarStateRestore : IDirectResetExtension
                 nodes = Enumerable.Range(0, count).Select(n => BitConverter.ToUInt64(fresh, n * 8)).ToArray();
                 if (nodes.Any(n => n < 0x10000)) { Skipped.Add("tyre temperatures (the new tyre model is incomplete)"); return; }
                 // the saved bytes and the new nodes' bytes must both be plain values (never pointers or garbage)
+                var held = t.NodeBytes.All(b => b.Length == t.NodeBytes[0].Length) ? m.ReadMany(nodes, t.NodeBytes[0].Length)
+                    : nodes.Select((n, i) => m.ReadBytes(n, t.NodeBytes[i].Length)).ToArray();
                 for (var n = 0; n < nodes.Length; n++)
-                    if (!PlainValues(t.NodeBytes[n]) || !PlainValues(m.ReadBytes(nodes[n], t.NodeBytes[n].Length)))
+                    if (!PlainValues(t.NodeBytes[n]) || !PlainValues(held[n]))
                     { Skipped.Add("tyre temperatures (the new tyre model has another layout)"); return; }
             }
             else
@@ -1402,7 +1426,7 @@ public sealed class CarStateRestore : IDirectResetExtension
             if (t.NodeWear != null)
             {
                 // the tread rubber (= tyre wear) of every node, only where the node holds a plain value now as well
-                var now = nodes.Select(n => m.ReadBytes(n + (ulong)CarStateService.NodeWearOffset, 8)).ToArray();
+                var now = m.ReadMany(nodes.Select(n => n + (ulong)CarStateService.NodeWearOffset).ToArray(), 8);
                 if (now.All(CarStateService.NodeWearValid))
                     for (var n = 0; n < nodes.Length; n++) writes.Add((nodes[n] + (ulong)CarStateService.NodeWearOffset, t.NodeWear[n], false));
                 else Skipped.Add("tyre tread wear (the tyre model looks different now)");
@@ -1422,7 +1446,7 @@ public sealed class CarStateRestore : IDirectResetExtension
             }
             for (var c = 0; c < t.Channels.Length; c++) writes.Add((wheel + _snapshot.TyreChannels[c], t.Channels[c], true));
         }
-        try { foreach (var (address, bytes, _) in writes) _game.Memory.RequireWritableDataPage(address, bytes.Length); }
+        try { _game.Memory.RequireWritableDataPages(writes.Select(w => (w.Item1, w.Item2.Length))); }
         catch (MemoryAccessException) { Skipped.Add("tyre temperatures (memory not writable)"); return; }
         _plan.Add(("tyre temperatures", writes));
         // the rims before the gas (a cold rim draws the restored gas's heat: the pressure drop after the pits)

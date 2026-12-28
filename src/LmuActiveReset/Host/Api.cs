@@ -58,15 +58,27 @@ public sealed class Api
             }
             case "motec/convert":   // v0.17.0: an LMU telemetry recording (.duckdb) to a MoTeC log (.ld)
             {
-                var r = MotecConvert.Convert(Req(b, "path"));
+                var r = MotecConvert.Convert(Req(b, "path"), J.Bool(J.Get(b, "all_channels")));
                 _st.RememberFolder("duckdb", Req(b, "path"));
                 return new Dictionary<string, object?>
                 {
                     ["output"] = r.Output, ["channels"] = r.Channels, ["duration"] = r.Duration, ["restores"] = r.Restores,
                     ["splits"] = r.Splits, ["exact"] = r.Exact, ["estimated"] = r.Estimated, ["lap_record"] = r.LapRecord, ["fastest"] = r.Fastest,
+                    // v0.23.0: the car setup LMU stored in the recording
+                    ["setup"] = r.Setup == null ? null : new Dictionary<string, object?>
+                    {
+                        ["car"] = r.Setup.Car,
+                        ["sections"] = r.Setup.Sections.Select(s => new Dictionary<string, object?>
+                            { ["name"] = s.Name, ["items"] = s.Items.Where(i => i.Text.Length > 0).Select(i => new object[] { i.Name, i.Text }).ToList() }).ToList(),
+                    },
                     ["laps"] = r.Laps.Select(l => new Dictionary<string, object?>
                         { ["n"] = l.Number, ["lmu_lap"] = l.LmuLap, ["start"] = l.Start, ["length"] = l.Length, ["full"] = l.Full, ["source"] = l.Source }).ToList(),
                 };
+            }
+            case "motec/setup":   // v0.23.0: the car setup of a recording as a setup file (.svm)
+            {
+                var (output, carFound) = MotecConvert.SaveSetup(Req(b, "path"), _reset.LmuFolder);
+                return new Dictionary<string, object?> { ["output"] = output, ["car_found"] = carFound };
             }
             case "telemetry/reveal":   // v0.17.3: show a fixed or converted MoTeC file in Explorer
             {

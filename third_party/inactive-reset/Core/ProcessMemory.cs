@@ -114,6 +114,29 @@ public sealed partial class ProcessMemory : IDisposable
         return buffer;
     }
 
+    /// <summary>Active Reset patch 47: the same length at many addresses. Neighbours are read together (gaps up to a page);
+    /// where such a block can't be read as a whole, each address is read on its own, exactly as ReadBytes does.</summary>
+    internal byte[][] ReadMany(IReadOnlyList<ulong> addresses, int length)
+    {
+        const int block = 0x10000, gap = 0x1000;
+        var result = new byte[addresses.Count][];
+        var order = Enumerable.Range(0, addresses.Count).OrderBy(i => addresses[i]).ToArray();
+        for (var first = 0; first < order.Length;)
+        {
+            var start = addresses[order[first]];
+            var last = first;
+            while (last + 1 < order.Length && addresses[order[last + 1]] - addresses[order[last]] <= gap &&
+                   addresses[order[last + 1]] - start + (ulong)length <= block) last++;
+            var size = checked((int)(addresses[order[last]] - start) + length);
+            var bytes = new byte[size];
+            var whole = last > first && TryRead(start, bytes, out _);
+            for (var i = first; i <= last; i++)
+                result[order[i]] = whole ? bytes.AsSpan((int)(addresses[order[i]] - start), length).ToArray() : ReadBytes(addresses[order[i]], length);
+            first = last + 1;
+        }
+        return result;
+    }
+
     public byte ReadByte(ulong address)
     {
         Span<byte> buffer = stackalloc byte[1];
@@ -202,7 +225,19 @@ public sealed partial class ProcessMemory : IDisposable
     /// non-guard data page. An executable page here would mean we are about to
     /// write code, which this tool never does.
     /// </summary>
-    public void RequireWritableDataPage(ulong address, int length)
+    public void RequireWritableDataPage(ulong address, int length) => WritableRegion(address, length);
+
+    /// <summary>Active Reset patch 47: the same check for many targets; one inside the region that was just accepted needs no
+    /// question of its own. Every write still makes its own check.</summary>
+    internal void RequireWritableDataPages(IEnumerable<(ulong Address, int Length)> targets)
+    {
+        ulong begin = 0, end = 0;
+        foreach (var (address, length) in targets)
+            if (!(end != 0 && address >= begin && address < end && (ulong)length <= end - address))
+                (begin, end) = WritableRegion(address, length);
+    }
+
+    private (ulong Begin, ulong End) WritableRegion(ulong address, int length)
     {
         if (address == 0)
         {
@@ -236,6 +271,7 @@ public sealed partial class ProcessMemory : IDisposable
                 $"writable, non-executable data page (state 0x{info.State:X}, " +
                 $"protect 0x{info.Protect:X}); refusing. This tool never changes page protection.");
         }
+        return (regionBase, regionEnd);
     }
 
     // ---- module ------------------------------------------------------------
