@@ -50,6 +50,7 @@
   <ItemGroup>
     <None Remove="web\**\*;Assets\app.ico" />
     <Resource Include="Assets\app.ico" />
+    <EmbeddedResource Include="Assets\countdown\*.wav" LogicalName="countdown.%(Filename)%(Extension)" />
     <Content Include="web\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\THIRD_PARTY_LICENSES.txt" Link="THIRD_PARTY_LICENSES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

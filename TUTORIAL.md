@@ -115,8 +115,9 @@ up to 10 seconds. **Instant**, the lowest position, means no pause.
 
 - The car goes back to the checkpoint first. Then LMU waits, without its pause menu, and goes on at the saved speed.
 - **Press Restore again** during the countdown to drive on at once. You can't save a checkpoint during it.
-- The **countdown** shows on the status overlay, so switch that on to see it. The **Countdown sounds** switch and their
-  **Volume** are on the Overlay page; they are off until you switch them on.
+- The **countdown** shows on the status overlay, so switch that on to see it. The **Countdown sounds** switch,
+  the **Sound** (ten to choose from, **Play** lets you hear it) and the **Volume** are on the Overlay page. The sounds are
+  off until you switch them on.
 - Your **wheel has no force** during the pause. Hold it the way you need it when the driving goes on.
 - Everything in the session waits, also other cars and the clock. The attempt timer starts after the pause.
 - With *Exact restore after the pits* switched off, only the position restore pauses.

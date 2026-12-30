@@ -8,7 +8,7 @@ Newest first.
   menu, so you can see what is ahead. Set it with the slider on the Restore page or the Overlay page (it is the same
   setting). It starts at **Instant**: no pause, as before. Press Restore again to drive on at once.
 - **Countdown on the overlay** during the pause (when the status overlay is on).
-- **Countdown sounds**, with their own switch and volume on the Overlay page. Off until you switch them on.
+- **Countdown sounds**: choose from ten, with a switch and a volume, on the Overlay page. Off until you switch them on.
 - An attempt is timed from the end of the pause.
 - What a restore writes, the order and the checks are unchanged. If the app closes or hangs during the pause, LMU goes on
   by itself. Your wheel has no force during the pause.

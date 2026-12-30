@@ -1128,6 +1128,7 @@ function renderResetControls() {
 function pauseCard(sounds) {
   const p = RS.settings.pause || { seconds: 0, max: 10, sound: false, volume: 100 };
   const shown = !!(RS.settings.overlay && RS.settings.overlay.show);
+  const listen = () => api('reset/countdown-test', {}).catch(e => toast(e.message, 'error'));
   const secs = v => v > 0 ? v + ' s' : 'Instant';
   const range = (label, max, step, value, fmt, send) => h('label', { class: 'range-row' },
     h('span', { class: 'set-title' }, label),
@@ -1140,17 +1141,23 @@ function pauseCard(sounds) {
     h('p', { class: 'hint' }, 'The car goes back to the checkpoint first. Then LMU waits, so you can see what is ahead, and drives on after the countdown. ',
       'Press Restore again to drive on at once.'),
     range('Pause', p.max, 1, p.seconds, secs, v => resetApi('reset/pause', { seconds: v })),
-    sounds && setRow('Countdown sounds', { hint: 'A note every second and a higher one when you can drive.', checked: !!p.sound, onchange: on => resetApi('reset/pause', { sound: on }) }),
+    sounds && setRow('Countdown sounds', { hint: 'A note every second and a different one when you can drive.', checked: !!p.sound, onchange: on => resetApi('reset/pause', { sound: on }) }),
+    sounds && setRow('Sound', { hint: 'You hear two notes and "go" when you choose one.', control: h('div', { class: 'pause-pick' },
+      h('select', { class: 'pause-style', 'aria-label': 'Countdown sound', onchange: async e => {
+        const style = e.target.value; e.target.blur();
+        if (await resetApi('reset/pause', { style })) listen();
+      } }, (p.styles || []).map(s => h('option', { value: s.id, selected: s.id === p.style }, s.name))),
+      h('button', { class: 'btn small', onclick: listen }, ic('play'), 'Play')) }),
     sounds && range('Volume', 150, 5, p.volume, v => v + '%', async v => {
       const r = await resetApi('reset/pause', { volume: v });
-      if (r && v > 0) api('reset/sound-test', { name: 'countdown' }).catch(e => toast(e.message, 'error'));
+      if (r && v > 0) listen();
     }),
     p.seconds > 0 && p.problem ? h('p', { class: 'hint bad' }, 'Not available right now: ' + p.problem) : null,
     p.seconds > 0 && p.exact === false ? h('p', { class: 'hint bad' }, 'With "Exact restore after the pits" off, only the position restore pauses. Switch it on for the exact restore.') : null,
     h('p', { class: 'hint' }, 'Your wheel has no force during the pause: hold it the way you need it when the driving goes on. ',
       shown ? 'The countdown shows on the overlay.' : 'To see the countdown, switch on the status overlay' + (sounds ? ' above.' : ' on the Overlay page. The countdown sounds are there too.')));
 }
-const pauseDragging = () => !!(document.activeElement && document.activeElement.classList.contains('pause-range'));
+const pauseDragging = () => !!(document.activeElement && /pause-(range|style)/.test(document.activeElement.className));
 
 /* the restore: which one is used now, its options (v0.20.0: with an info button each) and the car values it has learned */
 function renderResetRestore() {

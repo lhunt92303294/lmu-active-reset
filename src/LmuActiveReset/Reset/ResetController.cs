@@ -107,6 +107,7 @@ public sealed class ResetController : IDisposable
         _basic.CarStateEnabled = _settings.BasicCarState;
         _basic.RequireReleasedControls = _settings.BasicRequireReleased;
         _basic.LapFixEnabled = _settings.LapFix;
+        Sounds.UseCountdown(_settings.PauseSoundStyle);
         _hold = new ResumeHold(() => !_eacBlocked, PauseMenuOpen, name => { if (_settings.PauseSound) Sounds.Play(name); }, HoldChanged)
         { Seconds = _settings.PauseSeconds };
         _basic.BeforeResume = _hold.InsideRestore;
@@ -343,7 +344,7 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"Engine: {_engine ?? "-"} (full reset = Sector on exe {ResetRuntime.SupportedExeSha256[..8]} or a ready build pack, other builds = Basic reset)   Basic speed/gear: {_settings.BasicRestoreSpeed}   Basic standard routes: {_basic.StandardRoutes}");
             sb.AppendLine($"Basic car state: {_settings.BasicCarState} - " + string.Join("; ", _basic.CarStatusView().Select(r => $"{r["label"]}: {r["status"]}")));
             sb.AppendLine($"Through the pits: {_settings.ThroughPits}   copy ready for this LMU: {_basic.ReadyFor(_enginePid)}   copy kept: {_pitCopy}   in use: {IsTrue(_state["pit_checkpoint"])}");
-            sb.AppendLine($"Pause after a restore: {_settings.PauseSeconds} s, sound {_settings.PauseSound}, ready {_hold.Ready}{(_hold.Problem is { } hp ? " - " + hp : "")}");
+            sb.AppendLine($"Pause after a restore: {_settings.PauseSeconds} s, sound {_settings.PauseSound} ({_settings.PauseSoundStyle}), ready {_hold.Ready}{(_hold.Problem is { } hp ? " - " + hp : "")}");
             sb.AppendLine($"Fast restore: {_settings.FastRestore}   last restores (preparation + restore, ms): "
                           + (_restoreTimes.Count == 0 ? "-" : string.Join(", ", _restoreTimes.Select(x => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{x.Prepare:0}+{x.Restore:0}{(x.Fast ? " fast" : "")}")))));
             var carry = SectorCarry.Read(_enginePid);
@@ -538,12 +539,18 @@ public sealed class ResetController : IDisposable
         });
     }
 
-    public void SetPause(int? seconds, bool? sound)
+    public void SetPause(int? seconds, bool? sound, string? style)
     {
         lock (_lock)
         {
             if (seconds is int s) _settings.PauseSeconds = _hold.Seconds = ResumeHold.Clamp(s);
             if (sound is bool b) _settings.PauseSound = b;
+            if (style != null)
+            {
+                if (!CountdownSounds.Known(style)) throw new UserError("Unknown countdown sound.");
+                _settings.PauseSoundStyle = style;
+                Sounds.UseCountdown(style);
+            }
             SaveSettings();
         }
     }
@@ -2269,6 +2276,7 @@ public sealed class ResetController : IDisposable
                     ["pause"] = new Dictionary<string, object?>
                     {
                         ["seconds"] = _settings.PauseSeconds, ["max"] = ResumeHold.MaxSeconds, ["sound"] = _settings.PauseSound,
+                        ["style"] = _settings.PauseSoundStyle, ["styles"] = CountdownSounds.Styles.Select(s => new Dictionary<string, object?> { ["id"] = s.Id, ["name"] = s.Name }).ToList(),
                         ["volume"] = Sounds.Volume("countdown"), ["ready"] = _hold.Ready, ["problem"] = _hold.Problem,
                         ["exact"] = _engine != "sector" || ResetRuntime.SelectedPack is not null,
                     },

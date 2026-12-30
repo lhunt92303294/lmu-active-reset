@@ -111,6 +111,7 @@ public sealed class Api
             case "reset/detect": _reset.DetectFolder(); return _reset.View();
             case "reset/keys": _reset.SetKeys(Req(b, "save"), Req(b, "restore")); return _reset.View();
             case "reset/sound": _reset.SetSound(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/countdown-test": Sounds.PlayCountdownPreview(); return Empty();
             case "reset/sound-test": Sounds.Play(J.Str(J.Get(b, "name"), "save")); return Empty();
             case "reset/sound-import": _reset.SetCustomSound(Req(b, "name"), Req(b, "path")); return _reset.View();
             case "reset/sound-clear": _reset.SetCustomSound(Req(b, "name"), null); return _reset.View();
@@ -131,7 +132,8 @@ public sealed class Api
             case "reset/exact-after-pits": _reset.SetExactAfterPits(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/fast-restore": _reset.SetFastRestore(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/pause":
-                _reset.SetPause(J.Has(b, "seconds") ? (int)Math.Round(J.Num(J.Get(b, "seconds"))) : null, J.Has(b, "sound") ? J.Bool(J.Get(b, "sound")) : null);
+                _reset.SetPause(J.Has(b, "seconds") ? (int)Math.Round(J.Num(J.Get(b, "seconds"))) : null, J.Has(b, "sound") ? J.Bool(J.Get(b, "sound")) : null,
+                    J.Has(b, "style") ? J.Str(J.Get(b, "style"), "") : null);
                 if (J.Has(b, "volume")) _reset.SetPauseVolume((int)Math.Round(J.Num(J.Get(b, "volume"))));
                 return _reset.View();
             case "reset/through-pits": _reset.SetThroughPits(J.Bool(J.Get(b, "on"))); return _reset.View();

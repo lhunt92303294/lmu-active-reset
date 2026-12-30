@@ -1021,3 +1021,5 @@ body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparen
 .lch-num input::placeholder { color: var(--muted); }
 .lch-wx-mode { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); }
 .pause-card > .hint:first-of-type { margin-bottom: 10px; }
+.pause-pick { display: flex; align-items: center; gap: 8px; }
+.pause-pick select { min-width: 170px; }

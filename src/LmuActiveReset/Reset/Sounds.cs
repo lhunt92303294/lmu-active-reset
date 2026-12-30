@@ -26,7 +26,7 @@ public static class Sounds
         ["save"] = new[] { (660.0, 0.09), (880.0, 0.13) },
         ["restore"] = new[] { (880.0, 0.08), (1100.0, 0.08), (1320.0, 0.14) },
         ["rejected"] = new[] { (330.0, 0.15), (220.0, 0.19) },
-        ["countdown"] = [], ["go"] = [],                    // v0.24.0: made by CountdownSounds
+        ["countdown"] = [], ["go"] = [],                    // v0.24.0: see CountdownSounds
     };
 
     private static readonly object Lock = new();
@@ -42,6 +42,29 @@ public static class Sounds
         if (!Tones.ContainsKey(name)) throw new UserError("Unknown sound.");
     }
 
+    private static string _countdownStyle = CountdownSounds.Default;
+
+    /// <summary>v0.24.0: which of the countdown sounds is used.</summary>
+    public static void UseCountdown(string style)
+    {
+        lock (Lock)
+        {
+            if (!CountdownSounds.Known(style) || style == _countdownStyle) return;
+            _countdownStyle = style;
+            ToneCache.Remove("countdown");
+            ToneCache.Remove("go");
+        }
+    }
+
+    /// <summary>Plays the chosen countdown (two notes and "go") at its volume.</summary>
+    public static void PlayCountdownPreview()
+    {
+        string style;
+        lock (Lock) style = _countdownStyle;
+        try { new SoundPlayer(new MemoryStream(WithVolume(CountdownSounds.Preview(style), Volume("countdown") / 100.0))).Play(); }
+        catch (Exception e) { AppInfo.Log("Sound: " + e.Message); }
+    }
+
     private static byte[] ToneWav(string name)
     {
         lock (Lock)
@@ -49,8 +72,8 @@ public static class Sounds
             if (ToneCache.TryGetValue(name, out var b)) return b;
             b = name switch
             {
-                "countdown" => CountdownSounds.Wav(CountdownSounds.Tick),
-                "go" => CountdownSounds.Wav(CountdownSounds.Go),
+                "countdown" => CountdownSounds.Wav(_countdownStyle, "tick"),
+                "go" => CountdownSounds.Wav(_countdownStyle, "go"),
                 _ => BuildTones(Tones[name]),
             };
             ToneCache[name] = b;

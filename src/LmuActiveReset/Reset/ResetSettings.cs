@@ -27,6 +27,7 @@ public sealed class ResetSettings
     public bool FastRestore;               // v0.22.8 (test): the fast mode of the exact restore; off by default
     public int PauseSeconds;               // v0.24.0: LMU waits this long after a restore (0 = off, at most 10)
     public bool PauseSound;                // ... with countdown sounds (off until the user switches them on, like the overlay)
+    public string PauseSoundStyle = CountdownSounds.Default;    // ... which one (CountdownSounds.Styles)
     public bool LapFix = true;             // after a restore, put LMU's lap count back to the checkpoint's lap
     public bool BasicRequireReleased;      // Basic reset: only restore with released pedals and a centred wheel (off by default)        // full reset: keep a copy of the checkpoint that survives a garage visit (setup change)
     public double OverlayScale = 1.0;      // 0.8 - 1.6
@@ -78,6 +79,7 @@ public sealed class ResetSettings
                 s.FastRestore = (bool?)o["fast_restore"] ?? false;
                 s.PauseSeconds = ResumeHold.Clamp((int?)o["pause_seconds"] ?? 0);
                 s.PauseSound = (bool?)o["pause_sound"] ?? false;
+                s.PauseSoundStyle = (string?)o["pause_sound_style"] is { } style && CountdownSounds.Known(style) ? style : CountdownSounds.Default;
                 s.PitTest = (bool?)o["pit_test"] ?? false;
                 // v0.16.0: on by default - switched on once for settings written before (they always held "false")
                 s.ExactAfterPits = o["exact_after_pits_default_on"] is null || ((bool?)o["exact_after_pits"] ?? true);
@@ -111,7 +113,7 @@ public sealed class ResetSettings
             ["enabled"] = Enabled, ["lmu_folder"] = LmuFolder, ["save_key"] = SaveKey, ["restore_key"] = RestoreKey, ["sound"] = Sound,
             ["save_button"] = WriteButton(SaveButton), ["restore_button"] = WriteButton(RestoreButton),
             ["finish_m"] = FinishM, ["all_sessions"] = AllSessions, ["tray"] = TrayOnMinimize, ["basic_restore_speed"] = BasicRestoreSpeed, ["basic_car_state"] = BasicCarState,
-            ["through_pits"] = ThroughPits, ["basic_require_released"] = BasicRequireReleased, ["lap_fix"] = LapFix, ["pit_test"] = PitTest, ["pause_seconds"] = PauseSeconds, ["pause_sound"] = PauseSound, ["fast_restore"] = FastRestore, ["exact_after_pits"] = ExactAfterPits, ["exact_after_pits_default_on"] = true,
+            ["through_pits"] = ThroughPits, ["basic_require_released"] = BasicRequireReleased, ["lap_fix"] = LapFix, ["pit_test"] = PitTest, ["pause_seconds"] = PauseSeconds, ["pause_sound"] = PauseSound, ["pause_sound_style"] = PauseSoundStyle, ["fast_restore"] = FastRestore, ["exact_after_pits"] = ExactAfterPits, ["exact_after_pits_default_on"] = true,
             ["overlay"] = new JsonObject
             {
                 ["show"] = Overlay, ["auto_hide"] = OverlayAutoHide, ["lock"] = OverlayLock, ["hide_off_track"] = OverlayHideOffTrack,
