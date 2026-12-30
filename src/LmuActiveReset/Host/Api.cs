@@ -130,6 +130,10 @@ public sealed class Api
             case "reset/pit-test": _reset.SetPitTest(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/exact-after-pits": _reset.SetExactAfterPits(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/fast-restore": _reset.SetFastRestore(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/pause":
+                _reset.SetPause(J.Has(b, "seconds") ? (int)Math.Round(J.Num(J.Get(b, "seconds"))) : null, J.Has(b, "sound") ? J.Bool(J.Get(b, "sound")) : null);
+                if (J.Has(b, "volume")) _reset.SetPauseVolume((int)Math.Round(J.Num(J.Get(b, "volume"))));
+                return _reset.View();
             case "reset/through-pits": _reset.SetThroughPits(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/all-sessions": _reset.SetAllSessions(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/finish":

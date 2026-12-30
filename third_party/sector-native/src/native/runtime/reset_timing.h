@@ -15,7 +15,8 @@ struct Section {
     double save_ms, prepare_ms, restore_ms;         // 24, 32, 40: the last of each
     double restore_write_ms;           // 48: of the restore: plan, writes and read-back, without the final check
     uint64_t restore_fields;           // 56
-    uint64_t pad[8];
+    volatile LONG64 restores_completed; // 64: v0.24.0: +1 at every restore that completed, right before LMU goes on
+    uint64_t pad[7];
 };
 static_assert(sizeof(Section) == 128, "timing ABI");
 

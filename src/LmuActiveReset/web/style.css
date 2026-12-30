@@ -668,6 +668,7 @@ body.dragging-files::after { content: ''; position: fixed; inset: 6px; border: 2
   font: italic 700 11px/1 Georgia, "Times New Roman", serif; display: inline-grid; place-items: center; padding: 0; cursor: help; }
 .info-btn:hover, .info-btn:focus-visible { border-color: var(--accent); color: var(--accent-text); }
 .range-row { display: grid; grid-template-columns: minmax(0, 1fr) 200px 48px; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.pause-card .range-row { grid-template-columns: minmax(0, 1fr) minmax(200px, 340px) 60px; }
 .range-row input { width: 100%; accent-color: var(--accent); }
 .range-row b { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 650; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 1280px; align-items: start; }
@@ -1019,3 +1020,4 @@ body.has-bg .empty { background: color-mix(in srgb, var(--panel) 88%, transparen
 .lch-step span.muted { color: var(--muted); font-style: italic; }
 .lch-num input::placeholder { color: var(--muted); }
 .lch-wx-mode { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); }
+.pause-card > .hint:first-of-type { margin-bottom: 10px; }

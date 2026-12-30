@@ -27,6 +27,7 @@ from sector.observers.run_physics_observer import k, modules, read_process, load
 from sector.runtime.resident_identity import HOST_REVISION
 from sector.ar_sessions import waiting_text  # Active Reset: also race-weekend sessions
 from sector.ar_pit import app_carry_restore as _app_carry_restore  # Active Reset: through the pits
+from sector.ar_pit import app_hold as _app_hold  # Active Reset: the pause after a restore
 
 MAGIC = 0x4C4D555253543031
 
@@ -555,7 +556,8 @@ def run(args):
                     )
                     command = hotkeys.poll(
                         focused,
-                        bool(ipc.allow),
+                        # Active Reset: no new save or restore while the app's countdown runs
+                        bool(ipc.allow) and (bool(hotkeys.pending) or not _app_hold()),
                         save,
                         restore,
                         modifiers,

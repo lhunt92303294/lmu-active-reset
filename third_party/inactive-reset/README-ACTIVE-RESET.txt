@@ -357,3 +357,7 @@ Active Reset patch 48 (v0.23.1) - LMU's pit state for the exact restore (read on
   Core/ActiveResetPitState.cs (PitPlace.Find): the addresses of pitState / pitFlag and countLapFlag of the player's car,
     from the same resolver the position restore uses. Sector's module clears them (sector-native restore/pit_state.h).
   LapMark.InPits: LMU's pit flag at the save. Nothing changes in the position restore.
+
+Active Reset patch 49 (v0.24.0) - an optional pause before LMU goes on
+  DirectReset.Restore has an optional beforeResume, called when everything is written and checked, still inside the
+  restore's own physics pause. Without it nothing changes. Values, order and checks are the same as before.

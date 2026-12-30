@@ -102,11 +102,27 @@ public sealed class AttemptTracker : IDisposable
     {
         lock (_lock)
         {
+            // v0.24.0: the listener can report a restore only after the pause: the attempt starts when the driving goes on
+            if (at >= _heldFrom.AddSeconds(-2) && at <= _heldTo.AddSeconds(1.5)) at = _heldTo;
             if (_cps.Count == 0) return;            // a restore without a known checkpoint (saved before the app connected)
             var cp = _cps[^1];
             Close(cp, "aborted");
             cp.Restores++;
             cp.Attempts.Add(new Attempt { No = cp.Attempts.Count + 1, Start = at, From = "restore" });
+        }
+    }
+
+    private DateTime _heldFrom = DateTime.MaxValue, _heldTo = DateTime.MinValue;
+
+    /// <summary>v0.24.0: LMU waited after a restore: the attempt that began with it is timed from the end of the pause.</summary>
+    public void Held(DateTime from, DateTime to)
+    {
+        lock (_lock)
+        {
+            _heldFrom = from;
+            _heldTo = to;
+            if (_cps.Count > 0 && _cps[^1].Attempts.LastOrDefault() is { State: "running", From: "restore" } a && a.Start >= from.AddSeconds(-2) && a.Start < to)
+                a.Start = to;
         }
     }
 

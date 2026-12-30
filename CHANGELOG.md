@@ -2,6 +2,17 @@
 
 Newest first.
 
+## v0.24.0
+
+- **Pause after a restore.** The car goes back to the checkpoint first, then LMU waits up to 10 seconds, without its pause
+  menu, so you can see what is ahead. Set it with the slider on the Restore page or the Overlay page (it is the same
+  setting). It starts at **Instant**: no pause, as before. Press Restore again to drive on at once.
+- **Countdown on the overlay** during the pause (when the status overlay is on).
+- **Countdown sounds**, with their own switch and volume on the Overlay page. Off until you switch them on.
+- An attempt is timed from the end of the pause.
+- What a restore writes, the order and the checks are unchanged. If the app closes or hangs during the pause, LMU goes on
+  by itself. Your wheel has no force during the pause.
+
 ## v0.23.1
 
 - **No more false pit speeding penalty after a restore from the pits.** After an exact restore from the garage LMU still

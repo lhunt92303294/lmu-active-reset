@@ -76,3 +76,6 @@ v0.22.9: physical_reset_hotkeys.py - 93008 with check 9311..9325 (9310 + the fai
 v0.22.11: resident_identity.py - a module loaded by an earlier version of the app (a sibling of the runtime copy in use) is
   recognised, so updating the app does not need a restart of LMU. Its file hash, its clean stop and LMU's restored code
   are still checked.
+
+v0.24.0: ar_pit.py, reset_host_runner.py - while the app's pause after a restore runs (the file in AR_HOLD_FLAG exists),
+  the listener takes no new save or restore key: the restore key ends the pause. Without the file nothing changes.

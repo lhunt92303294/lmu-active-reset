@@ -1,4 +1,4 @@
-# LMU Active Reset v0.23.1 – Tutorial
+# LMU Active Reset v0.24.0 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -107,6 +107,20 @@ briefly (cyan, violet, red).
 - It never takes the focus away from LMU, so keys and wheel buttons keep working, and it stays when the app is in the tray.
 - Set LMU's display mode to **Borderless** or **Windowed**: Windows can't draw anything over a game in exclusive
   fullscreen.
+
+### Pause after a restore
+
+Want a moment to get ready? Set **Pause** on the **Restore** page or the **Overlay** page (it is one setting, shown twice),
+up to 10 seconds. **Instant**, the lowest position, means no pause.
+
+- The car goes back to the checkpoint first. Then LMU waits, without its pause menu, and goes on at the saved speed.
+- **Press Restore again** during the countdown to drive on at once. You can't save a checkpoint during it.
+- The **countdown** shows on the status overlay, so switch that on to see it. The **Countdown sounds** switch and their
+  **Volume** are on the Overlay page; they are off until you switch them on.
+- Your **wheel has no force** during the pause. Hold it the way you need it when the driving goes on.
+- Everything in the session waits, also other cars and the clock. The attempt timer starts after the pause.
+- With *Exact restore after the pits* switched off, only the position restore pauses.
+- If the app closes or stops answering during the pause, LMU goes on by itself.
 
 ### Attempt timer and practice log
 

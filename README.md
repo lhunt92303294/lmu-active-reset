@@ -1,4 +1,4 @@
-# LMU Active Reset  v0.23.1
+# LMU Active Reset  v0.24.0
 
 A Windows app for **Le Mans Ultimate**: save the state of your car in an **offline** session and jump back to it with
 one key or wheel button, so you can practise the same corner or sector again and again. With sounds, an attempt timer
@@ -58,6 +58,7 @@ For whoever publishes new versions.
 | `src/LmuActiveReset/Host/` | Serves the front end and its JSON API straight into the window (no web server, no network port) |
 | `src/LmuActiveReset/Reset/` | Active Reset: game detection, EAC block, offline-session check, launch without EAC, listener process, wheel buttons, sounds, attempt timer |
 | `src/LmuActiveReset/Reset/BasicReset.cs` | The position restore (Inactive Reset's engine) for LMU builds Sector does not support |
+| `src/LmuActiveReset/Reset/ResumeHold.cs`, `PauseGuard.cs` | The pause after a restore, and the small helper process that ends it if the app closes |
 | `src/LmuActiveReset/Overlay.cs` | The status overlay (always-on-top window) |
 | `src/LmuActiveReset/SupportLog.cs` | "Copy log for help" |
 | `src/LmuActiveReset/web/` | The user interface (HTML / CSS / JavaScript, no build step) |

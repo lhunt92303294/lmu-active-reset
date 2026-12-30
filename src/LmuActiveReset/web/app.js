@@ -1123,10 +1123,39 @@ function renderResetControls() {
           'the original. Volume 0-150% (100% = as recorded); you hear it after you let go of the slider.'))));
 }
 
+/* the pause after a restore (v0.24.0): the same slider on the Restore and the Overlay page - one setting, shown twice; the sounds
+   are on the Overlay page only */
+function pauseCard(sounds) {
+  const p = RS.settings.pause || { seconds: 0, max: 10, sound: false, volume: 100 };
+  const shown = !!(RS.settings.overlay && RS.settings.overlay.show);
+  const secs = v => v > 0 ? v + ' s' : 'Instant';
+  const range = (label, max, step, value, fmt, send) => h('label', { class: 'range-row' },
+    h('span', { class: 'set-title' }, label),
+    h('input', { type: 'range', class: 'pause-range', min: 0, max, step, value, 'aria-label': label,
+      oninput: e => { e.target.nextSibling.textContent = fmt(parseInt(e.target.value, 10)); },
+      onchange: e => { const v = parseInt(e.target.value, 10); e.target.blur(); send(v); } }),
+    h('b', null, fmt(value)));
+  return h('section', { class: 'card pause-card' },
+    cardTitle('Pause after a restore'),
+    h('p', { class: 'hint' }, 'The car goes back to the checkpoint first. Then LMU waits, so you can see what is ahead, and drives on after the countdown. ',
+      'Press Restore again to drive on at once.'),
+    range('Pause', p.max, 1, p.seconds, secs, v => resetApi('reset/pause', { seconds: v })),
+    sounds && setRow('Countdown sounds', { hint: 'A note every second and a higher one when you can drive.', checked: !!p.sound, onchange: on => resetApi('reset/pause', { sound: on }) }),
+    sounds && range('Volume', 150, 5, p.volume, v => v + '%', async v => {
+      const r = await resetApi('reset/pause', { volume: v });
+      if (r && v > 0) api('reset/sound-test', { name: 'countdown' }).catch(e => toast(e.message, 'error'));
+    }),
+    p.seconds > 0 && p.problem ? h('p', { class: 'hint bad' }, 'Not available right now: ' + p.problem) : null,
+    p.seconds > 0 && p.exact === false ? h('p', { class: 'hint bad' }, 'With "Exact restore after the pits" off, only the position restore pauses. Switch it on for the exact restore.') : null,
+    h('p', { class: 'hint' }, 'Your wheel has no force during the pause: hold it the way you need it when the driving goes on. ',
+      shown ? 'The countdown shows on the overlay.' : 'To see the countdown, switch on the status overlay' + (sounds ? ' above.' : ' on the Overlay page. The countdown sounds are there too.')));
+}
+const pauseDragging = () => !!(document.activeElement && document.activeElement.classList.contains('pause-range'));
+
 /* the restore: which one is used now, its options (v0.20.0: with an info button each) and the car values it has learned */
 function renderResetRestore() {
   const pane = $('#pane-reset-restore');
-  if (!pane || !RS) return;
+  if (!pane || !RS || pauseDragging()) return;
   const s = RS.settings, st = RS.status || {};
   const basic = st.engine === 'basic', exact = st.engine === 'sector';
   const rows = s.basic_car || [];
@@ -1152,6 +1181,7 @@ function renderResetRestore() {
             : 'Start LMU to see which restore your version gets.')),
         h('div', { style: { display: 'flex', gap: '8px', flex: 'none' } },
           h('span', { class: 'rs-pill ' + (exact ? 'ok' : 'idle') }, 'Exact'), h('span', { class: 'rs-pill ' + (basic ? 'ok' : 'idle') }, 'Position'))),
+      pauseCard(false),
       h('div', { class: 'grid2' },
         h('section', { class: 'card' },
           cardTitle('Options'),
@@ -1895,7 +1925,7 @@ function overlayApi(patch, quiet) {
 
 function renderResetOverlay() {
   const pane = $('#pane-reset-overlay');
-  if (!pane || !RS) return;
+  if (!pane || !RS || pauseDragging()) return;
   if (document.activeElement && document.activeElement.classList.contains('ov-range')) return;    // don't disturb dragging a slider
   const o = RS.settings.overlay || { show: false, auto_hide: true, lock: false, scale: 1, opacity: 0.72 };
   const range = (key, label, min, max, step, fmt) => h('label', { class: 'range-row' },
@@ -1923,6 +1953,7 @@ function renderResetOverlay() {
             ? 'The overlay is on screen now (also without LMU) - drag it with the mouse to where you want it. Press Done moving when it\'s in place; the place is remembered.'
             : 'Press Move overlay to put it on screen (also without LMU) and drag it to where you want it. Right-click it for more options.')),
         h('div', { id: 'ovPreview' }, overlayPreview(o, RS.status))),
+      pauseCard(true),
       h('div', { class: 'grid2' + (o.show ? '' : ' ov-off') },
         h('section', { class: 'card' },
           cardTitle('Look & behaviour'),

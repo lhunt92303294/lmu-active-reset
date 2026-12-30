@@ -13,7 +13,7 @@ namespace LmuActiveReset.Reset;
 
 public static class Sounds
 {
-    public static readonly string[] Names = { "save", "restore", "rejected" };
+    public static readonly string[] Names = { "save", "restore", "rejected", "countdown", "go" };
 
     /// <summary>Longest custom sound that is kept (longer files are cut), so a sound never overlaps the next reset.</summary>
     public const double MaxSeconds = 5.0;
@@ -26,6 +26,7 @@ public static class Sounds
         ["save"] = new[] { (660.0, 0.09), (880.0, 0.13) },
         ["restore"] = new[] { (880.0, 0.08), (1100.0, 0.08), (1320.0, 0.14) },
         ["rejected"] = new[] { (330.0, 0.15), (220.0, 0.19) },
+        ["countdown"] = [], ["go"] = [],                    // v0.24.0: made by CountdownSounds
     };
 
     private static readonly object Lock = new();
@@ -46,7 +47,12 @@ public static class Sounds
         lock (Lock)
         {
             if (ToneCache.TryGetValue(name, out var b)) return b;
-            b = BuildTones(Tones[name]);
+            b = name switch
+            {
+                "countdown" => CountdownSounds.Wav(CountdownSounds.Tick),
+                "go" => CountdownSounds.Wav(CountdownSounds.Go),
+                _ => BuildTones(Tones[name]),
+            };
             ToneCache[name] = b;
             return b;
         }

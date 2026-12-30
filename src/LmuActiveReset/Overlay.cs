@@ -36,6 +36,7 @@ public sealed class StatusOverlay : Window
     private string? _lastFlash;
     private double _lastFlashAge = double.MaxValue;
     private int _topmostTick;
+    private bool _counting;
 
     private static readonly Color Green = Color.FromRgb(0x22, 0xc5, 0x5e);
     private static readonly Color Teal = Color.FromRgb(0x2d, 0xd4, 0xbf);
@@ -206,6 +207,8 @@ public sealed class StatusOverlay : Window
         try { o = _reset.Overlay(); }
         catch (Exception e) { AppInfo.Log("Overlay: " + e.Message); return; }
 
+        bool counting = o.Countdown != null || o.JustResumed;
+        if (counting != _counting) Counting(counting);
         if (!o.Visible)
         {
             if (IsVisible) Hide();
@@ -231,12 +234,21 @@ public sealed class StatusOverlay : Window
         _lastFlash = o.Flash;
         _lastFlashAge = o.FlashAgeMs;
 
+        if (counting)                                     // v0.24.0: the pause after a restore
+        {
+            flashing = true;
+            (text, color) = o.JustResumed ? ("GO", Green) : o.MenuOpen ? ("Close LMU's menu", Amber)
+                : (Math.Max(1, (int)Math.Ceiling(o.Countdown ?? 1)).ToString(System.Globalization.CultureInfo.InvariantCulture), Blue);
+            double size = o.MenuOpen ? 14 : 40;
+            if (_text.FontSize != size) _text.FontSize = size;
+            if (_text.Text != text) Pulse();
+        }
         if (_text.Text != text) _text.Text = text;
         SetDot(color, o.Phase is "starting" || flashing);
         ((SolidColorBrush)_card.BorderBrush).Color = flashing ? Color.FromArgb(0xc0, color.R, color.G, color.B) : Color.FromArgb(0x30, 0xff, 0xff, 0xff);
         _movable = o.Preview;
-        _title.Text = o.Preview ? "ACTIVE RESET · DRAG TO MOVE" : o.Basic ? "ACTIVE RESET · POSITION" : "ACTIVE RESET";
-        bool showCount = o.Checkpoint && o.Phase is "active" or "paused";
+        _title.Text = counting ? (o.JustResumed ? "DRIVE" : "DRIVING GOES ON IN") : o.Preview ? "ACTIVE RESET · DRAG TO MOVE" : o.Basic ? "ACTIVE RESET · POSITION" : "ACTIVE RESET";
+        bool showCount = !counting && (o.Checkpoint && o.Phase is "active" or "paused");
         _countChip.Visibility = showCount ? Visibility.Visible : Visibility.Collapsed;
         if (showCount) _count.Text = "↺ " + o.Restores;
 
@@ -244,6 +256,15 @@ public sealed class StatusOverlay : Window
         if (!IsVisible) Show();
         if (!_placed) Place(o);
         if (++_topmostTick % 8 == 0) KeepOnTop();
+    }
+
+    /// <summary>The countdown: large numbers in a card that keeps its width, read more often than the status.</summary>
+    private void Counting(bool on)
+    {
+        _counting = on;
+        _card.MinWidth = on ? Math.Max(190, _card.ActualWidth) : 0;
+        if (!on) _text.FontSize = 14;
+        _timer.Interval = TimeSpan.FromMilliseconds(on ? 40 : 120);
     }
 
     private static (string, Color) Describe(ResetController.OverlaySnapshot o) => o.Phase switch

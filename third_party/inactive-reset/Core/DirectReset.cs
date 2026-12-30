@@ -81,7 +81,7 @@ public static class DirectReset
 
     public static DirectResetResult Restore(GameSession game,Checkpoint checkpoint,string offsets,
         LmuSessionClient menu,bool restoreSpeed,Action<string> progress,CancellationToken cancellation,IDirectResetExtension? extension=null,
-        bool requireReleasedControls=true)
+        bool requireReleasedControls=true,Action? beforeResume=null)
     {
         // Active Reset patch 8: the released-pedals / centred-wheel rule is optional. Physics is paused while the pose is
         // written, so the inputs cannot change anything then; after the resume they simply act on the restored car.
@@ -159,6 +159,9 @@ public static class DirectReset
                         throw new GateException($"Direct-reset lap repair did not verify: {field}.");
                 Paused(stateTask.GetAwaiter().GetResult());
                 verified=standstill.Elapsed.TotalMilliseconds;
+                // Active Reset patch 49: everything is written and checked; the app's pause before the driving goes on.
+                // It never throws and may have ended the pause itself (the dispose of this one then finds nothing to do).
+                beforeResume?.Invoke();
             });
             break;
             }catch(FreshFrameNeeded) when(tries<3){

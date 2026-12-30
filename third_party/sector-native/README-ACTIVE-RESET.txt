@@ -120,3 +120,6 @@ Exact restore after the pits (v0.14.0, opt-in pack "sector-ar" = Sector's own bu
   when the app's address of the lap-count state equals this module's own (scoring +0x160) and the values are ones LMU
   uses (state 0-6, flag 0/1); otherwise not planned, never a reason to refuse. New slot RESTORE_PIT_SLOT, whitelisted
   for these two fields only. Outcome in the header at 88 / 96 (sector_pit::Result), shown in the Copy log.
+
+  v0.24.0: reset_timing.h / physical_reset_host.cpp - the timing section counts the completed restores (offset 64), so
+  the app can start its pause after a restore. Diagnostics only: nothing of the restore itself changed.

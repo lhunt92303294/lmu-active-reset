@@ -17,6 +17,8 @@ public partial class App : Application
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
+        // v0.24.0: the windowless watcher for the pause after a restore (PauseGuard)
+        if (Reset.PauseGuard.RunIfAsked(e.Args)) { Shutdown(); return; }
         // Only one copy: two copies would each start a reset listener on the same LMU process and break each other.
         _single = new Mutex(true, AppInfo.MutexName, out bool first);
         if (!first)

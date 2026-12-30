@@ -46,6 +46,7 @@ public sealed class ResetController : IDisposable
     // v0.16.0: no restore of a car that lost a wheel or part, or with damage the restore can't undo
     private readonly DamageGuard _damage = new(() => BasicReset.SharedMemoryLayout,
                                                () => ResetRuntime.SelectedPack is not { } p || p.Bodywork);
+    private readonly ResumeHold _hold;                    // v0.24.0: the pause after a restore
     private readonly PitProbe _pitProbe = new();          // v0.12.0-test: the read-only pit test
 
     /// <summary>Read-only scan of an LMU build Basic reset could not recognise (for Copy log), or null.</summary>
@@ -106,6 +107,9 @@ public sealed class ResetController : IDisposable
         _basic.CarStateEnabled = _settings.BasicCarState;
         _basic.RequireReleasedControls = _settings.BasicRequireReleased;
         _basic.LapFixEnabled = _settings.LapFix;
+        _hold = new ResumeHold(() => !_eacBlocked, PauseMenuOpen, name => { if (_settings.PauseSound) Sounds.Play(name); }, HoldChanged)
+        { Seconds = _settings.PauseSeconds };
+        _basic.BeforeResume = _hold.InsideRestore;
         ResetRuntime.PreferOwnModule = _settings.ExactAfterPits;
         PackImport.InstallBundled();   // v0.15.1: the build packs that come with this version
         _basic.Notice = m => Note(m, "info");
@@ -252,6 +256,9 @@ public sealed class ResetController : IDisposable
         public double FlashAgeMs = double.MaxValue;
         public double Scale = 1, Opacity = 0.72;
         public double? X, Y;
+        public double? Countdown;              // v0.24.0: seconds until LMU goes on after a restore
+        public bool MenuOpen;                  // ... which waits for LMU's pause menu to close
+        public bool JustResumed;
     }
 
     public OverlaySnapshot Overlay()
@@ -260,12 +267,17 @@ public sealed class ResetController : IDisposable
         {
             var now = DateTime.UtcNow;
             bool preview = _overlayMove;
-            string? offTrack = _settings.OverlayHideOffTrack ? _telemetry.OffTrack() : null;     // in the pits / menus
+            // v0.24.0: LMU reports the pause after a restore as a pause: that is not a menu
+            double? countdown = _hold.Remaining;
+            bool resumed = countdown == null && (now - _hold.EndedAt).TotalMilliseconds < 700;
+            bool afterHold = countdown != null || (now - _hold.EndedAt).TotalSeconds < 5;
+            string? offTrack = _settings.OverlayHideOffTrack && !afterHold ? _telemetry.OffTrack() : null;     // in the pits / menus
             var o = new OverlaySnapshot
             {
                 Preview = preview,
-                Visible = preview || (_settings.Enabled && _settings.Overlay && (!_settings.OverlayAutoHide || _gameRunning) && offTrack == null),
-                Locked = _settings.OverlayLock && !preview,
+                Countdown = countdown, MenuOpen = _hold.MenuOpen, JustResumed = resumed,
+                Visible = preview || (_settings.Overlay && (countdown != null || resumed)) || (_settings.Enabled && _settings.Overlay && (!_settings.OverlayAutoHide || _gameRunning) && offTrack == null),
+                Locked = (_settings.OverlayLock || countdown != null) && !preview,
                 Phase = _settings.Enabled ? Str(_state["phase"]) ?? "idle" : "off",
                 Checkpoint = IsTrue(_state["checkpoint"]) || IsTrue(_state["pit_checkpoint"]),
                 GameRunning = _gameRunning,
@@ -331,6 +343,7 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"Engine: {_engine ?? "-"} (full reset = Sector on exe {ResetRuntime.SupportedExeSha256[..8]} or a ready build pack, other builds = Basic reset)   Basic speed/gear: {_settings.BasicRestoreSpeed}   Basic standard routes: {_basic.StandardRoutes}");
             sb.AppendLine($"Basic car state: {_settings.BasicCarState} - " + string.Join("; ", _basic.CarStatusView().Select(r => $"{r["label"]}: {r["status"]}")));
             sb.AppendLine($"Through the pits: {_settings.ThroughPits}   copy ready for this LMU: {_basic.ReadyFor(_enginePid)}   copy kept: {_pitCopy}   in use: {IsTrue(_state["pit_checkpoint"])}");
+            sb.AppendLine($"Pause after a restore: {_settings.PauseSeconds} s, sound {_settings.PauseSound}, ready {_hold.Ready}{(_hold.Problem is { } hp ? " - " + hp : "")}");
             sb.AppendLine($"Fast restore: {_settings.FastRestore}   last restores (preparation + restore, ms): "
                           + (_restoreTimes.Count == 0 ? "-" : string.Join(", ", _restoreTimes.Select(x => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{x.Prepare:0}+{x.Restore:0}{(x.Fast ? " fast" : "")}")))));
             var carry = SectorCarry.Read(_enginePid);
@@ -378,7 +391,8 @@ public sealed class ResetController : IDisposable
         // pending desktop request timed out (never retried: a reset must not run twice)
         PendingRequest? req;
         lock (_lock) req = _request;
-        if (req != null && now > req.Deadline) FinishRequest(Fail("Reset acknowledgement timed out."));
+        UpdateHold();
+        if (req != null && now > req.Deadline && !HoldRecent) FinishRequest(Fail("Reset acknowledgement timed out."));
 
         bool live;
         lock (_lock) live = (child != null || _engine == "basic") && !_eacBlocked && Str(_state["phase"]) == "active";
@@ -472,6 +486,73 @@ public sealed class ResetController : IDisposable
         _blockedIdentity = game.Identity;
         lock (_lock) _state["restart_lmu"] = false;
         Launch(game.Pid);
+    }
+
+    // ================================================================ v0.24.0: the pause after a restore
+    /// <summary>A pause runs or has just ended: the listener may report its restore only now.</summary>
+    private bool HoldRecent => _hold.Active || DateTime.UtcNow - _hold.EndedAt < TimeSpan.FromSeconds(3);
+
+    private void UpdateHold()
+    {
+        int pid;
+        bool on, connected;
+        lock (_lock)
+        {
+            pid = _enginePid;
+            on = _settings.PauseSeconds > 0 && _engine != null && pid > 0 && !_eacBlocked && !_stopping;
+            connected = Str(_state["phase"]) == "active";
+        }
+        if (!on) _hold.Disarm();
+        else if (connected) _hold.Arm(pid);
+    }
+
+    private static bool? PauseMenuOpen()
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(500);
+            string body = Http.GetStringAsync("http://127.0.0.1:6397/rest/sessions/GetGameState", cts.Token).GetAwaiter().GetResult();
+            return JsonNode.Parse(body) is JsonObject o ? Str(o["MultiStintState"]) == "PAUSED" : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or OperationCanceledException or System.Text.Json.JsonException
+                                      or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>The pause began or ended: the listener leaves the keys alone meanwhile, the attempt is timed from its end.</summary>
+    private void HoldChanged(bool on)
+    {
+        string? session;
+        lock (_lock) session = _child != null ? _session : null;
+        string? flag = session == null ? null : Path.Combine(session, "ar-hold");
+        if (on)
+        {
+            if (flag != null) TouchFile(flag);
+            return;
+        }
+        _attempts.Held(_hold.StartedAt, _hold.EndedAt);
+        if (flag != null) Task.Run(async () =>
+        {
+            await Task.Delay(300);                         // the key press that ended the pause is not a new restore
+            try { if (!_hold.Active) File.Delete(flag); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        });
+    }
+
+    public void SetPause(int? seconds, bool? sound)
+    {
+        lock (_lock)
+        {
+            if (seconds is int s) _settings.PauseSeconds = _hold.Seconds = ResumeHold.Clamp(s);
+            if (sound is bool b) _settings.PauseSound = b;
+            SaveSettings();
+        }
+    }
+
+    /// <summary>One volume for both sounds of the countdown.</summary>
+    public void SetPauseVolume(int percent)
+    {
+        Sounds.SetVolume("countdown", percent);
+        Sounds.SetVolume("go", percent);
     }
 
     private readonly GameTelemetry _telemetry = new();
@@ -720,6 +801,13 @@ public sealed class ResetController : IDisposable
         bool modifier = sector && Modifiers.Any(vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
         bool s = focus && !modifier && save != null && (GetAsyncKeyState(save.VirtualKey) & 0x8000) != 0;
         bool r = focus && !modifier && restore != null && (GetAsyncKeyState(restore.VirtualKey) & 0x8000) != 0;
+        if (_hold.Active)                                  // v0.24.0: the restore key ends the countdown
+        {
+            if (r && !_restoreDown) _hold.Skip();
+            _saveDown = s;
+            _restoreDown = r;
+            return;
+        }
         if (sector)
         {
             // the listener does the full reset's save and restore itself; the app takes the copy, and restores from it
@@ -1010,7 +1098,7 @@ public sealed class ResetController : IDisposable
             // v0.14.6: the request can end as "canceled" while the restore itself still completes (the game data pause
             // during a restore); the listener's restore count is the truth - never restore a second time on top
             var settle = DateTime.UtcNow.AddSeconds(3);
-            while (DateTime.UtcNow < settle && !ok)
+            while ((DateTime.UtcNow < settle || HoldRecent) && !ok)
             {
                 lock (_lock) ok = (_state["restore_count"] is JsonValue ra && ra.TryGetValue(out int na) ? na : 0) > restoresBefore;
                 if (!ok) await Task.Delay(100);
@@ -1352,7 +1440,7 @@ public sealed class ResetController : IDisposable
             if (_eacBlocked) return Fail(EacMessage);
             engine = _engine;
             sound = _settings.Sound;
-            if (_pitBusy) return Fail("A reset is already in progress.");
+            if (_pitBusy || _hold.Active) return Fail("A reset is already in progress.");
         }
         if (engine is not ("basic" or "sector")) return Fail("Start LMU and drive on track first.");
         if (engine == "basic" && Str(_state["phase"]) != "active") return Fail("Drive in offline Practice first.");
@@ -1449,6 +1537,7 @@ public sealed class ResetController : IDisposable
         psi.Environment["AR_RESET_ALL_SESSIONS"] = _settings.AllSessions ? "1" : "0";     // read by sector\ar_sessions.py
         psi.Environment["AR_FAST_RESTORE"] = _settings.FastRestore ? "1" : "0";            // v0.22.8, read by sector\ar_fast.py
         psi.Environment["AR_PIT_FLAG"] = Path.Combine(session, "ar-pit-restore");           // read by sector\ar_pit.py
+        psi.Environment["AR_HOLD_FLAG"] = Path.Combine(session, "ar-hold");                  // v0.24.0, read by sector\ar_pit.py
         psi.Environment["AR_CARRY_FLAG"] = Path.Combine(session, "ar-carry-restore");       // v0.14.0, read by sector\ar_pit.py
         psi.Environment["AR_DAMAGE_FLAG"] = DamageGuard.FlagPath(session);                  // v0.16.0, read by sector\ar_pit.py
 
@@ -1686,6 +1775,12 @@ public sealed class ResetController : IDisposable
     public Task<Dictionary<string, object?>> RequestReset(string action)
     {
         if (action is not ("save" or "restore")) return Task.FromResult(Fail("Unknown reset action."));
+        if (_hold.Active)                                  // v0.24.0: Restore ends the countdown
+        {
+            if (action == "save") return Task.FromResult(Fail("Wait until the countdown is over, then save."));
+            _hold.Skip();
+            return Task.FromResult(new Dictionary<string, object?> { ["ok"] = true });
+        }
         bool basic;
         lock (_lock) basic = _engine == "basic";
         if (basic) return BasicRequest(action);
@@ -1718,7 +1813,7 @@ public sealed class ResetController : IDisposable
         if (r.TryGetValue("ok", out var ok) && ok is true) return false;
         if (r.GetValueOrDefault("error") is not string error || !error.StartsWith("Reset canceled", StringComparison.Ordinal)) return false;
         var until = DateTime.UtcNow.AddSeconds(3);
-        while (DateTime.UtcNow < until)
+        while (DateTime.UtcNow < until || HoldRecent)
         {
             if (RestoreCount() > before)
             {
@@ -1809,6 +1904,7 @@ public sealed class ResetController : IDisposable
 
     public void Dispose()
     {
+        _hold.Dispose();
         try { _pitProbe.Stop(); } catch (Exception e) when (e is not OutOfMemoryException) { }
         _timer?.Dispose();
         _damage.Dispose();
@@ -2170,6 +2266,12 @@ public sealed class ResetController : IDisposable
                     ["custom_sounds"] = Sounds.View(), ["sound_volume"] = Sounds.Volumes(),
                     ["basic_restore_speed"] = _settings.BasicRestoreSpeed, ["basic_car_state"] = _settings.BasicCarState,
                     ["basic_car"] = _basic.CarStatusView(), ["through_pits"] = _settings.ThroughPits, ["basic_require_released"] = _settings.BasicRequireReleased, ["lap_fix"] = _settings.LapFix, ["pit_test"] = _settings.PitTest, ["pit_test_running"] = _pitProbe.Running, ["fast_restore"] = _settings.FastRestore,
+                    ["pause"] = new Dictionary<string, object?>
+                    {
+                        ["seconds"] = _settings.PauseSeconds, ["max"] = ResumeHold.MaxSeconds, ["sound"] = _settings.PauseSound,
+                        ["volume"] = Sounds.Volume("countdown"), ["ready"] = _hold.Ready, ["problem"] = _hold.Problem,
+                        ["exact"] = _engine != "sector" || ResetRuntime.SelectedPack is not null,
+                    },
                     ["fast_restore_module"] = _engine != "sector" ? null : ResetRuntime.SelectedPack is not null, ["exact_after_pits"] = _settings.ExactAfterPits, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
                     ["overlay"] = new Dictionary<string, object?>
                     {

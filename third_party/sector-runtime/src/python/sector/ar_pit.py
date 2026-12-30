@@ -35,3 +35,10 @@ def app_damage():
     except OSError:
         return None
     return text or "Restore rejected: the car is damaged."
+
+
+def app_hold():
+    """v0.24.0: the app holds LMU's physics for a moment after a restore (a countdown). The keys belong to the app then:
+    the restore key ends the countdown, it must not ask for another restore."""
+    path = os.environ.get("AR_HOLD_FLAG")
+    return bool(path) and os.path.exists(path)

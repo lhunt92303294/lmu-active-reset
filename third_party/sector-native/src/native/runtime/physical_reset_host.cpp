@@ -70,6 +70,7 @@ static bool fast_restore;
 static unsigned roots_skip; // physics thread only, while it holds the locks
 static reset_timing::Section *timing;
 static int64_t timing_start, timing_written;
+static uint64_t timing_loads; // completed restores before this action
 static uint64_t timing_action;
 static ResetTrace *trace;
 static unsigned trace_steps;
@@ -139,6 +140,8 @@ static void timing_done() {
         timing->restore_ms = total;
         timing->restore_write_ms = timing_written ? reset_timing::ms(timing_start, timing_written) : total;
         timing->restore_fields = runtime->plan.count;
+        if (runtime->control.loads != timing_loads)
+            InterlockedIncrement64(&timing->restores_completed);
     }
     InterlockedIncrement64(&timing->sequence);
     timing_action = 0;
@@ -503,6 +506,7 @@ static void WINAPI boundary(uint64_t input) {
         roots_check_next(nullptr);
         timing_action = action;
         timing_written = 0;
+        timing_loads = runtime->control.loads;
         timing_start = reset_timing::now();
         if (!native_lifecycle_try_pin(&lifecycle, 1, &epoch_pin)) {
             native_lifetime_release(&native_pin);

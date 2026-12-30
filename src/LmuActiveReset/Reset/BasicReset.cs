@@ -287,11 +287,15 @@ public sealed class BasicReset
     /// <summary>Only restore with released pedals and a centred wheel (setting; off = restore with any input).</summary>
     public bool RequireReleasedControls { get; set; }
 
+    /// <summary>v0.24.0: called when a position restore is written and checked, while LMU's physics still wait.</summary>
+    public Action? BeforeResume { get; set; }
+
     /// <summary>Save and restore the car state with the checkpoint (setting).</summary>
     public bool CarStateEnabled { get; set; } = true;
 
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "basic-reset");
     private static string Offsets => Path.Combine(Root, "offsets");
+    public static string OffsetsFolder => Offsets;
     /// <summary>v0.16.0: LMU's shared-memory layout (for the damage check), once Basic reset has set it up.</summary>
     public static string SharedMemoryLayout => Path.Combine(Offsets, "shared-memory.json");
     private static string Data => Path.Combine(Root, "data");
@@ -832,7 +836,7 @@ public sealed class BasicReset
             try
             {
                 reset = DirectReset.Restore(session, cp, Offsets, menu, rolling, m => progress?.Invoke(m), CancellationToken.None, carRestore,
-                    requireReleasedControls: RequireReleasedControls);
+                    requireReleasedControls: RequireReleasedControls, beforeResume: BeforeResume);
             }
             catch
             {
