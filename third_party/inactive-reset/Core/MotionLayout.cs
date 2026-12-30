@@ -179,6 +179,23 @@ public sealed class MotionLayout
             ["fields"]=fields,["probes"]=probes,["codeRanges"]=new JsonArray(code.Select(r=>(JsonNode?)new JsonArray(r.Start,r.End)).ToArray())},hash);
     }
 
+    /// <summary>Active Reset patch 50: only LMU's physics-pause switch, by the same code patterns as in the full layout. The full
+    /// layout can't be found while Sector's module is active: its hook replaces the first bytes of a function that another
+    /// field (VehiclePendingCollision) is recognised by. Every pattern must be found exactly once and all must name the same
+    /// place, which must be data, not code; otherwise it is refused.</summary>
+    internal static ulong FindPauseFlag(byte[] image)
+    {
+        ulong? value=null;
+        foreach(var node in Seeds[nameof(PauseFlagRva)]!.AsArray()){
+            var found=CodeAnchor.ResolveAny(image,node!.AsObject(),nameof(PauseFlagRva)).Value;
+            if(value is {} prior&&prior!=found)throw new GateException("Reset discovery: disagreeing PauseFlagRva consumers.");
+            value=found;
+        }
+        if(value is not {} rva||rva<0x1000||rva>=(ulong)image.Length||AutomaticOffsets.ExecutableRanges(image).Any(r=>rva>=(ulong)r.Start&&rva<(ulong)r.End))
+            throw new GateException("Reset discovery: invalid PauseFlagRva.");
+        return rva;
+    }
+
     /// <summary>Active Reset patch 3: "Field", "0x10", "Field*3" joined by + and -.</summary>
     internal static long Evaluate(string expression,IReadOnlyDictionary<string,ulong> values){
         long total=0;

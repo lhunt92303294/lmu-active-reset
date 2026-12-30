@@ -344,7 +344,7 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"Engine: {_engine ?? "-"} (full reset = Sector on exe {ResetRuntime.SupportedExeSha256[..8]} or a ready build pack, other builds = Basic reset)   Basic speed/gear: {_settings.BasicRestoreSpeed}   Basic standard routes: {_basic.StandardRoutes}");
             sb.AppendLine($"Basic car state: {_settings.BasicCarState} - " + string.Join("; ", _basic.CarStatusView().Select(r => $"{r["label"]}: {r["status"]}")));
             sb.AppendLine($"Through the pits: {_settings.ThroughPits}   copy ready for this LMU: {_basic.ReadyFor(_enginePid)}   copy kept: {_pitCopy}   in use: {IsTrue(_state["pit_checkpoint"])}");
-            sb.AppendLine($"Pause after a restore: {_settings.PauseSeconds} s, sound {_settings.PauseSound} ({_settings.PauseSoundStyle}), ready {_hold.Ready}{(_hold.Problem is { } hp ? " - " + hp : "")}");
+            sb.AppendLine($"Pause after a restore: {_settings.PauseSeconds} s, sound {_settings.PauseSound} ({_settings.PauseSoundStyle}), ready {_hold.Ready}, exact restores seen {_hold.Seen}, last pause: {_hold.LastResult}{(_hold.Problem is { } hp ? " - " + hp : "")}");
             sb.AppendLine($"Fast restore: {_settings.FastRestore}   last restores (preparation + restore, ms): "
                           + (_restoreTimes.Count == 0 ? "-" : string.Join(", ", _restoreTimes.Select(x => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{x.Prepare:0}+{x.Restore:0}{(x.Fast ? " fast" : "")}")))));
             var carry = SectorCarry.Read(_enginePid);

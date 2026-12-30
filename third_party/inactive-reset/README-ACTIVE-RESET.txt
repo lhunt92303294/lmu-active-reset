@@ -361,3 +361,9 @@ Active Reset patch 48 (v0.23.1) - LMU's pit state for the exact restore (read on
 Active Reset patch 49 (v0.24.0) - an optional pause before LMU goes on
   DirectReset.Restore has an optional beforeResume, called when everything is written and checked, still inside the
   restore's own physics pause. Without it nothing changes. Values, order and checks are the same as before.
+
+Active Reset patch 50 (v0.24.1) - LMU's physics-pause switch on its own
+  MotionLayout.FindPauseFlag / GameSession.FindPauseFlag: the switch by the same five code patterns as in the full layout,
+    without the other fields. The full layout can't be found while Sector's module is active (its hook on the collision
+    correction covers the start of a VehiclePendingCollision pattern). Only the app's pause after a restore uses it; the
+    position restore still needs the full layout.

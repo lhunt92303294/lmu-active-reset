@@ -68,6 +68,9 @@ public sealed class ResumeHold : IDisposable
     public DateTime StartedAt { get; private set; } = DateTime.MinValue;
     public DateTime EndedAt { get; private set; } = DateTime.MinValue;
     public string? Problem { get; private set; }
+    /// <summary>For the Copy log: exact restores seen since the app started, and what the last pause did.</summary>
+    public int Seen { get; private set; }
+    public string LastResult { get; private set; } = "none yet";
     public bool Ready { get { lock (_lock) return _armed is { Guard.Ready: true }; } }
 
     /// <summary>Seconds left, or null when no pause runs.</summary>
@@ -112,12 +115,17 @@ public sealed class ResumeHold : IDisposable
 
     private Armed Prepare(int pid)
     {
-        var session = GameSession.Attach(BasicReset.OffsetsFolder, forWriting: true);
+        return Prepare(GameSession.Attach(BasicReset.OffsetsFolder, forWriting: true), pid);
+    }
+
+    private Armed Prepare(GameSession session, int pid)
+    {
         try
         {
             if (session.Process.Id != pid) throw new GateException("another LMU process is running");
-            ulong address = session.ModuleBase + session.RequireMotion().PauseFlagRva;
-            session.Memory.RequireWritableDataPage(address, 1);
+            // v0.24.1: only the switch itself. The position restore's full layout can't be found while the exact restore's
+            // module is active in LMU (its hooks change the code that layout is recognised by), so the pause never got ready
+            ulong address = session.FindPauseFlag();
             if (session.Memory.ReadByte(address) > 1) throw new GateException("LMU's physics switch has an unexpected value");
             var a = new Armed { Session = session, Address = address, Pid = pid, Guard = new PauseGuard.Link(pid, address) };
             a.Watcher = new Thread(() => WatchExact(a)) { IsBackground = true, Name = "pause after a restore", Priority = ThreadPriority.AboveNormal };
@@ -171,6 +179,7 @@ public sealed class ResumeHold : IDisposable
                 long now = view.ReadInt64(CompletedAt);
                 if (now == last) continue;
                 last = now;
+                Seen++;
                 if (Seconds > 0 && _allowed()) Run(a, take: true);
             }
         }
@@ -186,7 +195,7 @@ public sealed class ResumeHold : IDisposable
         if (Seconds == 0 || !_allowed()) return;
         Armed? a;
         lock (_lock) a = _armed;
-        if (a == null) { AppInfo.Log("Pause after a restore: not ready yet, no pause this time."); return; }
+        if (a == null) { Note("not ready yet, no pause this time"); return; }
         try { Run(a, take: false); }
         catch (Exception e) when (e is not OutOfMemoryException) { AppInfo.Log("Pause after a restore: " + e.Message); }
     }
@@ -194,7 +203,7 @@ public sealed class ResumeHold : IDisposable
     // ------------------------------------------------------------------ the pause
     private void Run(Armed a, bool take)
     {
-        if (!a.Guard.Ready) { AppInfo.Log("Pause after a restore: its safety check is not running, no pause this time."); return; }
+        if (!a.Guard.Ready) { Note("its safety check is not running, no pause this time"); return; }
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
         bool told = false, mine = false;
         string end = "over";
@@ -241,7 +250,7 @@ public sealed class ResumeHold : IDisposable
                 if (end is "over" or "ended early by the driver") Sound("go");
                 Tell(false);
             }
-            AppInfo.Log(FormattableString.Invariant($"Pause after a restore ({(take ? "exact" : "position")}): {end}{(told ? $", {(EndedAt - StartedAt).TotalSeconds:0.00} s" : "")}."));
+            Note(FormattableString.Invariant($"{(take ? "exact" : "position")}, {end}{(told ? $", {(EndedAt - StartedAt).TotalSeconds:0.00} s" : "")}"));
         }
     }
 
@@ -260,6 +269,12 @@ public sealed class ResumeHold : IDisposable
             catch (Exception e) when (e is MemoryAccessException or InvalidOperationException) { Thread.Sleep(5); }
         }
         // still ours in the guard's note: it tries as well once the beat stops
+    }
+
+    private void Note(string result)
+    {
+        LastResult = result;
+        AppInfo.Log("Pause after a restore: " + result + ".");
     }
 
     private void Sound(string name) => Task.Run(() => _play(name));

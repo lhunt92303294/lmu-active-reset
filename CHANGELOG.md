@@ -2,6 +2,14 @@
 
 Newest first.
 
+## v0.24.1
+
+- **The pause after a restore works together with the exact restore.** In v0.24.0 it said "Not available right now", and the
+  car drove on at once. The app looked for more places in LMU than the pause needs, and one of them can't be recognised
+  while the exact restore is active. It now looks only for LMU's own pause switch, and still refuses when that is not
+  exactly as expected. What a restore writes, the order and the checks are unchanged.
+- The Copy log says how many exact restores the pause has seen and what the last pause did.
+
 ## v0.24.0
 
 - **Pause after a restore.** The car goes back to the checkpoint first, then LMU waits up to 10 seconds, without its pause

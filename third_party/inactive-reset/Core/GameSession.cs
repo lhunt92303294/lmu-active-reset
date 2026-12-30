@@ -41,6 +41,15 @@ public sealed class GameSession : IDisposable
         return motion;
     }
 
+    /// <summary>Active Reset patch 50: the address of LMU's physics-pause switch in the running game, without the rest of the
+    /// reset layout (see MotionLayout.FindPauseFlag).</summary>
+    public ulong FindPauseFlag()
+    {
+        var address = ModuleBase + MotionLayout.FindPauseFlag(Memory.CaptureMappedModule(Process));
+        Memory.RequireWritableDataPage(address, 1);
+        return address;
+    }
+
     /// <summary>Translate a profile RVA into a live address.</summary>
     public ulong Resolve(Rva rva, string what) => ModuleBase + rva.Require(what);
 
