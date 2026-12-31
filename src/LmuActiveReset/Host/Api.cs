@@ -137,6 +137,7 @@ public sealed class Api
                 if (J.Has(b, "volume")) _reset.SetPauseVolume((int)Math.Round(J.Num(J.Get(b, "volume"))));
                 return _reset.View();
             case "reset/through-pits": _reset.SetThroughPits(J.Bool(J.Get(b, "on"))); return _reset.View();
+            case "reset/formation-lap": _reset.SetFormationLap(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/all-sessions": _reset.SetAllSessions(J.Bool(J.Get(b, "on"))); return _reset.View();
             case "reset/finish":
                 _reset.SetFinish(J.Has(b, "m") ? (double?)J.Num(J.Get(b, "m")) : null, J.Bool(J.Get(b, "here")));

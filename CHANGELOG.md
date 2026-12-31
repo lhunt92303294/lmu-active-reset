@@ -2,6 +2,20 @@
 
 Newest first.
 
+## v0.24.2
+
+- **No more stuck reset after a failed connection.** When LMU was not running its physics yet while the app connected, the
+  app asked you to restart LMU and nothing worked until then. It now checks that LMU is as it was and connects again by
+  itself, a few times at most.
+- **No long wait** when the connection has failed: Restore says at once what is wrong instead of after 15 seconds.
+- **The checkpoint survives Restart Session**, and garage visits in Qualifying, Warm-up and Race. Same car, track and
+  session, with LMU still open. After a restart, and outside Practice, only the exact restore runs. When it can't, the app
+  refuses and keeps the checkpoint. The lap count of before the restart is not put back.
+- Before the race is green the app says "Wait for the green flag".
+- **Formation lap (test)**: a switch under Active Reset → Setup → Sessions & window to save and restore during the
+  formation lap too. Off by default. LMU's starting order and race rules are not put back, so LMU may give a penalty.
+- What a restore writes to the car, the order and the checks of the values are unchanged.
+
 ## v0.24.1
 
 - **The pause after a restore works together with the exact restore.** In v0.24.0 it said "Not available right now", and the

@@ -8,7 +8,7 @@ This gate does not supply the missing simulation-thread revalidation or checkpoi
 from sector.ar_build import APP_BUILD  # Active Reset: build packs
 import math
 
-from sector.ar_sessions import session_allowed, native_session  # Active Reset: also race-weekend sessions
+from sector.ar_sessions import formation_lap, session_allowed, native_session  # Active Reset: also race-weekend sessions
 
 
 def result(decision, reason, singleplayer=False):
@@ -101,7 +101,8 @@ def assess(before, after, game, telemetry, now_ms, started_ms, *, observation_bu
         return result("unknown", "driving_navigation_not_confirmed", True)
     if game.get("MultiStintState") != "DRIVING":
         return result("unknown", "not_verified_driving_state", True)
-    if after["gamePhase"] != "GREEN" or telemetry.get("phase") != 5:
+    green = after["gamePhase"] == "GREEN" and telemetry.get("phase") == 5
+    if not green and not formation_lap(session, telemetry.get("phase")):
         return result("forbidden", "not_green_driving_phase", True)
     if (
         not game["inControlOfVehicle"]

@@ -24,6 +24,10 @@ public sealed class DamageGuard : IDisposable
     private byte[] _dentsAtSave = new byte[8];
     private bool[] _flatAtSave = new bool[4];
     private string? _vehicle;
+    private readonly SessionClock _clock = new();
+
+    /// <summary>v0.24.2: LMU's session was restarted (called from the watch's own thread).</summary>
+    public Action? SessionRestarted { get; set; }
 
     /// <param name="layout">LMU's shared-memory layout file (null while it isn't there yet).</param>
     /// <param name="bodywork">Does the exact restore in use undo bodywork damage (Sector's build)?</param>
@@ -113,6 +117,7 @@ public sealed class DamageGuard : IDisposable
         {
             var t = ReadNow();
             if (t != null) LapRecord.Observe(t);
+            if (t != null && _clock.Observe(t.ElapsedTime)) Task.Run(() => SessionRestarted?.Invoke());
             if (_flag == null) return;
             WriteFlag(Reason(t, exact: true));
         }

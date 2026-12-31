@@ -24,7 +24,7 @@ from sector.ar_build import APP_BUILD  # Active Reset: build packs
 from sector.telemetry.context_gate import assess_player_observation
 from sector.research.probe_contacts_14200 import context
 from sector.observers.run_physics_observer import k, modules, read_process, load_observer
-from sector.runtime.resident_identity import HOST_REVISION
+from sector.runtime.resident_identity import HOST_REVISION, NO_PHYSICS_STEP
 from sector.ar_sessions import waiting_text  # Active Reset: also race-weekend sessions
 from sector.ar_pit import app_carry_restore as _app_carry_restore  # Active Reset: through the pits
 from sector.ar_pit import app_hold as _app_hold  # Active Reset: the pause after a restore
@@ -313,6 +313,7 @@ def run(args):
     reasons = {}
     closing = False
     outcome = "stopped"
+    no_physics = False  # Active Reset: the module saw no physics step and closed itself
 
     @C.WINFUNCTYPE(C.c_int, C.c_uint)
     def console_close(event):
@@ -385,6 +386,7 @@ def run(args):
             ipc.heartbeat_ms = KERNEL.GetTickCount64()
             time.sleep(0.05)
         if ipc.status != 2:
+            no_physics = (ipc.status, ipc.error) == NO_PHYSICS_STEP
             raise RuntimeError(f"Host refused: {ipc.status}/{ipc.error}")
         if fast:
             # Active Reset: the app's module took the request over (cleared it); Sector's original module doesn't know it
@@ -486,6 +488,13 @@ def run(args):
                 if decision["context_decision"] == "forbidden":
                     if not (hotkeys and hotkeys.pending):  # Active Reset: see above
                         desktop.finish_request()
+                    not_green = decision["reason"] == "not_green_driving_phase"
+                    phase_now = telemetry.get("phase") if not_green else None
+                    if not_green:  # for the Copy log: which phase LMU reports
+                        seen = f"not green: phase {phase_now} ({after.get('gamePhase')})"
+                        if seen not in reasons:
+                            print(seen, flush=True)
+                        reasons[seen] = reasons.get(seen, 0) + 1
                     if decision["reason"] in ("monitor_or_not_realtime", "player_not_in_control", "not_green_driving_phase"):
                         # Monitor/focus transitions alone do not age or erase a checkpoint.
                         # Active Reset: neither does a non-green phase in a race (formation lap, full-course yellow, finish).
@@ -493,7 +502,11 @@ def run(args):
                         if hotkeys:
                             hotkeys.pending = None
                             hotkeys.armed = False
-                        desktop.publish(phase="paused", readiness="Waiting for driving")
+                        desktop.publish(
+                            phase="paused",
+                            readiness="Waiting for the green flag" if not_green and phase_now < 5 else "Waiting for driving",
+                            race_phase=phase_now,
+                        )
                         time.sleep(0.05)
                         continue
                     outcome = "context_changed"
@@ -553,6 +566,7 @@ def run(args):
                     desktop.publish(
                         phase="active" if ipc.allow else "paused",
                         readiness="Connected to LMU" if ipc.allow else "Waiting for driving",
+                        race_phase=None,
                     )
                     command = hotkeys.poll(
                         focused,
@@ -660,7 +674,16 @@ def run(args):
             if exit_code is not None:
                 restored = dict.fromkeys(restored)
             failure = shutdown_failure(failure, exit_code, ipc.status, restored)
-            if ipc.reserved == 1 and not failure and outcome != "user_stopped":
+            if (
+                no_physics
+                and exit_code is None
+                and (ipc.status, ipc.error) == NO_PHYSICS_STEP
+                and restored
+                and all(value is True for value in restored.values())
+            ):
+                failure = None  # closed, with LMU's own code back in place: the caller tries again
+                outcome = "no_physics"
+            if ipc.reserved == 1 and not failure and outcome != "no_physics" and outcome != "user_stopped":
                 outcome = "vehicle_reset"
                 desktop.publish(checkpoint=False, message="Vehicle reset. Save a new checkpoint.")
             summary = dict(

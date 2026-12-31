@@ -107,6 +107,8 @@ public sealed class ResetController : IDisposable
         _basic.CarStateEnabled = _settings.BasicCarState;
         _basic.RequireReleasedControls = _settings.BasicRequireReleased;
         _basic.LapFixEnabled = _settings.LapFix;
+        _basic.AllSessions = _settings.AllSessions;
+        _damage.SessionRestarted = _basic.NoteSessionRestart;
         Sounds.UseCountdown(_settings.PauseSoundStyle);
         _hold = new ResumeHold(() => !_eacBlocked, PauseMenuOpen, name => { if (_settings.PauseSound) Sounds.Play(name); }, HoldChanged)
         { Seconds = _settings.PauseSeconds };
@@ -338,7 +340,7 @@ public sealed class ResetController : IDisposable
             sb.AppendLine($"LMU running: {_gameRunning} (processes {_gameCount}, EAC {_gameEac}, launching {_launching}) {_launchError}");
             sb.AppendLine($"LMU folder: {_settings.LmuFolder} (valid {GameProcesses.ValidFolder(_settings.LmuFolder)})");
             sb.AppendLine($"Keys: save {_settings.SaveKey}, restore {_settings.RestoreKey}; wheel save {_settings.SaveButton?.Device ?? "-"} / restore {_settings.RestoreButton?.Device ?? "-"}");
-            sb.AppendLine($"All sessions: {_settings.AllSessions}   Tray: {_settings.TrayOnMinimize}   Overlay: {_settings.Overlay} (auto-hide {_settings.OverlayAutoHide}, lock {_settings.OverlayLock})");
+            sb.AppendLine($"All sessions: {_settings.AllSessions}   Formation lap (test): {_settings.FormationLap}   Tray: {_settings.TrayOnMinimize}   Overlay: {_settings.Overlay} (auto-hide {_settings.OverlayAutoHide}, lock {_settings.OverlayLock})");
             sb.AppendLine($"Runtime: {ResetRuntime.Problem(ResetRuntime.BundledDir) ?? "complete"}, module v{ResetRuntime.ModuleRevision}, {ResetRuntime.SupportedBuild}");
             sb.AppendLine($"Build packs: {(ResetRuntime.Packs() is { Count: > 0 } packs ? string.Join(", ", packs.Select(p => $"{p.Id} ({p.Name}, exe {(p.ExeSha256.Length >= 8 ? p.ExeSha256[..8] : "?")}, appBuild {p.AppBuild}, {(p.Ready ? "ready" : "not ready")}{(p.Imported ? ", imported" : "")}{(p.Note.Length > 0 ? ", " + p.Note : "")})")) : "none")}   in use: {ResetRuntime.SelectedPack?.Id ?? "-"}");
             sb.AppendLine($"Engine: {_engine ?? "-"} (full reset = Sector on exe {ResetRuntime.SupportedExeSha256[..8]} or a ready build pack, other builds = Basic reset)   Basic speed/gear: {_settings.BasicRestoreSpeed}   Basic standard routes: {_basic.StandardRoutes}");
@@ -947,6 +949,8 @@ public sealed class ResetController : IDisposable
     {
         bool fallback;
         lock (_lock) { fallback = _pitFallback; _pitFallback = false; }
+        // v0.24.2: outside Practice there is no position restore to keep a copy of a refused save for
+        if (fallback && !_basic.CandidateInPractice) { _basic.DiscardCandidate(); return; }
         if (_basic.CommitCandidate(PitPairing + TimeSpan.FromSeconds(5), refused: fallback))
         {
             int pid;
@@ -1046,6 +1050,7 @@ public sealed class ResetController : IDisposable
         {
             // the carried checkpoint has no track or session of its own: never restore it elsewhere
             AppInfo.Log($"Exact restore {(saved ? "of the saved checkpoint" : "after the pits")}: not tried - {mismatch}.");
+            _carryProblem = mismatch;
             return null;
         }
         var st = SectorCarry.Read(pid);
@@ -1063,14 +1068,32 @@ public sealed class ResetController : IDisposable
             AppInfo.Log($"Exact restore after the pits: no carried checkpoint for this one (paired {seq}, section {(st == null ? "none" : $"{st.Sequence}{(st.Ready ? "" : " not ready")}")}).");
             return null;
         }
+        if (RaceNotGreen() is { } early) { _carryProblem = early; return null; }
         // the listener restarts with a fresh module copy after LMU rebuilt the car: wait for it
         Publish(new JsonObject { ["readiness"] = saved ? "Restoring your saved checkpoint (exact)…" : "Restoring your checkpoint from before the pits (exact)…" });
         var until = DateTime.UtcNow.AddSeconds(15);
-        while (DateTime.UtcNow < until)
+        bool connected = false;
+        while (DateTime.UtcNow < until && !connected)
         {
             lock (_lock)
-                if (_child != null && !_stopping && Str(_state["phase"]) == "active" && _session != null) { session = _session; break; }
-            await Task.Delay(100);
+            {
+                if (_child != null && !_stopping && Str(_state["phase"]) == "active" && _session != null) { session = _session; connected = true; }
+                // v0.24.2: it ended or failed, and nothing starts a new one during this restore: don't wait for it
+                else if (_child == null || Str(_state["phase"]) == "error")
+                {
+                    _carryProblem = Str(_state["phase"]) == "error" && Str(_state["message"]) is { Length: > 0 } m ? m : "the reset is not connected to LMU";
+                    break;
+                }
+            }
+            if (!connected && RaceNotGreen() is { } phase) { _carryProblem = phase; break; }
+            if (!connected) await Task.Delay(100);
+        }
+        if (!connected)
+        {
+            _carryProblem ??= "the reset did not connect to LMU in time";
+            lock (_lock) _state["readiness"] = null;
+            AppInfo.Log("Exact restore after the pits: not tried - " + _carryProblem);
+            return null;
         }
         // v0.23.1: LMU's "in the pits" state ends with this restore (otherwise: a pit speeding penalty on track)
         var pit = _basic.PitStatePlace(ownSave, out string pitWhy);
@@ -1115,7 +1138,7 @@ public sealed class ResetController : IDisposable
         AppInfo.Log($"Exact restore after the pits: {(ok ? "done" : "refused")} - {why}" + (ok ? "" : $" ({r.GetValueOrDefault("error")})"));
         AppInfo.Log("Exact restore after the pits: LMU's pit state " + (pit == null ? $"left alone ({pitWhy})" : ok ? SectorCarry.PitText(pid) : "not changed (the restore was refused)") + ".");
         lock (_lock) { _state["readiness"] = null; _carryLast = (ok ? "done: " : "refused: ") + why; }
-        if (!ok) return null;
+        if (!ok) { _carryProblem = why; return null; }
         _ = Task.Run(async () =>
         {
             await Task.Delay(1200);
@@ -1131,6 +1154,23 @@ public sealed class ResetController : IDisposable
     }
 
     private string? _carryLast;
+    private string? _carryProblem;          // v0.24.2: why the last exact restore after the pits did not happen (for the message)
+
+    /// <summary>v0.24.2: LMU's race is not green, so the listener waits (its message for a press), or null.</summary>
+    private string? RaceNotGreen()
+    {
+        int phase;
+        lock (_lock)
+        {
+            if (Str(_state["phase"]) != "paused" || _state["race_phase"] is not JsonValue v || !v.TryGetValue(out phase)) return null;
+        }
+        return phase switch
+        {
+            < 5 => "Wait for the green flag - saving and restoring work after the formation lap.",
+            6 => "Wait until the full-course yellow is over.",
+            _ => "The session is not running - saving and restoring work while it is green.",
+        };
+    }
 
     private async Task<Dictionary<string, object?>> PitRestore()
     {
@@ -1148,7 +1188,15 @@ public sealed class ResetController : IDisposable
             if (!await DrivingOnTrack()) return Rejected("Drive out of the garage first - then Restore puts you back at the checkpoint.", sound);
             if (_damage.Check(exact: true) is { } damaged) return Rejected(damaged, sound);
             await WaitForCountdown();
+            _carryProblem = null;
             if (await CarryRestore(sound) is { } exact) return exact;
+            // v0.24.2: where the position restore can't take over, refuse here: the connection and the checkpoint stay
+            if (RaceNotGreen() is { } notGreen) return Rejected(notGreen, sound);
+            if (await Task.Run(_basic.PositionRestoreIssue) is { } issue)
+            {
+                AppInfo.Log($"Restore after the pits: refused - {issue} (exact restore: {_carryProblem ?? "not possible"}).");
+                return Rejected($"Restore refused: {issue}. The exact restore did not run: {(_carryProblem ?? "not possible for this checkpoint").TrimEnd('.')}.", sound);
+            }
             // v0.20.3: never put the car back at an older checkpoint than your last save
             if (MissedSave() is long missed)
             {
@@ -1542,6 +1590,7 @@ public sealed class ResetController : IDisposable
         psi.Environment["PYTHONUTF8"] = "1";
         psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         psi.Environment["AR_RESET_ALL_SESSIONS"] = _settings.AllSessions ? "1" : "0";     // read by sector\ar_sessions.py
+        psi.Environment["AR_FORMATION_LAP"] = _settings.AllSessions && _settings.FormationLap ? "1" : "0";     // v0.24.2 (test), read by sector\ar_sessions.py
         psi.Environment["AR_FAST_RESTORE"] = _settings.FastRestore ? "1" : "0";            // v0.22.8, read by sector\ar_fast.py
         psi.Environment["AR_PIT_FLAG"] = Path.Combine(session, "ar-pit-restore");           // read by sector\ar_pit.py
         psi.Environment["AR_HOLD_FLAG"] = Path.Combine(session, "ar-hold");                  // v0.24.0, read by sector\ar_pit.py
@@ -1718,7 +1767,7 @@ public sealed class ResetController : IDisposable
         lock (_lock) savedInUse = _savedInUse;            // loading a saved checkpoint ends the exact checkpoint on purpose
         if (lost && !savedInUse && PitAvailable(guard: false))
             Note(_settings.ExactAfterPits && _carrySeq > 0
-                ? "LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - exact if the car allows it, otherwise as a position restore."
+                ? "LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - exact if the car allows it, otherwise (in Practice) as a position restore."
                 : "LMU rebuilt the car (garage / setup change). Restore still takes you back to your checkpoint - as a position restore.", "waiting");
         // v0.20.3: a save the app did not pair - say so at once (the restore after the pits uses that save's exact copy, or refuses)
         bool pairing;
@@ -1841,7 +1890,7 @@ public sealed class ResetController : IDisposable
         {
             if (_eacBlocked) return Task.FromResult(Fail(EacMessage));
             if (_stopping || _child == null || Str(_state["phase"]) != "active" || Str(_state["log_prefix"]) is not string host || _session == null)
-                return Task.FromResult(Fail(DriveText.TrimEnd('.') + " before saving or restoring."));
+                return Task.FromResult(Fail(RaceNotGreen() ?? DriveText.TrimEnd('.') + " before saving or restoring."));
             if (_request != null) return Task.FromResult(Fail("A reset is already in progress."));
             if (action == "restore" && !carried && !IsTrue(_state["checkpoint"])) return Task.FromResult(Fail("Save a checkpoint before restoring."));
             req = new PendingRequest
@@ -2045,6 +2094,7 @@ public sealed class ResetController : IDisposable
         {
             if (_settings.AllSessions == on) return;
             _settings.AllSessions = on;
+            _basic.AllSessions = on;
             SaveSettings();
             restart = _child != null;
             _blockedIdentity = null;
@@ -2052,6 +2102,23 @@ public sealed class ResetController : IDisposable
         }
         Note(on ? "Active Reset now also works in offline Qualifying, Warm-up and Race." : "Active Reset now only works in offline Practice.", "info");
         if (restart) StopListener("Reconnecting with the new session setting…");
+    }
+
+    /// <summary>v0.24.2 (test): save and restore during a race's formation lap too. A running listener reconnects.</summary>
+    public void SetFormationLap(bool on)
+    {
+        bool restart;
+        lock (_lock)
+        {
+            if (_settings.FormationLap == on) return;
+            _settings.FormationLap = on;
+            SaveSettings();
+            restart = _child != null;
+            _blockedIdentity = null;
+            _nextDiscovery = DateTime.MinValue;
+        }
+        Note((on ? "Formation lap (test) on." : "Formation lap off.") + (restart ? " The reset reconnects - save a new checkpoint." : ""), "info");
+        if (restart) StopListener("Reconnecting with the formation lap " + (on ? "on…" : "off…"));
     }
 
     public void SetTray(bool on)
@@ -2280,7 +2347,7 @@ public sealed class ResetController : IDisposable
                         ["volume"] = Sounds.Volume("countdown"), ["ready"] = _hold.Ready, ["problem"] = _hold.Problem,
                         ["exact"] = _engine != "sector" || ResetRuntime.SelectedPack is not null,
                     },
-                    ["fast_restore_module"] = _engine != "sector" ? null : ResetRuntime.SelectedPack is not null, ["exact_after_pits"] = _settings.ExactAfterPits, ["all_sessions"] = _settings.AllSessions, ["tray"] = _settings.TrayOnMinimize,
+                    ["fast_restore_module"] = _engine != "sector" ? null : ResetRuntime.SelectedPack is not null, ["exact_after_pits"] = _settings.ExactAfterPits, ["all_sessions"] = _settings.AllSessions, ["formation_lap"] = _settings.FormationLap, ["tray"] = _settings.TrayOnMinimize,
                     ["overlay"] = new Dictionary<string, object?>
                     {
                         ["show"] = _settings.Overlay, ["auto_hide"] = _settings.OverlayAutoHide, ["lock"] = _settings.OverlayLock,

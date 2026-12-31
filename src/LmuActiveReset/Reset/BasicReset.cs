@@ -38,7 +38,62 @@ public sealed class BasicReset
     private string? _rollingIssue;          // why this checkpoint can only be restored standing (null = rolling possible)
     // "through the pits" (v0.9.5): with the full reset, a copy of each checkpoint is taken here at the same moment and
     // kept as a candidate until the full reset confirms its save; after a pit visit (car rebuilt) Basic reset restores it
-    private (Checkpoint Cp, string? Issue, CarStateSnapshot? Car, DateTime At, LapMark? Lap, LapHistoryMark? History)? _candidate;
+    private (Checkpoint Cp, string? Issue, CarStateSnapshot? Car, DateTime At, LapMark? Lap, LapHistoryMark? History, string? Session)? _candidate;
+    // v0.24.2: LMU's session name (PRACTICE1, RACE1, ...) of the checkpoint, and whether that session was restarted since
+    private string? _checkpointSession;
+    private bool _restarted;
+    private bool? _inPitsAtSave;            // kept when the lap mark is dropped at a restart (PitStatePlace)
+
+    /// <summary>v0.24.2: also take copies in offline Qualifying, Warm-up and Race (setting "All sessions").</summary>
+    public bool AllSessions { get; set; }
+
+    /// <summary>v0.24.2: the checkpoint's session was restarted since the save.</summary>
+    public bool Restarted { get { lock (_lock) return _restarted; } }
+
+    /// <summary>v0.24.2: LMU's session was restarted. The checkpoint stays, for the exact restore; the lap count and the lap
+    /// history of the save belong to the old session clock and are not written into the new session.</summary>
+    public void NoteSessionRestart()
+    {
+        CarStateService? service;
+        lock (_lock)
+        {
+            _candidate = null;
+            if (_checkpoint == null || _savedName != null || _restarted) return;
+            _restarted = true;
+            _inPitsAtSave = _lapMark?.InPits;
+            _lapMark = null;
+            _historyMark = null;
+            service = _car;
+        }
+        service?.LapNote("LMU's session was restarted: the lap of the save is no longer put back");
+    }
+
+    /// <summary>The offline session LMU runs now (its name), or null when unknown or not an offline event.</summary>
+    private static string? OfflineSession(System.Text.Json.Nodes.JsonObject navigation)
+    {
+        var state = navigation["state"];
+        return state?["settingMode"]?.GetValue<string>() == "SETTING_GRANDPRIX" ? state["gameSession"]?.GetValue<string>() : null;
+    }
+
+    private static bool IsPractice(string? session) => session != null && session.StartsWith("PRACTICE", StringComparison.Ordinal);
+
+    /// <summary>v0.24.2: the copy waiting for Sector's answer can be used by the position restore (Practice only).</summary>
+    public bool CandidateInPractice { get { lock (_lock) return _candidate is { } c && IsPractice(c.Session); } }
+
+    /// <summary>v0.24.2: why the position restore can't take over from the exact one here, or null. It writes only in
+    /// offline Practice, and never across a restart of the session (saved checkpoints: any session, as before).</summary>
+    public string? PositionRestoreIssue()
+    {
+        bool restarted;
+        lock (_lock) restarted = _restarted && _savedName == null;
+        if (restarted) return "the session was restarted, and then only the exact restore can bring you back";
+        try
+        {
+            string? now = OfflineSession(Menu().NavigationAsync().GetAwaiter().GetResult());
+            return IsPractice(now) ? null : "outside Practice only the exact restore can bring you back";
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return null; }     // the position restore checks it again itself
+    }
 
     // build check (read-only attach + address discovery), once per LMU process
     private int _probedPid;
@@ -243,7 +298,7 @@ public sealed class BasicReset
         double speed;
         lock (_lock)
         {
-            inPits = ownSave ? _lapMark?.InPits : null;
+            inPits = ownSave ? _lapMark?.InPits ?? _inPitsAtSave : null;
             speed = ownSave ? _checkpoint?.SpeedKmh ?? 0 : 0;
         }
         if (inPits == true) { why = "the checkpoint was saved in the pits"; return null; }
@@ -473,8 +528,12 @@ public sealed class BasicReset
             _candidate = null;
             _lapMark = null;
             _historyMark = null;
+            NewCheckpoint(null);
         }
     }
+
+    /// <summary>v0.24.2: another checkpoint (or none): nothing known of a restart since. Call inside the lock.</summary>
+    private void NewCheckpoint(string? session) { _checkpointSession = session; _restarted = false; _inPitsAtSave = null; }
 
     /// <summary>The full reset confirmed its save: the copy taken at the same moment becomes the checkpoint.</summary>
     public bool CommitCandidate(TimeSpan maxAge, bool refused = false)
@@ -487,6 +546,7 @@ public sealed class BasicReset
             if (_candidate is not { } c || DateTime.UtcNow - c.At > maxAge) { _candidate = null; return false; }
             lap = c.Lap;
             _checkpoint = c.Cp;
+            NewCheckpoint(c.Session);
             _savedName = null;
             _rollingIssue = c.Issue;
             _carSnapshot = c.Car;
@@ -673,7 +733,11 @@ public sealed class BasicReset
         if (navigation["state"]?["gameState"]?.GetValue<string>() != "GSTATE_DYN" ||
             navigation["loadingStatus"]?["loading"]?.GetValue<bool>() == true)
             return new(false, "Drive in an offline Practice session before saving.");
-        menu.RequirePracticeAsync().GetAwaiter().GetResult();
+        string? gameSession = OfflineSession(navigation);
+        // v0.24.2: the copy (read-only) also in the other offline sessions, for the exact restore after a pit visit or restart
+        bool other = candidate && AllSessions && gameSession != null &&
+                     System.Text.RegularExpressions.Regex.IsMatch(gameSession, "^(QUALIFY[1-4]|WARMUP|RACE[1-4])$");
+        if (!other) menu.RequirePracticeAsync().GetAwaiter().GetResult();
         var offsets = SharedMemoryOffsets.Load(Path.Combine(Offsets, "shared-memory.json"));
         using var reader = new SharedMemoryReader(offsets);
         var result = new CaptureService(reader).Capture(CaptureService.QuickCaptureName);
@@ -713,10 +777,11 @@ public sealed class BasicReset
         }
         lock (_lock)
         {
-            if (candidate) _candidate = (cp, issue, car, DateTime.UtcNow, candidateLap, candidateHistory);
+            if (candidate) _candidate = (cp, issue, car, DateTime.UtcNow, candidateLap, candidateHistory, gameSession);
             else
             {
                 _checkpoint = cp;
+                NewCheckpoint(gameSession);
                 _savedName = null;
                 _rollingIssue = issue;
                 _carSnapshot = car;
@@ -733,7 +798,9 @@ public sealed class BasicReset
     public string? CopyMismatch(bool otherSessionAllowed = false)
     {
         Checkpoint? cp;
-        lock (_lock) cp = _checkpoint;
+        string? session;
+        bool restarted;
+        lock (_lock) { cp = _checkpoint; session = _checkpointSession; restarted = _restarted; }
         if (cp == null) return "no checkpoint";
         try
         {
@@ -743,7 +810,16 @@ public sealed class BasicReset
             if (!string.Equals(now.TrackName, cp.TrackName, StringComparison.OrdinalIgnoreCase)) return "another track";
             if (!string.Equals(now.VehicleName, cp.VehicleName, StringComparison.OrdinalIgnoreCase)) return "another car";
             // v0.15.6: a saved checkpoint (kept on disk) comes from another session on purpose
-            if (!otherSessionAllowed && cp.CapturedSimulationTime is double t && now.ElapsedTime + 1 < t) return "another session";
+            if (otherSessionAllowed) return null;
+            // v0.24.2: after Restart Session the clock runs from 0 again; it is still the same session when its name is
+            if (!restarted && cp.CapturedSimulationTime is double t && now.ElapsedTime + 1 < t) return "another session";
+            if (restarted || !IsPractice(session))
+            {
+                string? current;
+                try { current = OfflineSession(Menu().NavigationAsync().GetAwaiter().GetResult()); }
+                catch (Exception e) when (e is not OutOfMemoryException) { return "LMU's session could not be checked: " + Clean(e.Message); }
+                if (current == null || current != session) return "another session";
+            }
             return null;
         }
         catch (Exception e) when (e is SharedMemoryException or IOException or InvalidDataException or UnauthorizedAccessException) { return "telemetry: " + e.Message; }
@@ -1036,6 +1112,7 @@ public sealed class BasicReset
             _savedName = cp.Name;
             _lapMark = null;
             _historyMark = null;
+            NewCheckpoint(null);
             LastUsedPath = path;
         }
         return new(true, $"“{cp.Name}” loaded.{carText}", cp.SpeedKmh, issue == null);

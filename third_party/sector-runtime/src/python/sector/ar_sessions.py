@@ -37,5 +37,11 @@ def native_session(name):
     return None
 
 
+def formation_lap(session, phase):
+    """v0.24.2 (a switch in the app, off by default): a race's formation lap counts as driving too. phase is LMU's own
+    shared-memory mGamePhase: 3 is the formation lap. Every other phase that is not green stays refused."""
+    return os.environ.get("AR_FORMATION_LAP") == "1" and all_sessions() and str(session).startswith("RACE") and phase == 3
+
+
 def waiting_text():
     return "Waiting for an offline session." if all_sessions() else "Waiting for offline Practice."

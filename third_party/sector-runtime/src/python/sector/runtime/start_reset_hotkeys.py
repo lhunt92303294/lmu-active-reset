@@ -30,6 +30,11 @@ def driving_ready(state, game):
     )
 
 
+# Active Reset (v0.24.2): LMU can report "driving" while its physics stand still (loading, a menu). The module then closes
+# itself; try again when the car is driven, but not forever - every try loads one more copy of the module.
+NO_PHYSICS_TRIES = 5
+
+
 def wait_for_driving(stop_requested=lambda: False, stable_samples=1):
     print("Waiting for driving in an allowed offline session…", flush=True)
     consecutive = 0
@@ -56,8 +61,9 @@ def supervise(args, run_host, audit_host, alive, wait=wait_for_driving, sleep=ti
     args.revision = HOST_REVISION
     args.hotkeys = True
     args.request_file = Path("work/unused-hotkey-command.json")
+    no_physics = 0
     while not stopped():
-        args.desktop.publish(phase="waiting", checkpoint=False, readiness="Waiting for driving")
+        args.desktop.publish(phase="waiting", checkpoint=False, readiness="Waiting for driving", race_phase=None)
         if not wait(stopped, stable_samples=2):
             break
         args.desktop.publish(phase="starting", message="Connecting to LMU…")
@@ -76,6 +82,14 @@ def supervise(args, run_host, audit_host, alive, wait=wait_for_driving, sleep=ti
         outcome = run_host(args)
         if stopped() or outcome == "user_stopped":
             break
+        if outcome == "no_physics":
+            no_physics += 1
+            if no_physics >= NO_PHYSICS_TRIES:
+                raise RuntimeError("LMU's physics did not run while connecting. Drive on track, then use Reconnect.")
+            args.desktop.publish(checkpoint=False, message="LMU was not ready yet - connecting again.")
+            sleep(2)
+            continue
+        no_physics = 0
         if outcome not in ("vehicle_reset", "context_changed"):
             raise RuntimeError("Connection stopped unexpectedly. Reopen Active Reset to reconnect.")
         args.desktop.publish(checkpoint=False, message="Vehicle changed. Save a new checkpoint.")

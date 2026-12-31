@@ -79,3 +79,9 @@ v0.22.11: resident_identity.py - a module loaded by an earlier version of the ap
 
 v0.24.0: ar_pit.py, reset_host_runner.py - while the app's pause after a restore runs (the file in AR_HOLD_FLAG exists),
   the listener takes no new save or restore key: the restore key ends the pause. Without the file nothing changes.
+
+v0.24.2: resident_identity.py, reset_host_runner.py, start_reset_hotkeys.py - the module's status 4 with error 112 (no
+  physics step seen within 2 seconds, hooks switched off, never ready) counts as closed, when LMU's own code is back in
+  place; the listener then waits for driving and tries again, five times at most. Every other error is refused as before.
+  ar_sessions.py, context_gate.py - with AR_FORMATION_LAP=1 (a switch in the app, off by default) the formation lap of a race
+  (mGamePhase 3) counts as driving. Without it nothing changes. reset_host_runner.py reports which phase is not green.

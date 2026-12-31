@@ -1,4 +1,4 @@
-# LMU Active Reset v0.24.1 – Tutorial
+# LMU Active Reset v0.24.2 – Tutorial
 
 LMU Active Reset saves the state of your car in an offline Le Mans Ultimate session and puts you back there with
 one key or wheel button, so you can practise the same corner or sector again and again.
@@ -80,7 +80,9 @@ There is no on/off switch: Active Reset is always on while the app is open and s
 **Sessions:** by default Active Reset works in every **offline** session of a race weekend – Practice, Qualifying, Warm-up
 and Race. Only **your own car** is saved and restored: AI cars keep driving and the timing keeps running, so a restore in a
 race changes your gaps and can make lap or sector times look odd. Saving and restoring pause during a formation lap, a
-full-course yellow and after the finish; moving on to the next session clears the checkpoint. Switch it back to Practice
+full-course yellow and after the finish; moving on to the next session clears the checkpoint. After **Restart Session** you
+can still go back to your checkpoint, once the race is green (exact restore only). **Formation lap (test)**, off by
+default, also allows saving and restoring during the formation lap; LMU may give a penalty for it. Switch it back to Practice
 only under *Active Reset → Setup → Sessions & window*.
 
 **System tray:** minimizing the window hides it to the notification area (next to the

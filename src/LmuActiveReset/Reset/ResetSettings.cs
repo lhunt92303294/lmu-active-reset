@@ -13,6 +13,7 @@ public sealed class ResetSettings
     public bool Sound = true;
     public bool AllSessions = true;
     // AllSessions: also offline Qualifying, Warm-up and Race (not only Practice)
+    public bool FormationLap;              // v0.24.2 (test): save and restore during a race's formation lap too; off by default
     public bool TrayOnMinimize = true;     // minimize to the notification area while Active Reset is on
     // status overlay (a small window on top of LMU)
     public bool Overlay;                   // status overlay switched on (off until the user switches it on)
@@ -69,6 +70,7 @@ public sealed class ResetSettings
                 if (a != null && b != null && a.VirtualKey != b.VirtualKey) { s.SaveKey = a.Name; s.RestoreKey = b.Name; }
                 s.Sound = (bool?)o["sound"] ?? true;
                 s.AllSessions = (bool?)o["all_sessions"] ?? true;
+                s.FormationLap = (bool?)o["formation_lap"] ?? false;
                 s.TrayOnMinimize = (bool?)o["tray"] ?? true;
                 s.FinishM = AttemptTracker.Clamp((double?)o["finish_m"] ?? 400);
                 s.BasicRestoreSpeed = (bool?)o["basic_restore_speed"] ?? true;
@@ -112,7 +114,7 @@ public sealed class ResetSettings
         {
             ["enabled"] = Enabled, ["lmu_folder"] = LmuFolder, ["save_key"] = SaveKey, ["restore_key"] = RestoreKey, ["sound"] = Sound,
             ["save_button"] = WriteButton(SaveButton), ["restore_button"] = WriteButton(RestoreButton),
-            ["finish_m"] = FinishM, ["all_sessions"] = AllSessions, ["tray"] = TrayOnMinimize, ["basic_restore_speed"] = BasicRestoreSpeed, ["basic_car_state"] = BasicCarState,
+            ["finish_m"] = FinishM, ["all_sessions"] = AllSessions, ["formation_lap"] = FormationLap, ["tray"] = TrayOnMinimize, ["basic_restore_speed"] = BasicRestoreSpeed, ["basic_car_state"] = BasicCarState,
             ["through_pits"] = ThroughPits, ["basic_require_released"] = BasicRequireReleased, ["lap_fix"] = LapFix, ["pit_test"] = PitTest, ["pause_seconds"] = PauseSeconds, ["pause_sound"] = PauseSound, ["pause_sound_style"] = PauseSoundStyle, ["fast_restore"] = FastRestore, ["exact_after_pits"] = ExactAfterPits, ["exact_after_pits_default_on"] = true,
             ["overlay"] = new JsonObject
             {

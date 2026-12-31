@@ -93,13 +93,23 @@ def resident_profile(entry, manifest, project, runtime_store=None):
     return profile
 
 
+# Active Reset (v0.24.2): the reset module's own report "no physics step of the car within 2 seconds" (LMU still loading
+# or paused). It then switched its hooks off successfully (status 4; it reports 5 when that failed) and ended before it
+# was ready, so it never touched the car. As closed as a normal stop; every other error stays refused.
+NO_PHYSICS_STEP = (4, 112)
+
+
+def never_started(state, magic):
+    host = 0x4C4D555253543030 < magic <= 0x4C4D555253543030 + HOST_REVISION
+    return host and (state.status, state.error) == NO_PHYSICS_STEP
+
+
 def verify_stopped_resident(state, magic, pid):
     if (
         state.magic != magic
         or state.pid != pid
         or state.version != 1
-        or state.status != 3
-        or state.error
+        or not (state.status == 3 and not state.error or never_started(state, magic))
         or state.stop != 1
         or state.allow_observation
     ):
